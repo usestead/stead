@@ -59,7 +59,7 @@ describe("fetchInitialChatMessages", () => {
     }
 
     expect(request.url).toBe(
-      "http://localhost:3001/api/v1/chats/chat-1/messages?limit=100",
+      "http://localhost:3001/api/v1/chats/chat-1/messages?limit=40",
     );
     expect(request.signal).toBeInstanceOf(AbortSignal);
 
@@ -157,7 +157,7 @@ describe("fetchDraftChatMessages", () => {
   it("fetches only the newest page, even when the chat has more (#187)", async () => {
     // A FULL page means older history exists — SSR must still stop at one
     // round trip; older pages load on demand from the client-side query.
-    const firstPageMessages = Array.from({ length: 100 }, (_, index) =>
+    const firstPageMessages = Array.from({ length: 40 }, (_, index) =>
       rawChatMessage({ id: `message-${index}`, seq: index + 101 }),
     );
 
@@ -182,7 +182,7 @@ describe("fetchDraftChatMessages", () => {
 
     const page = await fetchDraftChatMessages("chat-1", "sent", fakeDeps());
 
-    expect(page?.messages).toHaveLength(100);
+    expect(page?.messages).toHaveLength(40);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

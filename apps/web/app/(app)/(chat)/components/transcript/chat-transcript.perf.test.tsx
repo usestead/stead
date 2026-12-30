@@ -8,7 +8,14 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ChatStatus, UIMessage } from "ai";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,7 +31,7 @@ import {
 import { droppedRelay } from "@/lib/services/chat/context-part-fixtures";
 import {
   mergeTrustedModelContextParts,
-  messageRenderKey,
+  messageRenderKeys,
 } from "@/lib/services/chat/history";
 
 import {
@@ -156,8 +163,7 @@ describe("chat transcript stream-tick cost (perf)", () => {
         />,
       );
 
-      const idleKey = messageRenderKey(idle);
-      const liveKey = messageRenderKey(live);
+      const [idleKey, liveKey] = messageRenderKeys([idle, live]);
       const idleAfterMount = rowRenderCounts.get(idleKey) ?? 0;
       const liveAfterMount = rowRenderCounts.get(liveKey) ?? 0;
       expect(idleAfterMount).toBeGreaterThan(0);
@@ -382,6 +388,51 @@ function TranscriptSession({
   );
 }
 
+describe("chat transcript rows of one Run", () => {
+  it(
+    "shows each reply once after an older page is prepended",
+    { timeout: 60_000 },
+    async () => {
+      const runId = "a5dc235e-1de8-4aad-84d8-e0e247b6a135";
+
+      // A steer or a notice ends a segment, so one Run stores several replies.
+      const messages = Array.from({ length: 8 }, (_, index): UIMessage => ({
+        id: `stored-${index}`,
+        role: index % 2 === 0 ? "user" : "assistant",
+        parts: [{ type: "text", text: `Message ${index}` }],
+        metadata: { seq: index + 1, usage: { runId } },
+      }));
+
+      let show: (view: TranscriptView) => void = () => {};
+
+      const onMounted = (update: typeof show) => {
+        show = update;
+      };
+
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <TranscriptSession
+            initial={{ messages: messages.slice(4), status: "ready" }}
+            onMounted={onMounted}
+          />
+        </QueryClientProvider>,
+      );
+
+      const rowIds = () =>
+        [...container.querySelectorAll("[data-message-key]")].map(
+          (row) => row.id,
+        );
+
+      await waitFor(
+        () => expect(rowIds()).toEqual(["msg-5", "msg-6", "msg-7", "msg-8"]),
+        { timeout: 30_000 },
+      );
+      act(() => show({ messages, status: "ready" }));
+      expect(rowIds()).toEqual(messages.map((_, index) => `msg-${index + 1}`));
+    },
+  );
+});
+
 describe("chat transcript update cost (perf)", () => {
   it(
     "renders only the rows an update changes, in a chat of 100 messages",
@@ -412,6 +463,14 @@ describe("chat transcript update cost (perf)", () => {
             MESSAGE_COUNT,
           ),
         { timeout: 30_000 },
+      );
+      // The folded tool calls render once the reader opens their group. They
+      // stay open below, so the updates prove a settled call is not redrawn.
+      expect(reads.size).toBe(MESSAGE_COUNT);
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `Worked through ${TOOL_COUNT} steps`,
+        }),
       );
       expect(reads.size).toBe(MESSAGE_COUNT + TOOL_COUNT);
       expect(container.textContent).toContain("the Chat no longer exists");

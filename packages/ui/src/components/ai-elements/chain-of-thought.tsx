@@ -65,6 +65,12 @@ export function ChainOfThought({
   // Undefined until the reader toggles the group; until then it follows
   // `running`, so it opens with the first step and closes with the last.
   const [open, setOpen] = useState<boolean>();
+  const shown = !folds || (open ?? running);
+  // Latched: whether the panel has been open since this group mounted.
+  const [everShown, setEverShown] = useState(shown);
+
+  if (shown && !everShown) setEverShown(true);
+
   const status = running ? "running" : failed ? "error" : undefined;
 
   return (
@@ -72,10 +78,7 @@ export function ChainOfThought({
     // keeps the steps' focus rings inside the panel's clip, and the negative
     // margin puts the steps back in line with the text around them.
     <Trace className={cn("not-prose", !folds && "-m-1 w-auto")}>
-      <TraceCollapsible
-        open={!folds || (open ?? running)}
-        onOpenChange={setOpen}
-      >
+      <TraceCollapsible open={shown} onOpenChange={setOpen}>
         {folds ? (
           <TraceCollapsibleTrigger>
             <TraceLine status={status}>
@@ -94,9 +97,12 @@ export function ChainOfThought({
             </TraceLine>
           </TraceCollapsibleTrigger>
         ) : null}
-        {/* Kept mounted, so steps keep their open state when the summary closes. */}
+        {/* A group never opened mounts no steps: a long Chat holds over a
+            thousand of them, all behind closed summaries. Once opened they
+            stay mounted, so steps keep their open state when the summary
+            closes. */}
         <TraceCollapsibleContent
-          keepMounted
+          keepMounted={everShown}
           className={folds ? undefined : "m-0 border-l-0 p-1"}
         >
           <Trace>{children}</Trace>

@@ -328,10 +328,12 @@ function useLoadOlderOnScroll({
  *   never from mount, hydration, resize catch-up, or animation frames. The
  *   one programmatic setter is a `#msg-N` open: `useTargetScroll`
  *   (chat-transcript.tsx) calls `stopScroll()` at mount with no reader
- *   input. That cannot self-fire a load today: the target is the newest row
- *   of its window, and a window with older history is a full
- *   `CHAT_HISTORY_PAGE_SIZE` (100) rows, so the sentinel sits far above the
- *   `PREFETCH_MARGIN_PX` band — revisit if either shrinks. Geometry-based
+ *   input. That rarely self-fires a load: the target is the newest row of
+ *   its window, and a window with older history is a full
+ *   `CHAT_WINDOW_SIZE` (40) rows, which are taller than the
+ *   `PREFETCH_MARGIN_PX` band unless most of them paint nothing. If it does
+ *   fire, one older page loads and the re-anchor below holds the target in
+ *   place. Geometry-based
  *   gates (`isAtBottom`, viewport math) all have windows during load where
  *   deferred markdown popping in makes the page momentarily look
  *   "scrolled up" and self-fires a fetch.

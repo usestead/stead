@@ -8,13 +8,20 @@ import * as Sentry from "@sentry/nextjs";
 
 import { isMcpOAuthCallbackPath } from "@/lib/services/mcp-oauth/callback-route";
 
+// The transcript is left out of replays: Replay copies every element it records
+// and keeps a buffer on every page, sampled or not, so a long Chat paid for its
+// transcript twice. Replay masks all text, so little is lost.
+const REPLAY_OPTIONS = { block: ['[role="log"]'] };
+
 type ClientIntegration =
   | ReturnType<typeof Sentry.replayIntegration>
   | ReturnType<typeof Sentry.consoleLoggingIntegration>;
 
 export function clientIntegrations(pathname: string): Array<ClientIntegration> {
   return [
-    ...(isMcpOAuthCallbackPath(pathname) ? [] : [Sentry.replayIntegration()]),
+    ...(isMcpOAuthCallbackPath(pathname)
+      ? []
+      : [Sentry.replayIntegration(REPLAY_OPTIONS)]),
     Sentry.consoleLoggingIntegration({ levels: ["log", "error", "warn"] }),
   ];
 }

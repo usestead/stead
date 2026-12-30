@@ -30,7 +30,7 @@ import {
   normalizeChatMessagesResponse,
   toChatUiMessages,
 } from "./history";
-import { CHAT_HISTORY_PAGE_SIZE } from "./paginate-messages";
+import { CHAT_WINDOW_SIZE } from "./paginate-messages";
 
 /**
  * Component-facing chat shape, based on the generated list contract. A
@@ -180,7 +180,7 @@ const fetchChatMessagesPage = async ({
   ChatMessagesQueryKey,
   ChatMessagesPageParam
 >): Promise<ChatMessagesResponse> => {
-  const params: GetChatMessagesParams = { limit: CHAT_HISTORY_PAGE_SIZE };
+  const params: GetChatMessagesParams = { limit: CHAT_WINDOW_SIZE };
 
   if (pageParam !== null) {
     params.beforeSeq = pageParam;
@@ -211,7 +211,7 @@ export function olderPageParam(
   lastPage: { messages: Array<{ seq: number }> },
   lastPageParam: ChatMessagesPageParam,
 ): number | undefined {
-  if (lastPage.messages.length < CHAT_HISTORY_PAGE_SIZE) return undefined;
+  if (lastPage.messages.length < CHAT_WINDOW_SIZE) return undefined;
   const cursor = lastPage.messages[0]?.seq;
 
   if (cursor === undefined || cursor <= 1) return undefined;
@@ -336,7 +336,7 @@ export function chatMessagesQueryOptions(
 
 /**
  * Windowed chat history (#187): the initial fetch is ONE page (the newest
- * `CHAT_HISTORY_PAGE_SIZE` messages) instead of the old eager 20-page walk,
+ * `CHAT_WINDOW_SIZE` messages) instead of the old eager 20-page walk,
  * and `fetchNextPage` loads strictly-older pages on demand as the reader
  * scrolls toward the top. Invalidation (after a completed turn) refetches
  * only the pages already loaded, re-deriving each cursor from the fresh

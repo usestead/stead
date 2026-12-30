@@ -2625,7 +2625,7 @@ export const FoldedSteps: Story = {
       { timeout: 15_000 },
     );
 
-    await expect(canvas.getByText("pnpm typecheck")).not.toBeVisible();
+    await expect(canvas.queryByText("pnpm typecheck")).toBeNull();
     await userEvent.click(summary);
     await expect(await canvas.findByText("pnpm typecheck")).toBeVisible();
     await expect(canvas.getByText("All three checks pass.")).toBeVisible();

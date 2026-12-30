@@ -281,7 +281,7 @@ describe("chat message query options", () => {
     expect(new URL(request.url).pathname).toBe(
       "/api/v1/chats/query-key-chat/messages",
     );
-    expect(new URL(request.url).searchParams.get("limit")).toBe("100");
+    expect(new URL(request.url).searchParams.get("limit")).toBe("40");
     expect(new URL(request.url).searchParams.has("beforeSeq")).toBe(false);
 
     await queryFn({
@@ -373,7 +373,7 @@ function messagesPage(
 
 describe("olderPageParam", () => {
   const fullPage = (oldestSeq: number) => ({
-    messages: Array.from({ length: 100 }, (_, index) => ({
+    messages: Array.from({ length: 40 }, (_, index) => ({
       seq: oldestSeq + index,
     })),
   });

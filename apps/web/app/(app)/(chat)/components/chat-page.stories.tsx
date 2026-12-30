@@ -1704,8 +1704,8 @@ const TARGET_HASH = "#msg-900";
 
 // Query strings of the history read for a #msg-900 target and of the ordinary
 // newest-page read.
-const TARGET_QUERY = "?limit=100&targetSeq=900";
-const LATEST_QUERY = "?limit=100";
+const TARGET_QUERY = "?limit=40&targetSeq=900";
+const LATEST_QUERY = "?limit=40";
 
 /** Assistant replies, each `[id, seq, text]`, as the history api returns them. */
 function replies(

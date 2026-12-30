@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 
 import { ChainOfThought } from "./chain-of-thought.js";
 import { Reasoning, ReasoningTrigger } from "./reasoning.js";
@@ -85,9 +85,21 @@ export const Finished: Story = {
       name: "Worked through 4 steps",
     });
 
-    await expect(canvas.getByText("pnpm build")).not.toBeVisible();
+    // A closed group costs the page its summary line, not its steps.
+    await expect(canvas.queryByText("pnpm build")).toBeNull();
     await userEvent.click(summary);
     await expect(await canvas.findByText("pnpm build")).toBeVisible();
+
+    // Once opened, the steps stay mounted and keep their own state.
+    const step = canvas.getByRole("button", { name: /pnpm build/u });
+    await userEvent.click(step);
+    await expect(step).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(summary);
+    await waitFor(() => expect(step).not.toBeVisible());
+    await expect(step).toBeInTheDocument();
+    await userEvent.click(summary);
+    await waitFor(() => expect(step).toBeVisible());
+    await expect(step).toHaveAttribute("aria-expanded", "true");
   },
 };
 
