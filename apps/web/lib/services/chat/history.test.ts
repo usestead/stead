@@ -16,7 +16,7 @@ import {
   withPayload,
 } from "./context-part-fixtures";
 import {
-  messageRenderKey,
+  messageRenderKeys,
   mergeTrustedModelContextParts,
   messageSeqFromMetadata,
   normalizeChatMessagesResponse,
@@ -1121,26 +1121,46 @@ describe("adoptServerHistory", () => {
   });
 });
 
-describe("messageRenderKey", () => {
+describe("messageRenderKeys", () => {
   const RUN_ID = "a5dc235e-1de8-4aad-84d8-e0e247b6a135";
 
+  const storedReply = (id: string) => ({
+    id,
+    role: "assistant" as const,
+    metadata: { usage: { runId: RUN_ID } },
+  });
+
   it("joins live and durable assistant representations by Run id", () => {
-    expect(messageRenderKey({ id: RUN_ID, role: "assistant" })).toBe(
-      messageRenderKey({
-        id: "durable-assistant-1",
-        role: "assistant",
-        metadata: { usage: { runId: RUN_ID } },
-      }),
+    expect(messageRenderKeys([{ id: RUN_ID, role: "assistant" }])).toEqual(
+      messageRenderKeys([storedReply("durable-assistant-1")]),
     );
   });
 
   it("keeps user and legacy assistant identity message-id based", () => {
-    expect(messageRenderKey({ id: "user-1", role: "user" })).toBe(
-      "user:user-1",
-    );
-    expect(messageRenderKey({ id: "assistant-1", role: "assistant" })).toBe(
-      "assistant:assistant-1",
-    );
+    expect(
+      messageRenderKeys([
+        { id: "user-1", role: "user" },
+        { id: "assistant-1", role: "assistant" },
+      ]),
+    ).toEqual(["user:user-1", "assistant:assistant-1"]);
+  });
+
+  it("keys only a Run's newest reply by the Run, so its replies differ", () => {
+    const keys = messageRenderKeys([
+      storedReply("reply-1"),
+      { id: "steer-1", role: "user" },
+      storedReply("reply-2"),
+      { id: "steer-2", role: "user" },
+      { id: RUN_ID, role: "assistant" },
+    ]);
+
+    expect(keys).toEqual([
+      "assistant:reply-1",
+      "user:steer-1",
+      "assistant:reply-2",
+      "user:steer-2",
+      `assistant:${RUN_ID}`,
+    ]);
   });
 });
 
