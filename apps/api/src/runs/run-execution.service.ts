@@ -5,6 +5,7 @@ import {
 } from './control/run-abort-registry';
 
 import { ChatMessageWriter } from './chat-messages/chat-message-writer.service';
+import { SubagentSpawner } from './chat-messages/subagent-spawner.service';
 import { MonitorRunService } from './monitor-run.service';
 import { type StagedMessageArtifact } from './chat-messages/chat-message-context';
 import { requestMessages } from './execution/request-messages';
@@ -846,6 +847,10 @@ export class RunExecutionService {
     @Optional()
     @Inject(ChatMessageWriter)
     private readonly chatMessageWriter?: ChatMessageWriter,
+    // Creates a subagent for a `task` call, under the same rule.
+    @Optional()
+    @Inject(SubagentSpawner)
+    private readonly subagentSpawner?: SubagentSpawner,
   ) {
     this.sshClient = sshTransport.client;
   }
@@ -1571,6 +1576,7 @@ export class RunExecutionService {
       bashJobs: this.bashJobs,
       attachMonitor: this.monitorRuns?.attach,
       writeChatMessage: this.chatMessageWriter?.write,
+      spawnSubagent: this.subagentSpawner?.spawn,
       decisions: this.decisions,
       machines: this.machineConnector,
       machineStatus: this.machinesStatus,

@@ -68,6 +68,7 @@ import {
   createToolCallIdMap,
   type ToolCallIdMap,
 } from '../../chats/tool-call-ids';
+import { withoutNestedTask } from '../../tools/task';
 import { ToolDescriptionRenderError } from '../../tools/turn-tool-catalog';
 import {
   WorkspaceMcpClients,
@@ -561,7 +562,7 @@ export class AttemptContextPreparation {
     return composeAttemptToolCatalog({
       allowedToolRules,
       callTimeoutSeconds,
-      codeOwnedCandidates,
+      codeOwnedCandidates: withoutNestedTask(prompt.chat, codeOwnedCandidates),
       dynamicCandidates,
       descriptionRenderer: ({ id, description, source, admittedToolIds }) => {
         if (source.type !== 'code_owned' || !isToolPromptId(id)) {

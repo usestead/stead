@@ -700,6 +700,8 @@ export type SteadConfig = {
   defaults: {
     selector: string | null;
     titleGenerationSelector: string | null;
+    /** The model or role of a new subagent; `null` copies its creator's. */
+    subagentSelector: string | null;
   };
   runs: {
     maxOutputTokens: number | null;
@@ -710,6 +712,8 @@ export type SteadConfig = {
     quotaWaitMaxSeconds: number;
     /** Chat-to-Chat messages one write chain may hold; `null` is no limit. */
     maxWritesPerChain: number | null;
+    /** Subagents of one Chat that may have a live Run; `null` is no limit. */
+    maxLiveSubagents: number | null;
     /**
      * The job-queue's native worker-liveness window, in seconds
      * (durable-run-workers D7): applied as the `runs` queue's

@@ -179,9 +179,9 @@ export class ChatReadRepository {
           (SELECT min(m.seq) FROM messages m WHERE m.chat_id = c.id AND m.role = 'user' AND ${eligibleMessagePredicate('m')}) AS first_seq,
           (SELECT max(m.seq) FROM messages m WHERE m.chat_id = c.id AND ${eligibleMessagePredicate('m')}) AS last_seq,
           (SELECT count(*)::int FROM messages m WHERE m.chat_id = c.id AND ${eligibleMessagePredicate('m')}) AS message_count,
-          (SELECT count(*)::int FROM chats x WHERE x.owner_user_id = ${ownerUserId} AND x.archived_at IS NULL
+          (SELECT count(*)::int FROM chats x WHERE x.owner_user_id = ${ownerUserId} AND x.archived_at IS NULL AND x.spawned_by_chat_id IS NULL
             AND current_setting('app.current_user_id', true) = ${ownerUserId}) AS total
-        FROM chats c WHERE c.owner_user_id = ${ownerUserId} AND c.archived_at IS NULL
+        FROM chats c WHERE c.owner_user_id = ${ownerUserId} AND c.archived_at IS NULL AND c.spawned_by_chat_id IS NULL
           AND current_setting('app.current_user_id', true) = ${ownerUserId}
         ORDER BY pin_position ASC NULLS LAST, c.updated_at DESC, c.id LIMIT ${limit} OFFSET ${offset}
       ), enriched AS (
@@ -205,7 +205,7 @@ export class ChatReadRepository {
   async countOwnedChats(ownerUserId: string): Promise<number> {
     const rows = await this.db.execute<{ total: number | string }>(sql`
       SELECT count(*)::int AS total FROM chats c
-      WHERE c.owner_user_id = ${ownerUserId} AND c.archived_at IS NULL
+      WHERE c.owner_user_id = ${ownerUserId} AND c.archived_at IS NULL AND c.spawned_by_chat_id IS NULL
         AND current_setting('app.current_user_id', true) = ${ownerUserId}
     `);
 
@@ -280,6 +280,7 @@ function dateMessageConditions(
 ): Array<SQL> {
   const conditions: Array<SQL> = [
     sql`c.owner_user_id = ${ownerUserId}`,
+    sql`c.spawned_by_chat_id IS NULL`,
     sql`current_setting('app.current_user_id', true) = ${ownerUserId}`,
     eligible,
   ];

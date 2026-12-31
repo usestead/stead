@@ -192,6 +192,16 @@ export const chats = pgTable(
     // items are pending and none of them starts a Run, NULL after the owner
     // acts. While set, no pending `owner` item starts a Run.
     queuePausedAt: timestamptz('queue_paused_at'),
+    // The spawn record of a subagent (subagents D1): the Chat, the Run, and the
+    // `task` call that created it. NULL on every other Chat. The Chat reference
+    // clears when that Chat is deleted, and the subagent then lists as an
+    // ordinary Chat; the Run is provenance and has no foreign key.
+    spawnedByChatId: uuid('spawned_by_chat_id'),
+    spawnedByRunId: uuid('spawned_by_run_id'),
+    spawnedByToolCallId: text('spawned_by_tool_call_id'),
+    // The permission mode of the spawning Run: what the owner accepted here
+    // until an owner send sets a mode of its own (D3).
+    spawnPermissionMode: text('spawn_permission_mode').$type<PermissionMode>(),
   },
   (t) => [
     // Matches findByOwner's ORDER BY (recency); pin state now lives in the
@@ -200,6 +210,20 @@ export const chats = pgTable(
     index('chats_owner_updated_idx').on(t.ownerUserId, t.updatedAt),
     uniqueIndex('chats_id_owner_user_id_unique_idx').on(t.id, t.ownerUserId),
     index('chats_project_idx').on(t.projectId),
+    index('chats_spawned_by_chat_id_idx')
+      .on(t.spawnedByChatId, t.createdAt)
+      .where(sql`${t.spawnedByChatId} is not null`),
+    // The owner is part of the key, so no Chat names a spawner of another
+    // owner. The migration narrows the SET NULL to `spawned_by_chat_id`.
+    foreignKey({
+      name: 'chats_spawned_by_chat_owner_fk',
+      columns: [t.spawnedByChatId, t.ownerUserId],
+      foreignColumns: [t.id, t.ownerUserId],
+    }).onDelete('set null'),
+    check(
+      'chats_spawn_record_check',
+      sql`(${t.spawnedByRunId} is null) = (${t.spawnedByToolCallId} is null) and (${t.spawnedByRunId} is null) = (${t.spawnPermissionMode} is null) and (${t.spawnedByChatId} is null or ${t.spawnedByRunId} is not null)`,
+    ),
     check(
       'chats_workspace_detach_reason_check',
       sql`${t.workspaceDetachReason} IS NULL OR ${t.workspaceDetachReason} IN ('executor_mismatch', 'executor_absent', 'root_missing', 'root_moved', 'permission_rejected', 'tool_not_allowed')`,

@@ -47,6 +47,10 @@ function openChat(overrides: Partial<Chat> = {}): Chat {
     archivedAt: null,
     modelSelection: null,
     queuePausedAt: null,
+    spawnedByChatId: null,
+    spawnedByRunId: null,
+    spawnedByToolCallId: null,
+    spawnPermissionMode: null,
     ...overrides,
   });
 }

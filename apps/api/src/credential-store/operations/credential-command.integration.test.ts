@@ -47,7 +47,11 @@ function config(baseUrl: string): SteadConfig {
     credentialReferences: new Map<string, 'api-key' | 'openai-codex'>([
       ['gw', 'api-key'],
     ]),
-    defaults: { selector: MODEL_ID, titleGenerationSelector: MODEL_ID },
+    defaults: {
+      selector: MODEL_ID,
+      titleGenerationSelector: MODEL_ID,
+      subagentSelector: null,
+    },
     providers: [
       {
         id: 'gw',
@@ -178,7 +182,11 @@ describe('credential command and model request', () => {
         configPath,
         JSON.stringify({
           credentialStore: { keys: [encryptionKey] },
-          defaults: { selector: MODEL_ID, titleGenerationSelector: MODEL_ID },
+          defaults: {
+            selector: MODEL_ID,
+            titleGenerationSelector: MODEL_ID,
+            subagentSelector: null,
+          },
           providers: [
             {
               id: 'gw',

@@ -316,6 +316,7 @@
     "heartbeatSeconds": "{env:RUN_HEARTBEAT_SECONDS:-15}",
     "timeoutSeconds": "{env:RUN_TIMEOUT_SECONDS:-}",
     "maxWritesPerChain": 100,
+    "maxLiveSubagents": 8,
   },
 
   "http": {
@@ -489,6 +490,10 @@
         "allow": true,
       },
       "unlink": {
+        "allow": true,
+      },
+      // Creates subagents, which work in the same Workspace. False turns it off.
+      "task": {
         "allow": true,
       },
       // Administrators can read the reports of all owners. False turns it off.

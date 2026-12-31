@@ -1,0 +1,20 @@
+---
+"api": minor
+---
+
+- A Run can delegate work with the new `task` tool. It creates a subagent: a
+  Chat of the same owner that starts on the prompt at once, in the same Project
+  and Workspace, while the Run continues. The final reply of the subagent returns
+  to the Chat that created it, and a notice returns when it fails. `read` and
+  `write` on its `chat://` locator inspect it and give it more work.
+- A subagent has no more authority than the Run that created it, until the owner
+  sends a message there. It cannot create subagents. `runs.maxLiveSubagents`
+  limits how many work for one Chat at a time, 8 by default, and each one counts
+  on the write chain. `defaults.subagentSelector` gives subagents a model of
+  their own.
+- The Chat list, `chat://`, date listings, the recency digest, and a search of
+  all Chats leave subagents out while the Chat that created them exists.
+- **Operators:** the migration needs Postgres 15 or later. To allow the tool in
+  the `default` permission mode, add a `task` group to `tools.permissions`, as the
+  example configuration does. See
+  [subagents](../docs/product/operator/subagents.md).

@@ -195,6 +195,18 @@ there. These controls bound it:
 
 Owned by [messages between Chats](operator/chat-messaging.md).
 
+A subagent is a Chat that a Run created with `task`, and the same rules bound
+its messages. In addition:
+
+- Its owner is the owner of that Run. A composite foreign key refuses a source
+  Chat of another owner.
+- Its first Run has the mode of that Run, or a lower one. Until the owner sends
+  there, that mode is the limit for each later Run that a message or a monitor
+  starts.
+- It cannot create a subagent, and a Chat has a limited number of live ones.
+
+Owned by [subagents](operator/subagents.md).
+
 ### Hub to Machine
 
 The hub keeps the Run loop, Credentials, and the native attempt record. Only
@@ -540,6 +552,10 @@ the detail.
   its own Workspace. A write back or its final reply can go to the sender. The
   permission mode of the started Run bounds writes and shell commands. It does
   not bound reads.
+- **A subagent works in a Chat that the lists leave out.** Injected text can make
+  a Run create one. The transcript of the source Chat names each one, and the
+  deletion of the source Chat puts them into the Chat list. The permission mode
+  and the limits above bound what they do.
 - **A monitor is outside the mode limit of a message.** A Run that a
   Chat-to-Chat message started can arm a monitor. The Run that the monitor
   starts takes the mode the owner last accepted in that Chat, with `bypass` as

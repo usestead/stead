@@ -53,8 +53,10 @@ type ChatMessageContextInput = {
     readonly runId: string;
     readonly chatId: string;
     readonly userId: string;
-    readonly userMessage: { readonly id: string };
+    readonly userMessage: { readonly id: string; readonly seq: number };
   };
+  /** Whether `task` created the Chat; its first message is then its task. */
+  readonly subagent: boolean;
   /** The stored parts of the received message. */
   readonly triggerParts: ReadonlyArray<unknown>;
   /** The tool ids the catalog of this attempt offers. */
@@ -83,6 +85,8 @@ export async function createChatMessageContext(
     input.tx,
   ).listDeliveredFor(run.chatId, run.userId, run.userMessage.id);
 
+  const task = input.subagent && run.userMessage.seq === 1;
+
   for (const { item: delivery, started } of deliveries) {
     const message = messageOf(delivery);
     const artifact = await stageBodyArtifact(input, delivery.id, message);
@@ -97,6 +101,7 @@ export async function createChatMessageContext(
         artifactLocator:
           artifact && formatArtifactLocator(WRITE_TOOL, artifact.seq),
         writeOffered: input.offeredToolIds.includes(WRITE_TOOL),
+        subagent: task && started,
       }),
     );
   }

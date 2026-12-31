@@ -40,12 +40,14 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
   defaults: {
     selector: null,
     titleGenerationSelector: null,
+    subagentSelector: null,
   },
   failover: {},
   runs: {
     maxOutputTokens: null,
     quotaWaitMaxSeconds: 691_200,
     maxWritesPerChain: 100,
+    maxLiveSubagents: 8,
     heartbeatSeconds: 15,
     timeoutSeconds: null,
   },

@@ -134,6 +134,7 @@ describe('chat schema metadata', () => {
       'chats_owner_updated_idx',
       'chats_id_owner_user_id_unique_idx',
       'chats_project_idx',
+      'chats_spawned_by_chat_id_idx',
     ]);
     expect(policyNames(chats)).toEqual(['chats_owner', 'chats_public_read']);
     expect(policyContracts(chats)).toEqual([

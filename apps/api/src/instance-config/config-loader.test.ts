@@ -308,7 +308,15 @@ describe('loadInstanceConfig — file presence', () => {
       ...BUILT_IN_DEFAULTS,
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['search', 'wait', 'monitor', 'link', 'unlink', 'report'],
+        allowed: [
+          'search',
+          'wait',
+          'monitor',
+          'link',
+          'unlink',
+          'report',
+          'task',
+        ],
         // The built-in defaults hold no adapters: the loader resolves them
         // from the installed point.
         webAdapters: resolveBuiltInWebAdapters(),
@@ -827,6 +835,21 @@ describe('loadInstanceConfig — the write chain limit (chat-messaging)', () => 
       expect(() => loadInstanceConfig()).toThrow(/runs[./]maxWritesPerChain/);
     },
   );
+});
+
+describe('loadInstanceConfig — the live subagent limit (subagents)', () => {
+  it.each<[string, string, number | null]>([
+    ['The default applies', '{ "tools": {} }', 8],
+    [
+      'Null disables the limit',
+      '{ "runs": { "maxLiveSubagents": null } }',
+      null,
+    ],
+    ['a number applies', '{ "runs": { "maxLiveSubagents": 2 } }', 2],
+  ])('%s', (_scenario, config, expected) => {
+    writeConfig(config);
+    expect(loadInstanceConfig().runs.maxLiveSubagents).toBe(expected);
+  });
 });
 
 describe('loadInstanceConfig — the largest write chain limit', () => {
@@ -3172,6 +3195,22 @@ describe('loadInstanceConfig — providers[] / models[] (providers-and-models-as
     );
   });
 
+  it('fails boot naming the dangling reference when subagentSelector does not match any configured model or model role', () => {
+    writeConfig('{ "defaults": { "subagentSelector": "@absent" } }');
+    expect(() => loadInstanceConfig()).toThrow(InstanceConfigError);
+    expect(() => loadInstanceConfig()).toThrow(/defaults\.subagentSelector/);
+  });
+
+  it('resolves a subagentSelector, and none by default', () => {
+    expect(loadInstanceConfig().defaults.subagentSelector).toBeNull();
+    writeConfig(`{
+      ${SINGLE_PROVIDER_JSON},
+      "models": [{ "id": "m", "provider": "p", "providerModelId": "x", "contextWindowTokens": 1000 }],
+      "defaults": { "subagentSelector": "m" }
+    }`);
+    expect(loadInstanceConfig().defaults.subagentSelector).toBe('m');
+  });
+
   it('unset default pointers are always valid (no reference check on null)', () => {
     expect(() => loadInstanceConfig()).not.toThrow();
   });
@@ -5269,6 +5308,16 @@ describe('loadInstanceConfig — settings name themselves in every failure', () 
       path: 'runs.maxWritesPerChain',
       belowBound: '0',
       boundMessage: 'runs.maxWritesPerChain: must be a positive integer',
+      atBound: '1',
+      // Null, or an empty-resolving token, disables the limit.
+      nullable: true,
+    },
+    {
+      group: 'runs',
+      key: 'maxLiveSubagents',
+      path: 'runs.maxLiveSubagents',
+      belowBound: '0',
+      boundMessage: 'runs.maxLiveSubagents: must be a positive integer',
       atBound: '1',
       // Null, or an empty-resolving token, disables the limit.
       nullable: true,

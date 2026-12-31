@@ -17,6 +17,7 @@ describe('BUILT_IN_FEATURES', () => {
       'link',
       'unlink',
       'report',
+      'task',
       'enter_workspace',
       'exit_workspace',
       'glob',

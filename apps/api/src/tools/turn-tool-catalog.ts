@@ -324,7 +324,7 @@ export function hashToolDeclaration(declaration: ModelToolDeclaration): string {
   );
 }
 
-const candidateId = (candidate: TurnToolCandidate): string =>
+export const candidateId = (candidate: TurnToolCandidate): string =>
   candidate.state === 'available' ? candidate.tool.id : candidate.id;
 
 const candidateClassification = (

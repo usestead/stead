@@ -488,6 +488,7 @@ describe('seeded host history boundaries', () => {
         artifactLocator:
           content.kind === 'written' ? 'artifact://write-3' : undefined,
         writeOffered: true,
+        subagent: false,
       }),
     );
 

@@ -140,6 +140,9 @@ export class ChatsRepository {
   ): Array<SQL> {
     const conditions: Array<SQL> = [eq(chats.ownerUserId, ownerUserId)];
 
+    // A subagent is reached through the Chat that created it (subagents D6).
+    conditions.push(isNull(chats.spawnedByChatId));
+
     if (filter.projectId !== undefined) {
       conditions.push(eq(chats.projectId, filter.projectId));
     }

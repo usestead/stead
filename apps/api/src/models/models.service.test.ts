@@ -187,6 +187,7 @@ function createService(overrides: {
       defaults: {
         selector: overrides.defaultSelector ?? null,
         titleGenerationSelector: overrides.titleGenerationSelector ?? null,
+        subagentSelector: null,
       },
       providers: overrides.providers ?? [DEFAULT_PROVIDER],
       models: overrides.models ?? CATALOG,

@@ -504,6 +504,7 @@ describe('the messages of a segment that never dispatched', () => {
               started: true,
               artifactLocator: undefined,
               writeOffered: true,
+              subagent: false,
             }),
           ],
         })

@@ -17,6 +17,10 @@ function chat(id: string, fields: Partial<Chat> = {}): Chat {
   return {
     mcpLoginNotices: {},
     queuePausedAt: null,
+    spawnedByChatId: null,
+    spawnedByRunId: null,
+    spawnedByToolCallId: null,
+    spawnPermissionMode: null,
     workspacePin: null,
     id,
     ownerUserId: 'owner',
