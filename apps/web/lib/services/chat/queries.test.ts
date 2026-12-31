@@ -1,7 +1,7 @@
 // jsdom (not the workspace default "node") — useChatsQuery/useChatQuery below
 // render real hooks through @testing-library/react.
 // @vitest-environment jsdom
-import { QueryClient } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import {
   afterEach,
   beforeEach,
@@ -394,6 +394,45 @@ describe("olderPageParam", () => {
   it("stops on a non-advancing cursor instead of refetching forever", () => {
     expect(olderPageParam(page(101, true), 101)).toBeUndefined();
     expect(olderPageParam(page(101, true), 42)).toBeUndefined();
+  });
+});
+
+describe("chatMessagesQueryOptions", () => {
+  it("keeps the messages it has when an older page or an equal read arrives", async () => {
+    // More rows than the older page has, so a row moves to where another was.
+    const newest = [
+      { id: "m2", seq: 2, text: "two" },
+      { id: "m3", seq: 3, text: "three" },
+      { id: "m4", seq: 4, text: "four" },
+    ];
+
+    const older = [{ id: "m1", seq: 1, text: "one" }];
+
+    const observer = new InfiniteQueryObserver(new QueryClient(), {
+      ...chatMessagesQueryOptions("chat-1"),
+      // New objects for each read, as a response body gives.
+      queryFn: ({ pageParam }) =>
+        Promise.resolve(
+          pageParam === null
+            ? { ...messagesPage(newest), hasOlder: true }
+            : messagesPage(older),
+        ),
+    });
+
+    const unsubscribe = observer.subscribe(() => {});
+    await observer.refetch();
+    const first = observer.getCurrentResult().data?.messages ?? [];
+    expect(first.map(({ id }) => id)).toEqual(["m2", "m3", "m4"]);
+
+    await observer.fetchNextPage();
+    const grown = observer.getCurrentResult().data?.messages ?? [];
+    expect(grown.map(({ id }) => id)).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(first.every((message, at) => message === grown[at + 1])).toBe(true);
+
+    await observer.refetch();
+    const read = observer.getCurrentResult().data?.messages ?? [];
+    expect(read.every((message, at) => message === grown[at])).toBe(true);
+    unsubscribe();
   });
 });
 
