@@ -142,14 +142,11 @@ async fn replace_outdated_daemon(state_dir: &Path) -> anyhow::Result<bool> {
     if info.build_id == build_id || build_id == "unknown" {
         return Ok(true);
     }
-    let jobs = match JobServiceClient::new(channel)
+    let jobs = JobServiceClient::new(channel)
         .list_jobs(ListJobsRequest {})
-        .await
-    {
-        Ok(response) => response.into_inner().jobs,
-        Err(status) if status.code() == tonic::Code::Unimplemented => Vec::new(),
-        Err(status) => return Err(status.into()),
-    };
+        .await?
+        .into_inner()
+        .jobs;
     let bound = jobs
         .iter()
         .filter(|job| job.state == JobState::Running as i32)
