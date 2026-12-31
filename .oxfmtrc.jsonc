@@ -77,6 +77,7 @@
     "apps/api/src/ranking/prompts/",
     "apps/api/src/git-state/prompts/",
     "apps/api/src/github/pull-request/prompts/",
+    "apps/api/src/jobs/prompts/",
 
     // Vendored from shadcn CLI (upstream serialization).
     "packages/ui/src/styles/shadcn.css",
