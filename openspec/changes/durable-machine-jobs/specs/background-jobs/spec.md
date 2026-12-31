@@ -23,9 +23,13 @@ job that has a live supervisor.
 
 #### Scenario: A job without its supervisor is lost
 
-- **WHEN** the supervisor of a job is killed
-- **THEN** its command ends, the job settles `lost`, and the read says that the job ended without a result for an
-  unknown reason
+- **WHEN** the supervisor of a job is killed, and its daemon proves that nothing of the command is left
+- **THEN** the job settles `lost`, and the read says that the job ended without a result for an unknown reason
+
+#### Scenario: A command that may go on
+
+- **WHEN** the supervisor of a job is killed, and its daemon has no such proof
+- **THEN** the job settles `lost`, the read says that the stop was not proved, and the Chat cannot be deleted
 
 #### Scenario: A foreground command during a restart
 

@@ -91,9 +91,10 @@ empty. A probe showed the cases: without a supervisor the open fails at once, a 
 the command does not inherit the pipe.
 
 The daemon opens the pipe without blocking. A full pipe holds a stop already, and that counts as delivered. A failed
-open or write is tried again until the second below ends or the job has a result. A free lock does not end the tries, because a
-supervisor that starts does not have it yet. The supervisor looks for a stop
-immediately before it starts the command, and then writes `cancelled` without a start.
+open or write is tried again until the second below ends or the job has a result. A free lock does not end the
+tries, because a supervisor that starts does not have it yet. The supervisor looks for a stop immediately before it
+starts the command, and then writes `cancelled` without a start. That read is the boundary: a stop that is in the
+pipe by then prevents the command, and a later one kills it. The answer to a stop does not say which one happened.
 
 There is no process id and no signal in it, so a stop cannot reach another process. `SIGTERM` keeps its normal
 meaning. A shutdown of the computer sends it too, and a supervisor that wrote `cancelled` for it would claim a
@@ -136,6 +137,9 @@ hides that today. The operator page says to give both the same build.
 
 A supervisor can be older than the daemon that takes it over. Between them are only the files, the lock, and the
 pipe. A daemon must read the files of each older version. A new field is optional.
+
+A daemon from before the supervisors cannot take a job over. It does not list the job, and the command goes on until
+its lifetime ends. An operator thus lets the jobs end, or stops them, before a rollback. The operator page says so.
 
 When the installation deletes a `lost` job whose supervisor still runs, the directory goes away. The supervisor
 cannot write a result then, and it ends with its command.

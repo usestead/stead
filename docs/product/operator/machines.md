@@ -249,7 +249,10 @@ to answer for the name gets `machine_identity_mismatch`. Set
 Deploy the installation and Machine daemon from the same release when the
 Machine protocol changes. Replace any separately installed remote daemon as
 part of that rollout. If you roll back, restore the matching installation and
-daemon together.
+daemon together. Before you go back to a release without
+[job supervisors](#what-ends-a-job), let the jobs end or stop them in Stead. The
+older daemon does not know them, and their commands go on until their lifetime
+ends.
 
 The Machine daemon must report the protocol version in
 `packages/machine-protocol/proto/protocol.json` for the hub release you run.
