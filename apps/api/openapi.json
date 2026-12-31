@@ -3927,6 +3927,188 @@
         "tags": ["reports"]
       }
     },
+    "/api/v1/chats/{chatId}/schedules": {
+      "get": {
+        "operationId": "listChatSchedules",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSchedulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed chat id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["schedules"]
+      }
+    },
+    "/api/v1/schedules": {
+      "get": {
+        "operationId": "listSchedules",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnedSchedulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["schedules"]
+      }
+    },
+    "/api/v1/schedules/{scheduleId}": {
+      "patch": {
+        "operationId": "changeSchedule",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Schedule not found or not owned"
+          },
+          "409": {
+            "description": "A resume in an archived Chat (`archived`)"
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["schedules"]
+      },
+      "delete": {
+        "operationId": "deleteSchedule",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The schedule was deleted."
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Schedule not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["schedules"]
+      }
+    },
     "/api/v1/repositories": {
       "post": {
         "operationId": "createRepository",
@@ -10219,6 +10401,193 @@
           }
         },
         "required": ["nextCursor", "counts", "items"]
+      },
+      "ScheduleResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "number",
+            "example": 1,
+            "description": "Its number, unique in its Chat."
+          },
+          "chatId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "Model-authored text: render it as plain text."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The instruction for the Run. Model-authored text: render it as plain text."
+          },
+          "at": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-01-08T15:00",
+            "description": "The local time in `timeZone` of a schedule that fires one time, else null."
+          },
+          "cron": {
+            "type": "string",
+            "nullable": true,
+            "example": "0 8 * * 1-5",
+            "description": "A cron expression of five fields in `timeZone`, else null."
+          },
+          "timeZone": {
+            "type": "string",
+            "example": "Europe/Madrid",
+            "description": "An IANA zone."
+          },
+          "nextAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The next planned time. One that passed is still due."
+          },
+          "pausedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "problem": {
+            "type": "string",
+            "enum": ["no_mode", "no_model"],
+            "nullable": true,
+            "description": "Why the last attempt started no Run: the owner accepted no permission mode in the Chat (`no_mode`), or no model is usable (`no_model`)."
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "chatId",
+          "title",
+          "prompt",
+          "at",
+          "cron",
+          "timeZone",
+          "nextAt",
+          "pausedAt",
+          "problem"
+        ]
+      },
+      "ChatSchedulesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The schedules of the Chat, by number.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleResponse"
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "OwnedScheduleResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "number",
+            "example": 1,
+            "description": "Its number, unique in its Chat."
+          },
+          "chatId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "Model-authored text: render it as plain text."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The instruction for the Run. Model-authored text: render it as plain text."
+          },
+          "at": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-01-08T15:00",
+            "description": "The local time in `timeZone` of a schedule that fires one time, else null."
+          },
+          "cron": {
+            "type": "string",
+            "nullable": true,
+            "example": "0 8 * * 1-5",
+            "description": "A cron expression of five fields in `timeZone`, else null."
+          },
+          "timeZone": {
+            "type": "string",
+            "example": "Europe/Madrid",
+            "description": "An IANA zone."
+          },
+          "nextAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The next planned time. One that passed is still due."
+          },
+          "pausedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "problem": {
+            "type": "string",
+            "enum": ["no_mode", "no_model"],
+            "nullable": true,
+            "description": "Why the last attempt started no Run: the owner accepted no permission mode in the Chat (`no_mode`), or no model is usable (`no_model`)."
+          },
+          "chatTitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "The title of the Chat, or null without one."
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "chatId",
+          "title",
+          "prompt",
+          "at",
+          "cron",
+          "timeZone",
+          "nextAt",
+          "pausedAt",
+          "problem",
+          "chatTitle"
+        ]
+      },
+      "OwnedSchedulesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Every schedule of the owner, the next time first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnedScheduleResponse"
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "ChangeScheduleDto": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "True pauses the schedule. False resumes it: a cron schedule goes on at its first planned time after now, and a time that passed during the pause is due at once. The current value changes nothing."
+          }
+        },
+        "required": ["paused"],
+        "additionalProperties": false
       },
       "CreateRepositoryDto": {
         "type": "object",
