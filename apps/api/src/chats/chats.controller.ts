@@ -310,6 +310,7 @@ export class ChatsController {
 
     return {
       messages: view.messages.map(toChatMessageResponse),
+      hasOlder: view.hasOlder,
       latestRun: view.latestRun
         ? toChatLatestRunResponse(view.latestRun)
         : null,

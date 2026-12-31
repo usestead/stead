@@ -28,7 +28,7 @@ import { toast } from "@workspace/ui/components/sonner";
 import { StopCircleIcon } from "lucide-react";
 
 import { cancelRun } from "@/lib/services/chat/runs";
-import { ChatLoadOlder } from "./chat-load-older";
+import { ChatLoadOlder, type OlderHistory } from "./chat-load-older";
 import { CompactionBoundary } from "./compaction-boundary";
 import { ChatMessageRow } from "./chat-message-row";
 import { messageBoundaries } from "./message-boundaries";
@@ -36,6 +36,7 @@ import { DroppedMessageNotice } from "./dropped-message-notice";
 import { ProgressLine } from "./progress-line";
 import { carriesTurnActions, needsFailedTurnRow } from "./turn-action-rules";
 import { TurnActions } from "./turn-actions";
+import { useGradualPrepend } from "./use-gradual-prepend";
 import { QuotaResetTime } from "../composer/quota-wait-notice";
 import {
   messageRenderKeys,
@@ -58,10 +59,10 @@ type ChatTranscriptMessageProps = {
   chatId: string;
   renderKey: string;
   message: UIMessage;
-  index: number;
   isLast: boolean;
+  /** The checkpoint when its boundary sits above this row, else null. A row never
+   *  gets its position: an older page moves every row, and changes none. */
   compaction: Compaction | null;
-  compactionIndex: number;
   availableModels: ReadonlyArray<AvailableModel>;
   roles: ReadonlyArray<ModelRoleResponse>;
   status: ChatStatus;
@@ -94,9 +95,7 @@ export function setTranscriptRenderProbe(probe: TranscriptRenderProbe | null) {
 const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
   renderKey,
   message,
-  index,
   compaction,
-  compactionIndex,
   availableModels,
   droppedMessages,
   ...rowProps
@@ -105,9 +104,7 @@ const ChatTranscriptMessage = memo(function ChatTranscriptMessage({
 
   const { boundary, modelBoundary } = messageBoundaries({
     message,
-    index,
     compaction,
-    compactionIndex,
     availableModels,
     onInspectContext: rowProps.onInspectContext,
   });
@@ -221,10 +218,8 @@ export function ChatTranscriptMessageList(
       renderKey={renderKeys[index]}
       chatId={props.chatId}
       message={message}
-      index={index}
       isLast={index === lastIndex}
-      compaction={props.compaction}
-      compactionIndex={props.compactionIndex}
+      compaction={index === props.compactionIndex ? props.compaction : null}
       availableModels={props.availableModels}
       roles={props.roles}
       status={index === lastIndex ? status : idleRowStatus(status)}
@@ -439,9 +434,7 @@ type ChatTranscriptProps = {
   displayMessages: Array<UIMessage>;
   compaction: Compaction | null;
   compactionIndex: number;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
-  onLoadOlderMessages: () => void;
+  olderHistory: OlderHistory;
   availableModels: ReadonlyArray<AvailableModel>;
   roles: ReadonlyArray<ModelRoleResponse>;
   status: ChatStatus;
@@ -483,23 +476,33 @@ function TranscriptFailure(props: ChatTranscriptProps) {
   );
 }
 
+/** The transcript without its `count` oldest messages. */
+function withoutOldest(
+  props: ChatTranscriptProps,
+  count: number,
+): ChatTranscriptProps {
+  return {
+    ...props,
+    displayMessages: props.displayMessages.slice(count),
+    // The boundary sits above the oldest row shown until its own row is shown.
+    compactionIndex: Math.max(props.compactionIndex - count, 0),
+  };
+}
+
 /** The scrollable region's content: older-page loading, every message row,
  *  and a send/stream error. Split out of `ChatTranscript` as its own
  *  self-contained region — reuses its parent's full prop set. */
-function ChatTranscriptBody(props: ChatTranscriptProps) {
-  const {
-    displayMessages,
-    hasOlderMessages,
-    isLoadingOlderMessages,
-    onLoadOlderMessages,
-  } = props;
+function ChatTranscriptBody(allProps: ChatTranscriptProps) {
+  const waiting = useGradualPrepend(allProps.displayMessages);
+  const props = waiting === 0 ? allProps : withoutOldest(allProps, waiting);
+  const { displayMessages, olderHistory, status } = props;
 
   return (
     <>
       <ChatLoadOlder
-        hasOlder={hasOlderMessages}
-        isLoading={isLoadingOlderMessages}
-        onLoadOlder={onLoadOlderMessages}
+        history={olderHistory}
+        rowsWaiting={waiting > 0}
+        streaming={status === "submitted" || status === "streaming"}
         oldestMessageKey={messageRenderKeys(displayMessages)[0] ?? null}
       />
       <ChatTranscriptMessages {...props} />
