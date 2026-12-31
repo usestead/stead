@@ -23,6 +23,7 @@ import {
 } from './reindex-queues';
 import { isFunctionOwnedByBypassRlsRole } from './discovery-provisioning';
 import { findEmbeddingBinding } from '../embedding-bindings/embedding-binding-ledger';
+import { ChatSearchQueryEmbedder } from '../chat-search-query-embedder';
 import { SearchEmbedDispatchService } from '../search-embed-dispatch.service';
 import { SearchReindexDispatchService } from '../search-reindex-dispatch.service';
 import { SearchIndexService } from '../search-index.service';
@@ -106,6 +107,11 @@ export class SearchReindexWorker implements OnApplicationBootstrap {
     private readonly workerProfile: WorkerProfileService,
     @Inject(InstanceConfigService)
     private readonly instanceConfig: InstanceConfigReader,
+    @Inject(ChatSearchQueryEmbedder)
+    private readonly embedder: Pick<
+      ChatSearchQueryEmbedder,
+      'isBackendAvailable'
+    >,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -298,12 +304,25 @@ export class SearchReindexWorker implements OnApplicationBootstrap {
     );
 
     const rows = [...backlog];
+
+    if (rows.length === 0) return;
+
+    // Every job retries 5 times and dead-letters before the next tick, so
+    // enqueueing during an outage costs 6 failed requests per lagging chat on
+    // every tick. One probe replaces them. It is not a real chat's job: the
+    // backlog order is stable, so one chat the backend always fails on would
+    // hold back all the others.
+    if (!(await this.embedder.isBackendAvailable())) {
+      this.logger.warn(
+        `Embedding backend unavailable; ${rows.length} chat(s) stay outstanding until the next sweep`,
+      );
+
+      return;
+    }
+
     await enqueueRowsBounded(rows, (chatId, ownerUserId) =>
       this.embedDispatch.enqueueChatEmbed(chatId, ownerUserId),
     );
-
-    if (rows.length > 0) {
-      this.logger.log(`Sweep enqueued ${rows.length} chat embed job(s)`);
-    }
+    this.logger.log(`Sweep enqueued ${rows.length} chat embed job(s)`);
   }
 }

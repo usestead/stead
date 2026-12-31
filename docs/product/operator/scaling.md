@@ -44,7 +44,10 @@ concurrency. `STEAD_WORKER_PROFILE` selects one at boot (default `all`). Fixed
 groups:
 
 - `runs`: Run worker plus dead-letter handling;
-- `search-reindex`: reindex worker and sweep;
+- `search-reindex`: reindex worker and sweep. When Chats wait for embedding, the
+  sweep first sends one test request to the embedding server, so this group
+  also needs network access to it. While that request fails, the sweep queues no
+  embedding work and tries again 5 minutes later;
 - `sessions-cleanup`: session cleanup;
 - `search-embed`: network-bound embedding producer, registered only when a
   model is configured.
