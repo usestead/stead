@@ -140,7 +140,58 @@ describe('toHistoryParts', () => {
   it('omits an output that has no preview form', () => {
     const result = label(toolPart('mcp__a__b', { output: [LONG] }));
 
-    expect(result).toEqual(toolPart('mcp__a__b', { bodyDeferred: true }));
+    // Strict: an absent preview is no member at all, not an undefined one.
+    expect(result).toStrictEqual(toolPart('mcp__a__b', { bodyDeferred: true }));
+    expect(
+      label(toolPart('mcp__a__b', { input: { path: 'a' }, output: LONG })),
+    ).toStrictEqual(
+      toolPart('mcp__a__b', {
+        input: { path: 'a' },
+        output: 'x'.repeat(200),
+        bodyDeferred: true,
+      }),
+    );
+  });
+
+  it('leaves a part without a string type alone', () => {
+    const parts = [{ type: 7, input: LONG }, { input: LONG }];
+
+    expect(toHistoryParts(parts)).toBe(parts);
+  });
+
+  it('keeps previews of exactly the limit and reduces one byte more', () => {
+    // 20 strings of 200 characters and one that fills the rest of the limit.
+    const inputOf = (rest: number) => ({
+      nested: { rest: 'y'.repeat(rest) },
+      ...Object.fromEntries(
+        Array.from({ length: 19 }, (_, at) => [`k${at}`, 'x'.repeat(200)]),
+      ),
+    });
+
+    const rest =
+      TOOL_PREVIEW_BYTES -
+      Buffer.byteLength(JSON.stringify({ input: inputOf(0) }));
+
+    expect(rest).toBeGreaterThan(0);
+    expect(rest).toBeLessThan(200);
+    expect(label(toolPart('mcp__a__b', { input: inputOf(rest) }))).toEqual(
+      toolPart('mcp__a__b', { input: inputOf(rest), bodyDeferred: true }),
+    );
+    expect(
+      label(toolPart('mcp__a__b', { input: inputOf(rest + 1) })),
+    ).not.toHaveProperty('input.nested');
+  });
+
+  it('drops an input that is one large array', () => {
+    const input = Array.from({ length: 8 }, () =>
+      Array.from({ length: 8 }, () => LONG),
+    );
+
+    expect(
+      label(toolPart('mcp__a__b', { input, output: { exitCode: 1 } })),
+    ).toStrictEqual(
+      toolPart('mcp__a__b', { output: { exitCode: 1 }, bodyDeferred: true }),
+    );
   });
 
   it('drops a large environment before the command and the exit code', () => {

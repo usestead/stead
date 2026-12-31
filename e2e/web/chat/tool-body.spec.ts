@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 
 import { readyComposer } from "../../support/composer";
 import { expect, test } from "../../support/fixtures";
+import { E2E_API_URL } from "../../support/model-server-client";
 import { escapeSqlLiteral, runSeedSql } from "../../support/seed-sql";
 
 const ANSWER = "Mocked answer from the e2e model server.";
@@ -70,14 +71,18 @@ test("a large tool result loads when its row opens", async ({
 
   seedCommandTurn(chatId, account.id);
 
-  const history = page.waitForResponse(
-    (response) =>
-      response.url().includes(`/api/v1/chats/${chatId}/messages?`) &&
-      response.ok(),
+  // Read apart from the page: a reload can drop a captured response's body.
+  const history = await page.request.get(
+    `${E2E_API_URL}/api/v1/chats/${chatId}/messages`,
+    { headers: { Authorization: `Bearer ${account.token}` } },
   );
 
+  expect(history.status()).toBe(200);
+  const listed = await history.text();
+  expect(listed).toContain("The seeded command finished.");
+  expect(listed).not.toContain(LAST_LINE);
+
   await page.reload();
-  expect(await (await history).text()).not.toContain(LAST_LINE);
 
   const log = page.getByRole("log");
   await expect(log.getByText("The seeded command finished.")).toBeVisible();
