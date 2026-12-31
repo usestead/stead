@@ -2,7 +2,7 @@
 
 ### Requirement: Chat collection reads use owner-scoped shared rows
 
-`read("chat://")` MUST list non-archived owned Chats, including the current Chat and untitled Chats. It MUST omit a subagent, as `subagents` defines. Each row MUST use the shared Chat row. The listing MUST order pinned Chats by owner pin rank, then other Chats by descending activity, with Chat-id ties. It MUST return at most 20 rows by default. Single line-index selectors MUST page that order. Omitted rows MUST have a readable continuation.
+`read("chat://")` MUST list non-archived owned Chats, including the current Chat and untitled Chats. It MUST omit a subagent, as `subagents` defines, also when that is the current Chat. Each row MUST use the shared Chat row. The listing MUST order pinned Chats by owner pin rank, then other Chats by descending activity, with Chat-id ties. It MUST return at most 20 rows by default. Single line-index selectors MUST page that order. Omitted rows MUST have a readable continuation.
 
 #### Scenario: Collection includes untitled and current Chats
 
