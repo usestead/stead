@@ -68,12 +68,19 @@ export class ChatSeenMarkersRepository {
    * Chat moves the marker, and only after it ended (design D2): a late request
    * must not clear a newer outcome, and a live Run has none yet. `false` when
    * the Chat holds no such Run for this user.
+   *
+   * The requests of one user for one Chat run one at a time, from the check to
+   * the write, so a delayed one cannot move the marker back to an older Run.
    */
   async markSeen(
     userId: string,
     chatId: string,
     runId: string,
   ): Promise<boolean> {
+    await this.db.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`chat-seen:${userId}:${chatId}`}::text, 0))`,
+    );
+
     const [named] = await this.db
       .select({ id: runs.id })
       .from(runs)

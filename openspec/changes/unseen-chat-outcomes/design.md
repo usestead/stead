@@ -64,7 +64,8 @@ differ: a mark can be lost. An id compares for equality only.
 
 The write is conditional. The marker moves to Run R only when R is the latest `turn` Run of the Chat
 and is terminal. A request that names an older Run is late: a newer Run already replaced that
-outcome, so the request succeeds and changes nothing.
+outcome, so the request succeeds and changes nothing. A transaction-scoped advisory lock on the user
+and the Chat covers the check and the write, so a delayed request cannot overwrite a newer mark.
 
 ### D3. A table keyed by user and Chat
 

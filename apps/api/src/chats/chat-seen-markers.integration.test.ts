@@ -30,6 +30,7 @@ import {
   expectRegisteredUserId,
 } from '../testing/support';
 import { TEST_PASSWORD } from '../testing/test-password';
+import { ChatSeenMarkersRepository } from './chat-seen-markers.repository';
 import { ChatsRepository, MessagesRepository } from './chats-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
@@ -250,6 +251,30 @@ describe('chat seen markers', () => {
       // The marker does not move back either.
       expect(await markSeen(a, chatId, second)).toBe(204);
       expect(await markSeen(a, chatId, first)).toBe(204);
+      expect(await unseenRunOf(a, chatId)).toBeNull();
+    });
+
+    it('keeps the newer mark when a delayed request finishes later', async () => {
+      const chatId = await newChat(a);
+      const first = await runThatEnded(a, chatId, 'completed');
+
+      const late = await tenantDb.runAs(a.id, async (tx) => {
+        const second = await runThatEnded(a, chatId, 'completed');
+        await new ChatSeenMarkersRepository(tx).markSeen(a.id, chatId, second);
+        // It waits for this transaction, so it checks after the newer mark.
+        const request = { status: markSeen(a, chatId, first) };
+        await vi.waitFor(async () => {
+          const [row] = await tx.execute<{ waiting: number }>(
+            sql`SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+          );
+
+          expect(row?.waiting).toBe(1);
+        });
+
+        return request;
+      });
+
+      expect(await late.status).toBe(204);
       expect(await unseenRunOf(a, chatId)).toBeNull();
     });
 

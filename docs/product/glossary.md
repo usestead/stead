@@ -265,7 +265,8 @@ A Continue or a Regenerate.
 
 **Unseen outcome**:
 How a Chat's latest turn Run ended, `completed` or `failed`, while the owner has
-not seen it. A page that shows the ended Run makes it seen on every device.
+not seen it. A client that acknowledges the ended Run makes it seen on every
+device.
 _Avoid_: notification, unread message
 
 **Seen marker**:
