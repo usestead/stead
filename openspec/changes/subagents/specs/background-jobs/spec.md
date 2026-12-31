@@ -3,7 +3,8 @@
 ### Requirement: The stop tool ends listed jobs
 
 `stop` MUST accept 1 to 16 locators, each of a job or of a subagent. `subagents` defines the stop of
-a subagent. `stop` MUST stop each running job and return each state. Settled
+a subagent. When one locator names no job and no subagent of this Chat, `stop` MUST return `not_found`
+and MUST stop nothing. Otherwise it MUST stop each running job and return each state. Settled
 jobs MUST keep their states. A stopped job MUST name the stopper `assistant`. A settled state
 reported by `stop` MUST consume its notice in the transaction that records the result. After
 5 seconds without settlement, `stop` MUST report `running` and consume no notice.
@@ -12,6 +13,11 @@ reported by `stop` MUST consume its notice in the transaction that records the r
 
 - **WHEN** the model calls `stop` with `job://bash-4`, and that job is `running`
 - **THEN** the result names the job as `cancelled`, and its recording transaction withdraws the notice
+
+#### Scenario: One target is unknown
+
+- **WHEN** the model calls `stop` with a running job of this Chat and a Chat that this Chat did not create
+- **THEN** the call returns `not_found`, and the job continues
 
 #### Scenario: A settled job keeps its state
 

@@ -72,6 +72,7 @@ Chat.
   mode of its spawning Run.
 - `resource-monitoring`: a monitor of such a subagent uses the same mode.
 - `background-jobs`: `stop` accepts the locator of a subagent.
+- `tool-calling`: `stop` is available with `task` too.
 - `conversation-reads`, `chat-recency-digest`, `chat-search`: lists and a search of all Chats omit
   subagents.
 
