@@ -130,3 +130,31 @@ it("takes a schedule that is gone already as deleted", async () => {
   await waitFor(() => expect(stale()).toEqual([true, true]));
   expect(result.current.failure).toBeUndefined();
 });
+
+it("drops a first read that a change overtook", async () => {
+  const paused = { ...weekdayReport, pausedAt: "2026-12-31T09:00:00.000Z" };
+  let answerFirst: (response: Response) => void = () => undefined;
+
+  fetchMock.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      answerFirst = resolve;
+    }),
+  );
+
+  const { result } = renderHook(
+    () => ({ list: useSchedulesQuery(), changes: useScheduleChanges() }),
+    { wrapper: wrapperWithClient(newTestQueryClient()) },
+  );
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+  fetchMock.mockImplementation(async (_input, init) =>
+    jsonResponse(init?.method === "PATCH" ? paused : { items: [paused] }),
+  );
+  act(() => result.current.changes.change({ id: "s-1", action: "pause" }));
+  await waitFor(() => expect(result.current.changes.pending).toBe(false));
+  answerFirst(jsonResponse({ items: [weekdayReport] }));
+
+  await waitFor(() =>
+    expect(result.current.list.data?.items).toEqual([paused]),
+  );
+});

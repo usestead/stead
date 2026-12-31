@@ -194,6 +194,7 @@ export const NoModelProblem: Story = {
  */
 export const PauseAndResume: Story = {
   tags: ["ai-generated"],
+  parameters: { controls: { disable: true } },
   render: () => <LiveSection />,
   beforeEach: () => fakeSchedulesApi([weekdayReport]),
   play: async ({ canvas }) => {
@@ -216,6 +217,7 @@ export const PauseAndResume: Story = {
  */
 export const Delete: Story = {
   tags: ["ai-generated"],
+  parameters: { controls: { disable: true } },
   render: () => <LiveSection />,
   beforeEach: () => fakeSchedulesApi([weekdayReport]),
   play: async ({ canvas }) => {
@@ -251,6 +253,7 @@ export const Delete: Story = {
  */
 export const FailedChange: Story = {
   tags: ["ai-generated"],
+  parameters: { controls: { disable: true } },
   render: () => <LiveSection />,
   beforeEach: () =>
     fakeSchedulesApi(
@@ -296,6 +299,7 @@ export const FailedChange: Story = {
  */
 export const ArchivedChat: Story = {
   tags: ["ai-generated"],
+  parameters: { controls: { disable: true } },
   render: () => <LiveSection />,
   beforeEach: () =>
     fakeSchedulesApi([paused], () => jsonResponse(ARCHIVED_ANSWER, 409)),

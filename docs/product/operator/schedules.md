@@ -86,8 +86,10 @@ says when it was due. Three causes are normal for an active one:
 
 - A Run of the Chat is live or waits, for example for a quota. The schedule
   starts after it.
-- The owner has not sent a message in the Chat, or you enabled no permission
-  mode that the Run may use. The entry asks for a message.
+- The owner has not sent a message in the Chat. The entry asks for one. It shows
+  the same text when you enabled no permission mode that the Run may use. A
+  scheduled Run needs `default` or `read-only`, so a message does not help while
+  only `bypass` is enabled. Enable one of the two and restart.
 - No model is usable for the Chat. The entry says so.
 
 In the last two cases Stead tries again each 15 minutes. After the owner sends a
@@ -96,7 +98,7 @@ expression, the resume also skips the time that is due.
 
 The lists refresh after an action of the owner, and when a Run of the Chat
 starts, changes its status, or ends. A schedule that only gets a problem, or that Stead pauses in an archived Chat,
-shows it when the owner opens the list again.
+shows it after the owner reloads the page.
 
 The owner routes are:
 

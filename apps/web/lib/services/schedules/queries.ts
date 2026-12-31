@@ -75,9 +75,12 @@ export function useScheduleChanges() {
 
   const mutation = useMutation({
     mutationFn: applyChange,
-    // Session details and Settings show the same schedules.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all }),
+    // Session details and Settings show the same schedules. A first read in
+    // flight can predate the change, and an invalidation alone keeps it.
+    onSettled: async () => {
+      await queryClient.cancelQueries({ queryKey: schedulesQueryKeys.all });
+      await queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all });
+    },
   });
 
   return {
