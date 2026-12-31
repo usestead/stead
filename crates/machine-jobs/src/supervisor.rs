@@ -23,7 +23,7 @@ use tokio::{
 
 use crate::{
     STOP_BUDGET,
-    group::ProcessGroup,
+    group::{Leader, ProcessGroup},
     launch::{Answer, Launch},
     now_ms,
     store::{JobDirectory, Settlement, Stream},
@@ -59,7 +59,7 @@ pub fn supervise(directory: &Path) -> anyhow::Result<()> {
 /// 2. The lock. While another daemon holds it, that daemon may write `lost`.
 /// 3. A result, or a deleted job, means that the command must never run.
 /// 4. A stop that is in the pipe already.
-/// 5. The command, and then the answer.
+/// 5. The command, its process in `process.json`, and then the answer.
 async fn run(directory: &JobDirectory, launch: &Launch) -> anyhow::Result<()> {
     let mut control = directory.control()?;
     let _lock = directory.lock_for_supervisor()?;
@@ -76,6 +76,7 @@ async fn run(directory: &JobDirectory, launch: &Launch) -> anyhow::Result<()> {
         };
         return Ok(directory.record(&directory.describe(&launch.start, cancelled))?);
     }
+    let record = directory.expect_command()?;
     let mut child = match command(launch).spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -85,12 +86,17 @@ async fn run(directory: &JobDirectory, launch: &Launch) -> anyhow::Result<()> {
             return Ok(());
         }
     };
+    let pid = child
+        .id()
+        .context("the started command has no process id")?;
+    // Without a record, a daemon that finds this supervisor gone reports a stop
+    // that is not proved. The job itself goes on.
+    if let Some(leader) = Leader::of(pid) {
+        let _ = record.write(leader);
+    }
     answer(&Answer::Started);
 
-    let group = child
-        .id()
-        .and_then(ProcessGroup::led_by)
-        .context("the started command has no process id")?;
+    let group = ProcessGroup::led_by(pid).context("the process id is not valid")?;
     let stdout = child.stdout.take().context("stdout was not captured")?;
     let stderr = child.stderr.take().context("stderr was not captured")?;
     let ceiling = launch.output_ceiling;

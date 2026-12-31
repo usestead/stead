@@ -74,12 +74,12 @@ A job survives a restart of the Machine daemon. Its
 the real result. A job is `lost` when no one can know its result, and `outcome`
 names one of these causes:
 
-| Cause                                                   | Meaning                                                      |
-| ------------------------------------------------------- | ------------------------------------------------------------ |
-| `the Machine rebooted`                                  | the Machine restarted before the job ended                   |
-| `the stop was not proved`                               | a process of the job survived the stop                       |
-| `the Machine daemon restarted`                          | a daemon from before the job supervisors ran the job         |
-| `the job ended without a result, for an unknown reason` | the job supervisor was killed, and the command can still run |
+| Cause                                                   | Meaning                                                                                  |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `the Machine rebooted`                                  | the Machine restarted before the job ended                                               |
+| `the stop was not proved`                               | a process of the job survived the stop, or can go on after its job supervisor was killed |
+| `the Machine daemon restarted`                          | a daemon from before the job supervisors ran the job                                     |
+| `the job ended without a result, for an unknown reason` | the job supervisor was killed, and Stead then ended the command                          |
 
 `outcome` then says to check the environment before the command runs again.
 A read finds this state and settles the job before it answers. Output retained

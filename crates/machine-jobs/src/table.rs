@@ -252,7 +252,10 @@ impl Table {
             .spawn(move || match directory.wait_for_supervisor_end() {
                 // The lock stays taken until the result is written, so a
                 // supervisor that is late finds it and starts nothing.
-                Ok(_lock) => table.0.blocking_lock().settle(&id, None),
+                Ok(_lock) => {
+                    let cause = orphan_cause(&directory);
+                    table.0.blocking_lock().settle(&id, cause);
+                }
                 // A delete removed the lock of a job that is settled.
                 Err(error) => {
                     tracing::warn!(job_id = id, %error, "Unable to wait for a supervisor");
@@ -329,17 +332,20 @@ fn take_over(
         Supervisor::Ended(_lock) => true,
         Supervisor::Never => false,
     };
-    let cause = lost_cause(had_supervisor, start.boot_id == boot_id);
+    let cause = match (had_supervisor, start.boot_id == boot_id) {
+        (_, false) => Some(LostCause::MachineRebooted),
+        (false, true) => Some(LostCause::DaemonRestarted),
+        (true, true) => orphan_cause(directory),
+    };
     Ok(Some(result(directory, start, cause)))
 }
 
-/// Why a job without a result and without a supervisor is lost.
-const fn lost_cause(had_supervisor: bool, same_boot: bool) -> Option<LostCause> {
-    match (had_supervisor, same_boot) {
-        (_, false) => Some(LostCause::MachineRebooted),
-        (false, true) => Some(LostCause::DaemonRestarted),
-        (true, true) => None,
-    }
+/// Why a job is lost whose supervisor ended without a result. The command can go
+/// on then, so this ends it. A group that is not proved empty is a stop that is
+/// not proved, and the installation does not delete its Chat.
+fn orphan_cause(directory: &JobDirectory) -> Option<LostCause> {
+    let gone = directory.status().is_some() || directory.end_orphan();
+    (!gone).then_some(LostCause::CancelUnproved)
 }
 
 /// The result in the directory. When there is none, `lost` becomes the result.
@@ -402,21 +408,4 @@ fn job_record(entry: &Entry) -> Job {
 
 fn timestamp(milliseconds: u64) -> Timestamp {
     machine_core::time::timestamp(std::time::UNIX_EPOCH + Duration::from_millis(milliseconds))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_job_without_a_result_or_a_supervisor_has_the_cause_that_is_known() {
-        for (had_supervisor, same_boot, cause) in [
-            (false, true, Some(LostCause::DaemonRestarted)),
-            (false, false, Some(LostCause::MachineRebooted)),
-            (true, true, None),
-            (true, false, Some(LostCause::MachineRebooted)),
-        ] {
-            assert_eq!(lost_cause(had_supervisor, same_boot), cause);
-        }
-    }
 }

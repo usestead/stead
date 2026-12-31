@@ -450,10 +450,10 @@ The jobs are then `lost`. Check these settings on each box:
 
 A restart of the box ends every job.
 
-When only the supervisor is killed, the job is `lost` for an unknown reason and
-its command can still run. Look for its processes before you start the command
-again. The daemon does not kill them, because another process can have their
-process group id by then.
+When only the supervisor is killed, the daemon ends the command, and the job is `lost` for an unknown reason. When
+the daemon cannot tell whether the process is still that of the job, it kills nothing. The job is then `lost`
+because the stop was not proved, and its Chat cannot be deleted. Look for its processes before you start the command
+again.
 
 `stead-machine supervise-job <job directory>` in the process list is one
 supervisor. The path ends with the job id that the daemon uses.

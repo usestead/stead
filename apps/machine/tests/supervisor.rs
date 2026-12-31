@@ -421,7 +421,7 @@ async fn a_stop_at_the_end_of_the_command_leaves_one_true_result() {
 }
 
 #[tokio::test]
-async fn a_job_without_its_supervisor_is_lost_without_a_cause() {
+async fn a_job_without_its_supervisor_is_ended_and_lost_without_a_cause() {
     for daemon_runs in [true, false] {
         let machine = Machine::new();
         let (attach, mut client) = connect(&machine).await;
@@ -437,16 +437,31 @@ async fn a_job_without_its_supervisor_is_lost_without_a_cause() {
         }
         let client = &mut session.1;
 
-        // A stop finds no supervisor, and claims nothing about the command.
         let stopped = cancel(client, ID).await;
         assert_job(&stopped, JobState::Lost, LostCause::Unspecified);
         assert_eq!(wait_settled(client, ID).await, stopped);
         let output = stdout(client, ID).await;
         assert_eq!(stopped.stdout.unwrap().bytes, output.len() as u64);
         assert!(!output.is_empty());
-        assert!(!processes.group_is_empty(), "the daemon killed the group");
-        processes.kill_group();
+        assert!(processes.group_is_empty(), "the command goes on unwatched");
     }
+}
+
+#[tokio::test]
+async fn a_command_that_no_one_can_name_is_not_called_stopped() {
+    let machine = Machine::new();
+    let (_attach, mut client) = connect(&machine).await;
+    create(&mut client, ID, &format!("{REPORT_IDS}sleep 30")).await;
+    let processes = Processes::of(&machine, ID).await;
+    let record = machine.job_dir(ID).join("process.json");
+    // The leader looks like another process that has the same id by now.
+    edit_record(&record, |process| process["started"] = 1.into());
+    processes.signal_supervisor(Signal::KILL);
+
+    let job = wait_settled(&mut client, ID).await;
+    assert_job(&job, JobState::Lost, LostCause::CancelUnproved);
+    assert!(!processes.group_is_empty(), "a stranger was killed");
+    processes.kill_group();
 }
 
 #[tokio::test]

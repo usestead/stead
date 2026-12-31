@@ -14,11 +14,14 @@ use rustix::fs::{FlockOperation, OFlags, flock};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::net::unix::pipe;
 
+use crate::group::Leader;
+
 const START: &str = "job.json";
 const STATUS: &str = "status.json";
 const TRUNCATION: &str = "truncated.json";
 const LOCK: &str = "supervisor.lock";
 const CONTROL: &str = "control";
+const PROCESS: &str = "process.json";
 
 /// What the installation asked for. Daemons from before the supervisors also
 /// stored a `pid`, which nothing reads.
@@ -97,6 +100,15 @@ pub enum Supervisor {
     Ended(File),
     /// The job is from a daemon that had no supervisors.
     Never,
+}
+
+/// The place for the process of the command.
+pub struct CommandRecord(File);
+
+impl CommandRecord {
+    pub fn write(mut self, leader: Leader) -> io::Result<()> {
+        self.0.write_all(&serde_json::to_vec(&leader)?)
+    }
 }
 
 #[derive(Clone)]
@@ -191,6 +203,23 @@ impl JobDirectory {
         match linked {
             Err(error) if error.kind() != ErrorKind::AlreadyExists => Err(error),
             _ => Ok(()),
+        }
+    }
+
+    /// The supervisor makes this file before it starts the command and writes the
+    /// process into it afterwards. An empty file thus means that a command can
+    /// be there which no one can name.
+    pub fn expect_command(&self) -> io::Result<CommandRecord> {
+        File::create_new(self.0.join(PROCESS)).map(CommandRecord)
+    }
+
+    /// Ends the command of a supervisor that is gone, and says whether nothing
+    /// of its process group is left.
+    pub fn end_orphan(&self) -> bool {
+        match self.read::<Leader>(PROCESS) {
+            Ok(leader) => leader.end_orphan(),
+            // No file: the command never started.
+            Err(error) => error.kind() == ErrorKind::NotFound,
         }
     }
 
