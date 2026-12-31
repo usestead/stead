@@ -62,6 +62,7 @@ describe("normalizeChatMessagesResponse", () => {
   it("takes the newest checkpoint row on the page as the transcript boundary", () => {
     const response = normalizeChatMessagesResponse({
       latestRun: null,
+      hasOlder: false,
       droppedMessages: [],
       messages: [
         wireRow("user-1", 1),
@@ -97,6 +98,7 @@ describe("normalizeChatMessagesResponse", () => {
       expect(
         normalizeChatMessagesResponse({
           latestRun: null,
+          hasOlder: false,
           droppedMessages: [],
           messages: [checkpointRow(3, 2), incomplete],
         }).compaction,
@@ -108,6 +110,7 @@ describe("normalizeChatMessagesResponse", () => {
     expect(
       normalizeChatMessagesResponse({
         latestRun: null,
+        hasOlder: false,
         droppedMessages: [],
         messages: [wireRow("user-1", 1)],
       }).compaction,
@@ -745,6 +748,7 @@ describe("prompt-imports context items", () => {
     const [message] = toChatUiMessages(
       normalizeChatMessagesResponse({
         latestRun: null,
+        hasOlder: false,
         droppedMessages: [],
         messages: [
           {
@@ -1116,6 +1120,27 @@ describe("adoptServerHistory", () => {
     ];
 
     expect(adopt("ready", server, live)).toEqual([...live, ...server]);
+  });
+
+  it("keeps the loaded rows when a finished reply fills the whole page", () => {
+    // The page ends by size after one turn: the reply and the message it answers.
+    const loaded = [
+      durableUser("user-1", 1),
+      durableAssistant("assistant-2", 2),
+    ];
+
+    const page = [
+      durableUser("user-3", 3),
+      durableAssistant("assistant-4", 4, LIVE_RUN_ID),
+    ];
+
+    expect(
+      adopt("ready", page, [
+        ...loaded,
+        liveUser("user-3"),
+        liveAssistant(LIVE_RUN_ID),
+      ]),
+    ).toEqual([...loaded, ...page]);
   });
 
   it("keeps a just-streamed live tail when only older coverage arrived (#187)", () => {

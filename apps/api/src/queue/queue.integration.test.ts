@@ -155,6 +155,36 @@ describeIfDb(
       expect(otherKey).toEqual(expect.any(String));
     });
 
+    it('fetches a stately job whose key an old sample of the queue calls active', async () => {
+      // pg-boss counts the active keys of a queue once a minute. Before 12.37.1
+      // a fetch skipped each key of that count, so a job that was active then
+      // held back the next one of its key for a minute or more.
+      const chain = defineQueue<{ chatId: string }>({
+        name: `${tag}-sampled`,
+        options: { policy: 'stately' },
+      });
+
+      await queue.ensureQueue(chain);
+      await pgBoss.boss
+        .getDb()
+        .executeSql(
+          `UPDATE ${process.env['PGBOSS_SCHEMA'] ?? 'pgboss'}.queue SET singletons_active = $1::text[] WHERE name = $2`,
+          [['c1'], chain.name],
+        );
+      await queue.enqueue(chain, { chatId: 'c1' }, { singletonKey: 'c1' });
+
+      const received: Array<string> = [];
+
+      await consume(chain, ({ chatId }) => {
+        received.push(chatId);
+
+        return Promise.resolve();
+      });
+      expect(
+        await waitFor(() => received[0], 10_000, 'the job to be consumed'),
+      ).toBe('c1');
+    });
+
     it('retries a failing job per policy until it succeeds', async () => {
       const retryQueue = defineQueue<{ work: string }>({
         name: `${tag}-retry`,

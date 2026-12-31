@@ -33,9 +33,12 @@ import type {
   GitStateUnavailableResponse,
   GitStateUnboundResponse,
   ListChatsParams,
+  MessageContextItemsResponse,
   ModelDomainErrorResponse,
+  ReadToolCallBodyParams,
   SearchChatsParams,
   SharedChatResponse,
+  ToolCallBodyResponse,
   UpdateChatDto,
 } from "../models";
 
@@ -632,6 +635,111 @@ export const stopChatJob = async (
     throw err;
   }
   const data: ChatJobResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type readToolCallBodyError = void | void | void;
+
+export const getReadToolCallBodyUrl = (
+  chatId: string,
+  messageId: string,
+  toolCallId: string,
+  params?: ReadToolCallBodyParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/chats/${chatId}/messages/${messageId}/tool-calls/${toolCallId}?${stringifiedParams}`
+    : `/api/v1/chats/${chatId}/messages/${messageId}/tool-calls/${toolCallId}`;
+};
+
+export const readToolCallBody = async (
+  chatId: string,
+  messageId: string,
+  toolCallId: string,
+  params: ReadToolCallBodyParams | undefined = undefined,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<ToolCallBodyResponse> => {
+  const res = await fetchFn(
+    getReadToolCallBodyUrl(chatId, messageId, toolCallId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: readToolCallBodyError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getReadToolCallBodyUrl(chatId, messageId, toolCallId, params)} failed (${res.status})`,
+    );
+    const data: readToolCallBodyError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: ToolCallBodyResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type listMessageContextItemsError = void | void | void;
+
+export const getListMessageContextItemsUrl = (
+  chatId: string,
+  messageId: string,
+) => {
+  return `/api/v1/chats/${chatId}/messages/${messageId}/context-items`;
+};
+
+export const listMessageContextItems = async (
+  chatId: string,
+  messageId: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<MessageContextItemsResponse> => {
+  const res = await fetchFn(getListMessageContextItemsUrl(chatId, messageId), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listMessageContextItemsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListMessageContextItemsUrl(chatId, messageId)} failed (${res.status})`,
+    );
+    const data: listMessageContextItemsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: MessageContextItemsResponse = body ? JSON.parse(body) : {};
   return data;
 };
 
