@@ -15,7 +15,7 @@ can name another Bot API server. The default MUST be `https://api.telegram.org`.
 #### Scenario: No token
 
 - **WHEN** the configuration has no `channels.telegram` entry
-- **THEN** no request goes to Telegram, and the owner sees no Telegram section in Settings
+- **THEN** no request goes to Telegram, and Settings says that the installation has no bot
 
 #### Scenario: The bot did not answer yet
 
