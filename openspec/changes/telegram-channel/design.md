@@ -119,8 +119,7 @@ message starts a new Chat. `/new` clears the current Chat, and text after `/new`
 `chats` gets a root file with one function that admits an owner send in the transaction of its caller
 and enqueues the Run there. The HTTP route keeps its own path over the same admission.
 
-The send has the permission mode `default`. When the operator does not enable it, the send has
-`read-only`, and with neither the bot says that it cannot start a Run. A steer takes the mode of the live
+The send has the permission mode `default`, which each configuration enables. A steer takes the mode of the live
 Run, so a steer into a `bypass` Run would act with `bypass`. Under the slot lock, admission therefore
 stores the message as a queue item when the live Run has more authority than the send. The bot says that
 the message waits. The replies of that live Run then go to Telegram too, because the owner is there now. A phone is easier to lose than a signed-in browser. An owner setting can come later.

@@ -207,9 +207,7 @@ store nothing for it.
 
 ### Requirement: A message from Telegram never acts with the mode bypass
 
-The permission mode of a send from Telegram MUST be `default`. When the operator does not enable it, the
-mode MUST be `read-only`. When the operator enables neither, no Run MUST start, and the bot MUST say so.
-A live Run with more authority than the send MUST NOT take the message. Stead MUST store the message as a
+The permission mode of a send from Telegram MUST be `default`, which each configuration enables. A live Run with more authority than the send MUST NOT take the message. Stead MUST store the message as a
 queue item, and the bot MUST say that it waits.
 
 #### Scenario: The operator enables each mode
