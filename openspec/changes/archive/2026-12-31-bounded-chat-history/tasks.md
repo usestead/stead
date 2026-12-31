@@ -57,8 +57,17 @@ estimates.
 
 Enter this branch with `$gh-stack` before `$openspec-sync-specs` writes.
 
-- [ ] 3.1 Sync the delta specs; compare the MODIFIED requirements with the canonical text, and check that no other active change edits them.
-- [ ] 3.2 Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [x] 3.1 Sync the delta specs; compare the MODIFIED requirements with the canonical text, and check that no other active change edits them.
+      The three MODIFIED requirements keep each scenario of the main text, and the main specs had no other edit since the
+      proposal. `tool-search` also edits `tool-calling`, in other requirements. `owner-chat-history` is a new main spec.
+- [x] 3.2 Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+      Both pass.
+
+Archive readiness, read from GitHub on 2026-12-31: #2516, #2522, #2524, and #2547 are merged. Their heads were green,
+apart from one check that belongs to a run which GitHub cancelled, on #2522 and #2524. No review thread was open. Codex
+found nothing in the commits that it reviewed. It did not review the last commits of #2522, #2524, and #2547. Leo ordered
+the merge of all four in the working session, which put the proposal on `master`. #2547 is not a task of this change: it
+shortens the block that an older page causes.
 
 Archive movement, publication, review, and merge follow these tasks as
-[Finalize](../../../docs/development/feature-delivery.md#5-finalize) says.
+[Finalize](../../../../docs/development/feature-delivery.md#5-finalize) says.
