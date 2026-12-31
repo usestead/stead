@@ -48,6 +48,7 @@ describe("skillMentionAt", () => {
     ["an open fence", "```\n$pdf|"],
     ["an inline span", "use `$pdf|` here"],
     ["a span that closes on a later line", "use `$pdf|\nhere`"],
+    ["a longer span over several lines", "``\n$pdf|\n``"],
   ])("returns nothing for %s", (_label, marked) => {
     expect(at(marked)).toBeUndefined();
   });
