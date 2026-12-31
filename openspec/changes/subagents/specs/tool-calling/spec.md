@@ -15,7 +15,12 @@ its state. `wait` MUST have the `read_only` classification.
 #### Scenario: Stop is advertised with task alone
 
 - **WHEN** `task` and `stop` are offered, and `bash` is not offered
-- **THEN** the system advertises `stop`, and a call that names a job returns `executor_unavailable`
+- **THEN** the system advertises `stop`
+
+#### Scenario: Stop of a job without a local Machine
+
+- **WHEN** the process has no local Machine, and a call names a job
+- **THEN** the call returns `executor_unavailable` before it looks up a target, and nothing stops
 
 #### Scenario: Stop without host authority is not advertised
 

@@ -67,7 +67,8 @@ leaves no Chat. The result is recorded in the same transaction. Recovery never s
 whose worker stopped after the commit settles `outcome_unknown`, as after any native effect, and the
 answer of the subagent still arrives. It starts the next Run when the source Run ended before it. An
 answer that arrives while the dead Run still counts as live stays pending, because a failed Run starts no
-Run. The next message in that Chat then delivers it, as `chat-messaging` defines.
+Run. A later Run that can take it, or a later message, then delivers it, as `chat-messaging` defines: a
+Run with more authority than the answer does not take it.
 
 The child row copies the Project, the Workspace root, executor, and pin of the source Chat. It starts
 with no told state, so its first turn narrates the Workspace as any new Chat does. Its title is the
@@ -111,7 +112,8 @@ hold the Run while it waits for the Chat. A written message takes its source Run
 and the write chain. A write from Chat B to Chat A while A spawns holds only B's Run, so those two form
 no cycle. Two Chats that each write to the other during a `bash` call of the same step can form one, with
 or without a spawn, and that is so today. Postgres then ends one transaction. A spawn and a written
-message retry theirs. The admission of `bash` does not: its call fails before the command starts, so
+message retry theirs, up to five attempts. After the last one nothing was committed, so `task` returns
+`execution_failed` and says that the call is safe to repeat. The admission of `bash` does not: its call fails before the command starts, so
 nothing ran.
 
 ### D5. What the subagent is told
