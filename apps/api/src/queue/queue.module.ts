@@ -29,6 +29,8 @@ const pgBossImports = isOpenApiGeneration
           // getOrThrow: a missing POSTGRES_URL must fail module boot loudly,
           // not surface later as a cryptic pg connection error.
           connectionString: config.getOrThrow<string>('POSTGRES_URL'),
+          // `job-trace.ts` makes the spans of the queue and carries the trace.
+          openTelemetry: { enabled: false },
           // Test isolation seam: e2e suites in one vitest process share a
           // Postgres, and a suite's stopping consumers can steal the next
           // suite's jobs from a shared 'pgboss' schema (observed as doubled

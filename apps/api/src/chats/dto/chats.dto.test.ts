@@ -1029,7 +1029,19 @@ describe('toChatMessageResponse — owner egress preserves stored parts', () => 
       revisedAt: null,
     };
 
-    expect(toChatMessageResponse(message).parts).toEqual(parts);
+    // Only the text that the model reads leaves; its own read returns it.
+    expect(toChatMessageResponse(message).parts).toEqual([
+      {
+        type: 'data-context',
+        data: {
+          v: 1,
+          producer: 'temporal',
+          form: 'snapshot',
+          payload: { instant: '2026-08-25T04:13:39.795Z' },
+        },
+      },
+      ...parts.slice(1),
+    ]);
   });
 
   it('omits the provider metadata of text, tool, and reasoning parts, keeping the rest', () => {
@@ -1235,7 +1247,6 @@ describe('toChatMessageResponse — owner egress preserves stored parts', () => 
           v: 1,
           producer: 'prompt-imports',
           form: 'notice',
-          text: 'Imported 1 target.',
           payload: {
             imports: [
               {

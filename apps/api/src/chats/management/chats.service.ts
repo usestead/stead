@@ -61,6 +61,7 @@ import {
   prepareChatDeletion,
   stopAndReleaseJob,
 } from './chat-deletion-stages';
+import { readHistoryPage } from './history-page';
 import {
   DroppedChatMessagesRepository,
   type DroppedChatMessageOfRun,
@@ -69,6 +70,8 @@ import {
 /** One window of the owner history, and what the same snapshot says of it. */
 type ChatHistoryWindow = {
   messages: Array<ChatMessageResponseRow>;
+  /** Whether a message older than the window exists. */
+  hasOlder: boolean;
   latestRun: Run | undefined;
   droppedMessages: Array<DroppedChatMessageOfRun>;
 };
@@ -212,26 +215,35 @@ export class ChatsService {
       return undefined;
     }
 
-    const scope = { chatId, ownerUserId, limit: options.limit };
+    const messagesRepo = new MessagesRepository(tx);
 
-    const window =
-      options.targetSeq !== undefined
-        ? await this.loadWindowAtTarget(tx, scope, options.targetSeq)
-        : await this.loadWindowBeforeSeq(tx, scope, options.beforeSeq);
+    const maxSeq =
+      options.targetSeq ??
+      (options.beforeSeq === undefined ? undefined : options.beforeSeq - 1);
 
-    if (!window) {
+    const { messages: window, hasOlder } = await readHistoryPage(
+      (rows) => messagesRepo.findByChatId(chatId, ownerUserId, rows),
+      { limit: options.limit, maxSeq },
+    );
+
+    // A target window ends exactly at its target, or the target is not there.
+    if (
+      options.targetSeq !== undefined &&
+      window.at(-1)?.seq !== options.targetSeq
+    ) {
       return undefined;
     }
 
     return {
       messages: await this.withAbsorbedCounts(tx, chatId, ownerUserId, window),
+      hasOlder,
       latestRun: await new RunsRepository(tx).findLatestByChatId(
         chatId,
         ownerUserId,
       ),
       droppedMessages: await new DroppedChatMessagesRepository(
         tx,
-      ).findForWindow(scope, window),
+      ).findForWindow({ chatId, ownerUserId }, window),
     };
   }
 
@@ -260,37 +272,6 @@ export class ChatsService {
         ? { ...message, absorbedMessageCount: counts.get(message.id) ?? 0 }
         : message,
     );
-  }
-
-  /** The window ending exactly at `targetSeq`, or undefined if it doesn't land there. */
-  private async loadWindowAtTarget(
-    tx: Db,
-    scope: { chatId: string; ownerUserId: string; limit: number },
-    targetSeq: number,
-  ): Promise<Array<Message> | undefined> {
-    const { chatId, ownerUserId, limit } = scope;
-
-    const messages = await new MessagesRepository(tx).findByChatId(
-      chatId,
-      ownerUserId,
-      { limit, maxSeq: targetSeq },
-    );
-
-    return messages.at(-1)?.seq === targetSeq ? messages : undefined;
-  }
-
-  /** The most recent `limit` messages strictly before `beforeSeq` (or the tail, if omitted). */
-  private loadWindowBeforeSeq(
-    tx: Db,
-    scope: { chatId: string; ownerUserId: string; limit: number },
-    beforeSeq: number | undefined,
-  ): Promise<Array<Message>> {
-    const { chatId, ownerUserId, limit } = scope;
-
-    return new MessagesRepository(tx).findByChatId(chatId, ownerUserId, {
-      limit,
-      maxSeq: beforeSeq === undefined ? undefined : beforeSeq - 1,
-    });
   }
 
   async createChat(input: {

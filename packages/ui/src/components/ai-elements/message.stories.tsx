@@ -175,6 +175,45 @@ export const Markdown: Story = {
 };
 
 /**
+ * A code block far from the screen has its real height, not a placeholder's. A
+ * reader who scrolls up to it would otherwise see the text jump as it grows.
+ *
+ * @summary an off-screen code block already has its full height
+ */
+export const OffscreenCodeBlockHeight: Story = {
+  tags: ["ai-generated"],
+  args: {
+    from: "assistant",
+    children: (
+      <MessageContent>
+        <div className="h-[400vh]" />
+        <MessageResponse>
+          {`\`\`\`text\n${"one line of code\n".repeat(40)}\`\`\``}
+        </MessageResponse>
+      </MessageContent>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const block = await waitFor(() => {
+      const found = canvasElement.querySelector(
+        '[data-streamdown="code-block"]',
+      );
+
+      if (!found) throw new Error("the code block is not there yet");
+
+      return found;
+    });
+
+    const before = block.getBoundingClientRect().height;
+
+    block.scrollIntoView();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(block.getBoundingClientRect().height).toBe(before);
+    await expect(before).toBeGreaterThan(400);
+  },
+};
+
+/**
  * Math reaches `MessageResponse` in several delimiter styles: models write
  * inline math with single `$`, display math with `$$`, and several providers
  * emit the escaped `\(…\)` / `\[…\]` forms instead. All four render.

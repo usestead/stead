@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, type Dispatch } from "react";
+import { useEffect, useMemo, useReducer, type Dispatch } from "react";
 
 import {
   draftPhaseForSession,
@@ -17,6 +17,8 @@ import {
   isChatHistoryMissing,
   useChatMessagesQuery,
 } from "@/lib/services/chat/queries";
+import type { OlderHistory } from "../transcript/chat-load-older";
+import { useLoadOlderMessages } from "./use-load-older-messages";
 import { useTargetSendTracking } from "./use-target-send-tracking";
 
 /** Keeps the canonical URL's draft marker in sync with the session state
@@ -119,13 +121,25 @@ export function useChatSessionState({
   useDraftUrlSync(chatId, session);
   useHistoryArrivalEffects(session, dispatch, historyQuery);
 
-  const { fetchNextPage } = historyQuery;
+  const olderHistory = useOlderHistory(historyQuery);
 
-  // Repeated intersections must join the page in flight, not restart it.
-  const onLoadOlderMessages = useCallback(
-    () => void fetchNextPage({ cancelRefetch: false }),
-    [fetchNextPage],
+  return { session, historyQuery, olderHistory, ...tracking };
+}
+
+/** The transcript's view of its older pages, stable while nothing in it changes. */
+function useOlderHistory(
+  historyQuery: ReturnType<typeof useChatMessagesQuery>,
+): OlderHistory {
+  const { dataUpdatedAt, hasNextPage, isFetchingNextPage } = historyQuery;
+  const load = useLoadOlderMessages(historyQuery);
+
+  return useMemo(
+    () => ({
+      hasOlder: hasNextPage,
+      isLoading: isFetchingNextPage,
+      loadedAt: dataUpdatedAt,
+      load,
+    }),
+    [dataUpdatedAt, hasNextPage, isFetchingNextPage, load],
   );
-
-  return { session, historyQuery, onLoadOlderMessages, ...tracking };
 }

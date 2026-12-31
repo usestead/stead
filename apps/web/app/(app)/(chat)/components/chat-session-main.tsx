@@ -11,6 +11,7 @@ import {
   ChatMarkdownGate,
   type useChatMarkdownReady,
 } from "./session/use-chat-markdown-ready";
+import type { OlderHistory } from "./transcript/chat-load-older";
 import { ChatTranscript } from "./transcript/chat-transcript";
 
 /** Centered markdown-chunk wait state. Same flex slot as `ChatTranscript`
@@ -31,9 +32,7 @@ type ChatSessionMainProps = Pick<
   markdown: ReturnType<typeof useChatMarkdownReady>;
   chatId: string;
   mountedAfterTargetSend: boolean;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
-  onLoadOlderMessages: () => void;
+  olderHistory: OlderHistory;
   transcript: ReturnType<typeof useChatConversation>["transcript"];
   status: ReturnType<typeof useChatConversation>["status"];
   onInspectContext: (runId: string) => void;
@@ -65,9 +64,7 @@ export function ChatSessionMain(props: ChatSessionMainProps) {
         displayMessages={transcript.displayMessages}
         compaction={props.compaction}
         compactionIndex={transcript.compactionIndex}
-        hasOlderMessages={props.hasOlderMessages}
-        isLoadingOlderMessages={props.isLoadingOlderMessages}
-        onLoadOlderMessages={props.onLoadOlderMessages}
+        olderHistory={props.olderHistory}
         availableModels={transcript.availableModels}
         roles={transcript.roles}
         status={props.status}
