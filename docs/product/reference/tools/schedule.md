@@ -22,7 +22,8 @@ that time Stead starts a Run in the same Chat, and nobody has to be present.
 - `prompt`, the instruction for the later Run, 1 to 4,000 characters.
 - Exactly one of `at` and `cron`. `at` is a local date and time without an
   offset, such as `2027-01-08T15:00`, at most 366 days away. `cron` has five
-  fields, such as `0 8 * * 1-5`.
+  fields, such as `0 8 * * 1-5`. A day of the month together with a day of
+  the week means either of them.
 - `timeZone`, an IANA zone such as `Europe/Madrid`. Without it, the time is in
   the zone of the installation.
 
