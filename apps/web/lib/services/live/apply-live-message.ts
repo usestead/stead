@@ -153,7 +153,10 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
   void cancelAndRefetch(queryClient, { queryKey: subagentsQueryKeys.all });
 }
 
-/** A Run of a subagent changes what the list of its creator says of it. */
+/**
+ * A Run or the deletion of a subagent changes the list of its creator. A list
+ * without data can hold a first read that predates the change.
+ */
 export function refreshSubagentLists(
   queryClient: QueryClient,
   chatId: string,
@@ -161,7 +164,7 @@ export function refreshSubagentLists(
   for (const [queryKey, data] of queryClient.getQueriesData<SubagentsResponse>({
     queryKey: subagentsQueryKeys.all,
   })) {
-    if (data?.items.some((subagent) => subagent.chatId === chatId))
+    if (!data || data.items.some((subagent) => subagent.chatId === chatId))
       void cancelAndRefetch(queryClient, { queryKey, exact: true });
   }
 }
@@ -333,6 +336,7 @@ function removeChat(queryClient: QueryClient, chatId: string): void {
 
   updateSearchResults(queryClient, chatId, () => undefined);
   updatePinCards(queryClient, chatId, () => undefined);
+  refreshSubagentLists(queryClient, chatId);
 }
 
 function applyProject(

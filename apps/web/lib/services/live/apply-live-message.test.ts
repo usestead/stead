@@ -400,11 +400,53 @@ describe("applyLiveMessage", () => {
     });
     await vi.waitFor(() => expect(invalidated()).toEqual([true, false]));
 
+    seed();
+    applyLiveMessage(client, { type: "chat.deleted", chatId: ID.c });
+    await vi.waitFor(() => expect(invalidated()).toEqual([true, false]));
+
     // A Run of any other Chat reads nothing again.
     seed();
     refreshSubagentLists(client, ID.b);
     await Promise.resolve();
     expect(invalidated()).toEqual([false, false]);
+  });
+
+  it("reads a first subagent list again when a Run changes during it", async () => {
+    const client = seeded();
+
+    const list = (
+      runStatus: SubagentsResponse["items"][number]["runStatus"],
+    ): SubagentsResponse => ({
+      items: [
+        {
+          chatId: ID.c,
+          title: "Check hosts",
+          runStatus,
+          createdAt: "2026-10-06T00:00:00.000Z",
+        },
+      ],
+    });
+
+    const queryFn = vi
+      .fn<() => Promise<SubagentsResponse>>()
+      // The first read never answers in time; its state is from before the change.
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue(list("awaiting_quota"));
+
+    const observer = new QueryObserver(client, {
+      queryKey: subagentsQueryKeys.chat(ID.a),
+      queryFn,
+    });
+
+    const stop = observer.subscribe(() => {});
+
+    refreshSubagentLists(client, ID.c);
+
+    await vi.waitFor(() =>
+      expect(observer.getCurrentResult().data).toEqual(list("awaiting_quota")),
+    );
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
   });
 
   it("moves an archived chat out of the default list and into the archive", () => {
