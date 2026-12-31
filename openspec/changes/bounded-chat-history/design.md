@@ -7,54 +7,51 @@ See [proposal.md](proposal.md) for the motivation. Facts, read at `8b84a5cec9`:
 - **The read.** `GET /chats/:id/messages` returns up to `limit` whole rows
   before `beforeSeq`, or ending at `targetSeq`
   (`chats.service.ts` `loadHistoryWindow`). `toChatMessageResponse` strips
-  retained bytes and provider metadata, and returns every other field.
-- **Stored parts.** `messages.parts` is one `json` array. One tool part holds
-  the call and its result, so a cut between parts cannot separate them. A stored
-  tool part has a `toolCallId`; over 2,190 recent messages none repeats inside a
-  message.
-- **Stored parts change in place.** A dispatch resets the reply to no parts, a
-  running reply is written through as it grows, and Continue and Regenerate
-  reuse the row (`running-reply-repository.ts`, `messages-repository.ts`). A
-  context item can be inserted into a user message before its Run dispatches.
+  retained bytes and provider metadata, and returns every other field. A reply
+  that is still running is in no owner read (`notRunningReply`).
+- **Stored parts.** `messages.parts` is one `json` array. A stored tool part has
+  a `toolCallId`; over 2,190 recent messages none repeats inside a message.
 - **SQL cannot project fields.** On Postgres 17, `->` and `->>` fail on a `json`
   value that contains `\u0000`, and 25 stored messages contain one.
-- **The web keeps history in the live log.** The transcript renders the chat
-  engine's log. `adoptServerHistory` lets stored rows in only when their `seq`
-  range grows or a reply changes Run. It ignores more parts at the same `seq`.
 - **Closed tool rows read the input.** Each renderer parses the full input or
   output schema to build its one-line summary: `edit` needs `oldText` and
   `newText` present to show a path, and `bash` needs `stdout` and `stderr`
   present to show an exit code. No closed row reads an output excerpt, a
   duration, or a diff count.
+- **The web infers the start of a Chat.** `olderPageParam` stops when a page has
+  fewer rows than it asked for. Scroll loading waits until the reader leaves the
+  bottom, which content that fits the screen never allows.
+- **Turn actions find the turn by its user row.** With a page of one reply,
+  `turnUserIndex` returns -1 and equals `messages.length - 2`, so an older reply
+  shows actions. A follow-up removes that reply and then fails with "Cannot send
+  an empty chat request" (`ag-ui/chat.ts`, `transport.ts`).
 
-Measured read-only over the newest 40 messages of 275 Chats (2,190 messages):
-the first page is at most 3.6 MB now and 495 kB with D1 to D4. A label is
-948 B at p50 and 2.3 kB at most. Six messages exceed 256 KiB after D1.
+Sizes were measured read-only over the newest 40 messages of 275 Chats. A label
+is 948 B at p50 and 2.3 kB at most.
 
 ## Prior art
 
-Read in source at the named commit unless marked; nothing was run.
+Read in source at the named commit; nothing was run.
 
-| Product                                                             | Unit inside a turn                 | Page budget                       | Tool bodies                                             |
-| ------------------------------------------------------------------- | ---------------------------------- | --------------------------------- | ------------------------------------------------------- |
-| [bb](../../../docs/research/harnesses/bb.md) `55819e96`             | row, by index in a pinned snapshot | 4 MiB, 1,500 rows                 | output deferred over 1,000 characters, arguments inline |
-| [T3 Code](../../../docs/research/harnesses/t3-code.md) `0bee2e3f`   | item, by item id                   | 1 MiB, 500 items                  | output omitted, input summarized, one item read         |
-| [Codex](../../../docs/research/harnesses/codex-cli.md) `cfbdbdcc`   | item, by item id                   | none found                        | output deferred on request, `thread/items/read`         |
-| [Paseo](../../../docs/research/harnesses/paseo.md) `355ff467`       | row, by sequence                   | 512 KiB, 200 rows                 | cut to 64 KiB, no full read found                       |
-| [OpenClaw](../../../docs/research/harnesses/openclaw.md) `e3e3448b` | none: whole messages               | 512 KiB; its web asks for 256 KiB | cut previews; `chat.message.get` returns the message    |
-| [OMP](../../../docs/research/harnesses/oh-my-pi.md) `ec0a1a52`      | none: whole messages               | 768 KiB                           | none found                                              |
+| Product                                                             | Page                                              | Tool bodies                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------- |
+| [OpenClaw](../../../docs/research/harnesses/openclaw.md) `e3e3448b` | whole messages, 512 KiB; its web asks for 256 KiB | cut previews; `chat.message.get` returns the message |
+| [OMP](../../../docs/research/harnesses/oh-my-pi.md) `ec0a1a52`      | whole messages, 768 KiB                           | none found                                           |
+| [bb](../../../docs/research/harnesses/bb.md) `55819e96`             | rows inside a turn, 4 MiB                         | output deferred over 1,000 characters                |
+| [T3 Code](../../../docs/research/harnesses/t3-code.md) `0bee2e3f`   | items inside a turn, 1 MiB                        | output omitted, input summarized, one item read      |
+| [Codex](../../../docs/research/harnesses/codex-cli.md) `cfbdbdcc`   | items inside a turn, 25 by count                  | output deferred on request, one item read            |
+| [Paseo](../../../docs/research/harnesses/paseo.md) `355ff467`       | rows inside a turn, 512 KiB                       | cut to 64 KiB, no full read found                    |
 
-Four of the six page inside a turn, and none cuts inside one item. This design
-takes that rule, the explicit "deferred" flag, and the 256 KiB budget of
-OpenClaw's web client. It rejects OpenClaw's placeholder for an oversized
-message, because the owner would lose the reply that this change exists for.
+This design takes OpenClaw's page of whole messages and 256 KiB, and the explicit
+"deferred" flag with one item read of T3 Code, bb, and Codex. It rejects OpenClaw's
+placeholder for an oversized message: the owner would lose the reply.
 
 ## Goals / Non-Goals
 
 Goals:
 
-- A bounded first page for every Chat, also when one reply is very long.
-- No visible loss: each part, action, and copied text stays reachable.
+- A first page whose size follows what the owner sees, for every Chat today.
+- No visible loss: each body, action, and exported text stays reachable.
 - One projection for all tools, MCP tools included.
 
 The non-goals are in the proposal.
@@ -72,125 +69,90 @@ Alternative: the server builds a summary per tool. It is smaller on the wire,
 but it copies the header rules of about 16 renderers into the API, and each new
 tool then changes two places. Rejected on DRY.
 
-A preview must never look like a result. The tool row shows its body only when
+The 4 KiB limit covers the previews only, because other stored fields, such as a
+list of derived permission decisions, stay as they are. The input preview goes
+first, so `exitCode` survives and a failed command never looks successful.
+
+A preview must never look like a result. The tool row shows a body only when
 `bodyDeferred` is absent or the body is loaded. Tool rows get an explicit
 "not loaded" state, because an absent output renders as "Running…" today.
 
-### D2. One read returns one tool body
+### D2. Two reads return what the history leaves out
 
-`GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` returns
-`{ input, output, errorText }`. The address is the `toolCallId`, not an index,
-so it stays correct when a reply grows. After a Regenerate the old call is gone
-and the read is not found; the web then reads the history again.
+- `GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` returns
+  `{ input, output, errorText }`. The address is the `toolCallId`. After a
+  Regenerate the old call is gone and the read is not found; the web then reads
+  the history again.
+- `GET /api/v1/chats/:chatId/messages/:messageId/context-items` returns the
+  context items of one message with their text. No screen uses it yet. It exists
+  because `chat-recency-digest`, `project-context`, and `model-system-prompts`
+  promise that the owner can inspect the exact text, and the history is the only
+  read that gives it today. #464 displays it.
 
-The read runs through `tenantDb.runAs` and joins message to Chat to owner, as the
-history read does. It applies the same two strips. The web caches it under a key
-outside `messages(chatId)`: code in `active-runs.ts` treats every query below that
-key as history pages. An unused body leaves the cache after five minutes, so
-memory returns to its closed-step level.
+Both use `MessagesRepository.findById`, which joins message to Chat to owner,
+runs under RLS, and hides a running reply. Both apply the strips of the history
+read. The web caches a body under a key outside `messages(chatId)`, because
+`active-runs.ts` treats every query below that key as history pages. An unused
+body leaves the cache after five minutes.
 
-Context text has no body read yet, because nothing shows it. This changes one
-decision in #2455 ("one contract covers tool bodies and context text"): the
-history omits the text now, and #464 adds the read when it adds the display.
-Reasoning stays inline by the owner's decision of 2026-12-31.
+### D3. A page takes whole messages until it holds 256 KiB
 
-### D3. The cursor is opaque and the server says when history ends
+The server reads rows newest first in small batches, projects them, and stops
+when the page holds the budget. Batches also keep the API from loading rows that
+the page does not use. A page is under 256 KiB plus one message.
 
-`olderCursor` replaces `beforeSeq` on the owner API. The web today infers the
-start of the Chat from a page with fewer than `limit` rows, which is false as
-soon as bytes end a page. `null` states it.
+`beforeSeq` stays the cursor. The response adds `hasOlder`, from one more row than
+the page needs. Before the first production deployment the API and the web change
+together, so #2515 can change the cursor later without a compatibility path.
 
-The cursor encodes a `seq`, and inside a message also a part position and a
-digest (D5). It is unsigned: the server parses it strictly, and the owner scope
-of the request decides what it can reach. The public share keeps `beforeSeq`; it
-returns text only and has another access path.
+Alternative: pages that start inside a reply. Measured after D1, it lowers the
+largest first page from 743 kB to 495 kB and p99 from 358 kB to 337 kB. It needs
+new rules for adoption, React keys, scroll anchoring, stale positions, Copy,
+export, and the Regenerate warning. #2515 keeps those findings.
 
-### D4. A page takes whole messages, and cuts only a message over the budget
+### D4. The turn is matched by the message that its reply answers
 
-The server reads rows newest first in small batches and stops when the page
-holds 256 KiB. A message at or under the budget is never cut, so a page is under
-512 KiB plus, at most, one part. Batches also stop the API from loading rows that
-the page does not use.
+`inReplyTo` is in the response and goes into the message metadata. Turn actions,
+the hidden old reply, and the follow-up request use it with
+`latestRun.messageId`. `latestRun` gains `messageSeq`, so the check for a
+compacted turn works when the user row is not loaded.
 
-Alternative: cut at exactly 256 KiB. It makes fragments common: 18 cuts in the
-14 heaviest Chats instead of a cut only in the six messages over the budget.
-Partial replies are the costly state in the web, so they stay rare.
+### D5. The live reply seeds the body cache
 
-### D5. A fragment cursor carries a digest of the parts before it
+When a stored reply replaces a live one, an open step would change from a full
+body to a label. The web writes the live body into the cache for the steps that
+are open, so their content does not blink.
 
-A position is only valid while the parts before it are the same. The digest is
-SHA-256 over the stored parts before the cut. A reply that grows at its end keeps
-the digest; a Regenerate, a Continue, or an insertion before the cut changes it,
-and the API answers `409`. The web then resets the query to the newest page.
+### D6. Export walks every page
 
-Alternatives: a stable id on every part (T3 Code, Codex) needs a change to stored
-parts and a backfill; a pinned snapshot (bb) needs server state. A digest needs
-neither. It costs about 50 ms for a 1.9 MB reply, once per cut page.
-
-### D6. Fragments merge before adoption
-
-`toChatHistory` merges fragments of one message id into one row with the lowest
-`partOffset`. Adoption compares coverage as the pair (`seq`, `partOffset`) in
-place of `seq`. React keys use `partOffset + index`, so a step keeps its identity
-and its open state when earlier parts arrive. The scroll anchor and the load
-sentinel follow the first loaded part, not the oldest message id.
-
-"There is more above" is message metadata, never a synthetic part: an unknown part
-type prints debug text.
-
-### D7. A finished live reply waits for its whole stored copy
-
-The live log holds every part of the reply that just ran. Adoption of a fragment
-would remove what the owner is looking at. The web therefore follows
-`olderCursor` until the fragment is whole, and then adopts. Labels keep this
-small: the largest stored reply is under 500 kB as labels. If a read fails, the
-live row stays and the next history read tries again.
-
-For a step that is open at that moment, the web seeds the body cache from the live
-part, so its content does not blink.
-
-### D8. Whole-reply facts travel with every fragment
-
-Each assistant message carries `toolCallSummary: { hasSettledCall,
-nonReadOnlyTools }`, computed from all stored parts with the rule that
-`turn-action-rules.ts` has now. The web uses only this field for stored replies.
-Without it, Regenerate would not warn about an `edit` that is not loaded, which is
-a data-loss risk and not only a display fault.
-
-Copy walks the older fragments of that message, then writes the clipboard. Safari
-accepts an asynchronous clipboard write only when it starts inside the click, so
-the click passes a promise to `ClipboardItem`. Export follows `olderCursor` until
-`null`, without the current limit of 20 pages, because pages are now smaller.
+Export follows `beforeSeq` while `hasOlder` is true. The current limit of 20 pages
+goes away: byte-bounded pages are smaller, so the limit would cut more Chats, and
+it already drops messages without a notice.
 
 ## Threats
 
-| Threat                                                  | Control                                                      | Proof                                 |
-| ------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------- |
-| A user reads a tool body of another owner               | owner scope and RLS on the body read; one closed not-found   | negative integration test             |
-| A body read mixes two Chats of one owner                | the query binds message to Chat                              | negative integration test             |
-| A forged cursor widens the read                         | cursor holds no owner or Chat; the route and identity decide | cross-owner cursor test               |
-| A body read returns retained bytes or provider metadata | the same strips as the history read                          | response test with both fields stored |
-| A public share exposes a body                           | no route under the shared path; owner scope on the new one   | public Chat test                      |
+| Threat                                                    | Control                                                     | Proof                           |
+| --------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------- |
+| A user reads a tool body or context text of another owner | owner scope and RLS; one closed not-found                   | negative integration tests      |
+| A read mixes two Chats of one owner                       | the query binds message to Chat                             | negative integration test       |
+| A read returns retained bytes or provider metadata        | the same strips as the history read                         | response tests with both stored |
+| A public share exposes a body                             | no route under the shared path; owner scope on the new ones | public Chat test                |
 
 ## Risks / Trade-offs
 
-- **A step takes one request to open.** Large bodies only; small ones stay inline.
-- **A 200-character path or pattern is cut in the closed row.** The open step shows
-  it in full.
-- **The digest adds CPU time to a cut page.** Six of 2,190 messages need it now.
-- **Each loaded page is read again after an invalidation**, as today. #2514 owns it.
+- **A large step takes one request to open.** Small ones stay inline.
+- **A path or pattern over 200 characters is cut in the closed row.** The open step
+  shows it in full.
+- **A very long reply still arrives whole**, at about 1.1 kB per part. #2515 owns it.
 - **Reasoning is the largest inline content** after D1, about 44% of what remains.
-  The page budget bounds it.
+- **Each loaded page is read again after an invalidation**, as today. #2514 owns it.
 
 ## Rollout and rollback
 
 The API and the web deploy together. No stored data changes, so a revert of the
-code is a full rollback. A tab that was open during the deploy sends `beforeSeq`,
-gets a `400`, and recovers on reload.
+code is a full rollback. A tab that was open during the deploy shows a preview as
+if it were the full body until it reloads.
 
 ## Open Questions
 
-None that block the approval. The implementation confirms that live and stored part
-positions match for a Continue Run, where display-only parts such as a retry notice
-can exist only in the live log. D7 does not depend on it, because adoption replaces
-the whole row.
+None.
