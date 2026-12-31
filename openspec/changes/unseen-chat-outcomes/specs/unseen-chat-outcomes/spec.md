@@ -131,7 +131,7 @@ device of the owner. That record MUST hold the new `unseenRun`.
 ### Requirement: The seen position records how far the owner has seen a Chat
 
 Stead MUST store for each user and Chat a seen position: the sequence of a message, before which each message was seen, and the number of parts that were seen from that message on. `PUT /api/v1/chats/:id/seen-position` MUST take both values, also while a Run is live and when the Chat has no unseen outcome. The number MUST count only text,
-reasoning, and tool calls. The position MUST only move forward. A move of the position MUST NOT change
+reasoning, and tool calls. A request MUST only move the position forward. When Continue keeps fewer parts of a reply than the owner saw, Stead MUST lower the position to the end of the kept parts. A move of the position MUST NOT change
 `updatedAt` of the Chat. The position MUST follow the owner scope of its Chat, as the seen marker does.
 
 #### Scenario: The owner leaves during a Run
@@ -143,6 +143,11 @@ reasoning, and tool calls. The position MUST only move forward. A move of the po
 
 - **WHEN** the owner saw all 12 parts of a failed reply, starts Continue, leaves, and Continue adds 4 parts
 - **THEN** the position names the 12 parts, and the **New** line stands before the thirteenth
+
+#### Scenario: Continue drops parts that were seen
+
+- **WHEN** the owner saw all 12 parts of a failed reply, and Continue keeps 9 of them and adds 4
+- **THEN** the **New** line stands before the first of the 4 new parts
 
 #### Scenario: A report during a live Run
 

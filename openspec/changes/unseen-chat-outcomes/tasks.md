@@ -58,7 +58,8 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each with
 
 - [ ] 4.1 Add the seen position to the marker row (D8), with the baseline for existing Chats (D9). Verify that `pnpm db:generate` then reports no change, and that a migration test shows "The first start after the upgrade".
 - [ ] 4.2 Add `PUT /api/v1/chats/:id/seen-position` and return the position with the newest history window. Verify with integration tests for each scenario of "The seen position records how far the owner has seen a Chat", with the isolation at the route and at the database.
-- [ ] 4.3 Count the parts of a live and a stored reply with one shared function. Verify with a test that runs the same event logs through both, also with a notice, a steer, and a cut after a failed send.
+- [ ] 4.3 Lower the position when Continue drops parts (D8), in the transaction that stores the kept parts. Verify with an integration test for "Continue drops parts that were seen".
+- [ ] 4.4 Count the parts of a live and a stored reply with one shared function. Verify with a test that runs the same event logs through both, also with a notice, a steer, and a cut after a failed send.
 
 ## 5. `unseen-chat-outcomes/new-line`
 

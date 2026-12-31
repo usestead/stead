@@ -150,7 +150,7 @@ sidebar shows, and wrap around. The visit acknowledges it, so repeated use walks
 
 ### D8. The seen position is a message and a count of parts
 
-The position is `(seen_seq, seen_parts)` in the row of the marker: every message before `seen_seq` was seen, and also the first `seen_parts` parts from message `seen_seq` on. A reply with 12 parts at sequence 8 that was seen to its end gives `(8, 12)`. A live reply after the owner's message 9 gives `(9, 5)` after five parts, because a message of the owner holds no part that counts. When Continue adds parts to the reply at sequence 8, its first new part is part 13, and the line stands there. It is one line and no set of
+The position is `(seen_seq, seen_parts)` in the row of the marker: every message before `seen_seq` was seen, and also the first `seen_parts` parts from message `seen_seq` on. A reply with 12 parts at sequence 8 that was seen to its end gives `(8, 12)`. A live reply after the owner's message 9 gives `(9, 5)` after five parts, because a message of the owner holds no part that counts. When Continue adds parts to the reply at sequence 8, its first new part is part 13, and the line stands there. Continue can also drop parts at the end of the reply first. When it keeps 9 of the 12, the transaction that stores the kept parts lowers the position to `(8, 9)`, so the line stands before the first of the new parts. This is the only move back, and no client can ask for it. It is one line and no set of
 marks. What is above it was seen, and what is below it is new.
 
 A live reply has no message sequence, and its stored row can hold parts that the stream did not send,
