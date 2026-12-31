@@ -331,6 +331,25 @@ describe('OwnerServerClients', () => {
     expect(stateOf(clients)).toEqual({ id: 'docs', state: 'available' });
   });
 
+  it('A scheduled Run gets no tool of a set that the owner connected', async () => {
+    const { clients, sent, start } = await setup([declared('none')]);
+    await start();
+    expect(stateOf(clients)).toEqual({ id: 'docs', state: 'available' });
+    const before = sent.length;
+
+    const started = await clients.startForChat(
+      CHAT,
+      { ownerUserId: OWNER, origin: 'schedule' },
+      'default',
+    );
+
+    await started.connected;
+    expect(
+      clients.resolverFor(CHAT, undefined).resolveDynamicTool(TOOL),
+    ).not.toMatchObject({ state: 'available' });
+    expect(sent).toHaveLength(before);
+  });
+
   it('A read-only attempt starts no declared server and offers no tool of it', async () => {
     const { clients, declarations, sent, start } = await setup([
       declared('none'),

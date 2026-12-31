@@ -62,10 +62,21 @@ describe('ScheduleLookWorker', () => {
       SCHEDULES_LOOK_QUEUE,
       '* * * * *',
     );
-    expect(t.fire).toHaveBeenCalledOnce();
+    await vi.waitFor(() => {
+      expect(t.fire).toHaveBeenCalledOnce();
+    });
 
     await t.tick();
     expect(t.fire).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not hold back the start for a slow look', async () => {
+    const t = setup({ rows: [row(1)] });
+    t.fire.mockReturnValue(new Promise(() => undefined));
+    await expect(t.worker.onApplicationBootstrap()).resolves.toBeUndefined();
+    await vi.waitFor(() => {
+      expect(t.fire).toHaveBeenCalledOnce();
+    });
   });
 
   it('registers nothing on a process without Runs', async () => {

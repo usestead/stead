@@ -53,7 +53,9 @@ describe('settled job host Runs', () => {
   const db = <T>(work: (tx: Db) => Promise<T>): Promise<T> =>
     harness.tenantDb.runAs(owner, work);
 
-  async function completedChat(origin: 'owner' | 'agent' = 'owner') {
+  async function completedChat(
+    origin: 'owner' | 'agent' | 'schedule' = 'owner',
+  ) {
     const seeded = await seedRun({
       tenantDb: harness.tenantDb,
       userId: owner,
@@ -192,22 +194,25 @@ describe('settled job host Runs', () => {
       ).toHaveLength(0);
     },
   );
-  it('copies a job Run origin to its notice Run', async () => {
-    const prior = await completedChat('agent');
+  it.each(['agent', 'schedule'] as const)(
+    'copies the job Run origin %s to its notice Run',
+    async (origin) => {
+      const prior = await completedChat(origin);
 
-    const job = await runningJob(prior.chatId, prior.runId, {
-      selector: `job-model-${randomUUID()}`,
-      permissionMode: 'default',
-      origin: 'agent',
-    });
+      const job = await runningJob(prior.chatId, prior.runId, {
+        selector: `job-model-${randomUUID()}`,
+        permissionMode: 'default',
+        origin,
+      });
 
-    await settle(job, { state: 'succeeded', result: { exitCode: 0 } });
+      await settle(job, { state: 'succeeded', result: { exitCode: 0 } });
 
-    const { hostRuns } = await findHostRows(prior.chatId);
+      const { hostRuns } = await findHostRows(prior.chatId);
 
-    expect(hostRuns).toHaveLength(1);
-    expect(hostRuns[0]?.origin).toBe('agent');
-  });
+      expect(hostRuns).toHaveLength(1);
+      expect(hostRuns[0]?.origin).toBe(origin);
+    },
+  );
 
   it('coalesces settlements before pickup into one host trigger and one Run', async () => {
     const prior = await completedChat();

@@ -41,7 +41,14 @@ export function nextScheduleTime(
   }: Pick<ChatSchedule, 'cron' | 'timeZone' | 'nextAt'>,
   now: Date,
 ): Date | undefined {
-  return cron === null ? undefined : nextCronTime(cron, timeZone, nextAt, now);
+  if (cron === null) return undefined;
+
+  const next = nextCronTime(cron, timeZone, nextAt, now);
+
+  // It had a time when it was stored. Without one now, an error keeps the row.
+  if (next === undefined) throw new Error('The schedule has no next time.');
+
+  return next;
 }
 
 /**

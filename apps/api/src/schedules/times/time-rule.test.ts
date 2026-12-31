@@ -14,6 +14,7 @@ describe('an instant', () => {
   it('is a local time in its zone', () => {
     expect(at('2027-01-08T15:00')).toEqual({
       rule: { at: '2027-01-08T15:00', cron: null },
+      timeZone: MADRID,
       nextAt: new Date('2027-01-08T14:00:00Z'),
     });
     expect(at('2027-07-08T15:00')).toMatchObject({
@@ -74,6 +75,7 @@ describe('a cron expression', () => {
   it('gives its first time after now', () => {
     expect(cron('0 8 * * 1-5')).toEqual({
       rule: { at: null, cron: '0 8 * * 1-5' },
+      timeZone: MADRID,
       nextAt: new Date('2027-01-04T07:00:00Z'),
     });
     expect(cron(' 0  8 * jan,FEB mon-fri/2 ')).toMatchObject({
@@ -216,4 +218,14 @@ it('takes exactly one rule, and a zone that exists', () => {
 
   for (const zone of ['Europe/Atlantis', '+02:00', ''])
     expect(cron('0 8 * * *', zone)).toEqual({ refusal: 'invalid_time_zone' });
+});
+
+it.each([
+  ['europe/madrid', 'Europe/Madrid'],
+  ['Asia/Kolkata', 'Asia/Kolkata'],
+])('stores the zone %s as %s', (typed, stored) => {
+  expect(cron('0 8 * * *', typed)).toMatchObject({ timeZone: stored });
+  expect(
+    resolveTimeRule({ at: '2027-01-08T15:00', timeZone: typed }, NOW),
+  ).toMatchObject({ timeZone: stored });
 });

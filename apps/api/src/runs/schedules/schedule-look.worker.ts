@@ -44,8 +44,9 @@ export class ScheduleLookWorker implements OnApplicationBootstrap {
     await this.queue.ensureQueue(SCHEDULES_LOOK_QUEUE);
     await this.queue.consume(SCHEDULES_LOOK_QUEUE, () => this.look());
     await this.queue.schedule(SCHEDULES_LOOK_QUEUE, EVERY_MINUTE);
-    // The first look also reports a database without the function's owner.
-    await this.look();
+    // The first look also reports a database without the function's owner. It
+    // catches its errors, and it must not hold back an HTTP listen.
+    void this.look();
   }
 
   async look(): Promise<void> {

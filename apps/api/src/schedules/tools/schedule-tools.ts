@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { isCompactCommand } from '../../chats/commands';
@@ -7,6 +7,7 @@ import { formatScheduleTime } from '../../chats/schedule-item';
 import {
   chatDeliveries,
   messages,
+  runEvents,
   runs,
   type ChatSchedule,
 } from '../../db/schema';
@@ -72,13 +73,25 @@ const describeAll = async (tx: Db, context: ToolContext) =>
 async function isOwnersRun(tx: Db, context: ToolContext): Promise<boolean> {
   if (context.runId === undefined) return false;
 
+  // `run.created` names the first message: `runs.message_id` moves with each
+  // delivery, such as the notice of a job that settles during the Run.
   const [run] = await tx
     .select({
       sender: messages.senderUserId,
       followUpAction: runs.followUpAction,
     })
     .from(runs)
-    .leftJoin(messages, eq(messages.id, runs.messageId))
+    .leftJoin(
+      runEvents,
+      and(eq(runEvents.runId, runs.id), eq(runEvents.eventType, 'run.created')),
+    )
+    .leftJoin(
+      messages,
+      and(
+        eq(messages.chatId, runs.chatId),
+        sql`${messages.id}::text = ${runEvents.payload}->>'messageId'`,
+      ),
+    )
     .where(and(eq(runs.id, context.runId), eq(runs.userId, context.userId)));
 
   if (run?.sender === context.userId || run?.followUpAction != null)
@@ -126,7 +139,7 @@ export const scheduleTool: Tool<ScheduleInput> = {
         ...time.rule,
         title,
         prompt,
-        timeZone: zone,
+        timeZone: time.timeZone,
         nextAt: time.nextAt,
       });
 

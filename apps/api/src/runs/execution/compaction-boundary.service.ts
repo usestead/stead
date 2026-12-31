@@ -39,6 +39,8 @@ import { retryRunTransaction } from '../run-transaction';
 import { RunRowFenceRepository } from '../persistence/run-row-fence.repository';
 import { RunNotRunnableError } from './run-not-runnable.error';
 import { ChatsRepository } from '../../chats/chats-repository';
+import { MessagesRepository } from '../../chats/messages-repository';
+import { scheduleInstructionOf } from '../../chats/schedule-item';
 import { TenantDbService } from '../../db/tenant-db.service';
 import { InstanceConfigService } from '../../instance-config/instance-config.service';
 import { CompactionCheckpoints } from './compaction-checkpoints.service';
@@ -270,15 +272,41 @@ export class CompactionBoundary {
       ),
     );
 
-    if (isRecord(created?.payload) && created.payload['messageId'] === null) {
-      return null;
-    }
+    const startId = isRecord(created?.payload)
+      ? created.payload['messageId']
+      : undefined;
+
+    if (startId === null) return null;
 
     const newest = rows.findLast(
       (row) => row.role === 'user' && row.senderUserId === input.userId,
     );
 
-    return newest === undefined ? null : partsToText(newest.parts);
+    const scheduled = isString(startId)
+      ? await this.scheduledQuote(input, startId, newest)
+      : undefined;
+
+    return (
+      scheduled ?? (newest === undefined ? null : partsToText(newest.parts))
+    );
+  }
+
+  /**
+   * The instruction of the schedule that started this Run, unless the owner
+   * wrote later. The newest owner message is then about something else.
+   */
+  private async scheduledQuote(
+    { chatId, userId }: ExecuteRunInput,
+    startId: string,
+    newest: Message | undefined,
+  ): Promise<string | undefined> {
+    const start = await this.tenantDb.runAs(userId, (tx) =>
+      new MessagesRepository(tx).findById(chatId, userId, startId),
+    );
+
+    return !start || (newest?.seq ?? 0) > start.seq
+      ? undefined
+      : scheduleInstructionOf(start.parts);
   }
 
   async prepareQuotaBoundary(

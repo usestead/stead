@@ -7,10 +7,19 @@ import { Logger } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { toRunUserMessage } from '../../chats/chat-message-parts';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { isContextItemPart } from '../../chats/context-item';
+import { createRunForMessage } from '../../chats/run-creation';
+import { CompactionService } from '../../compaction/compaction.service';
 import { chats, chatSchedules, runs } from '../../db/schema';
+import { settleBashJob } from '../../jobs/bash-registry/bash-job-store';
+import {
+  ChatJobsRepository,
+  type JobSettlement,
+} from '../../jobs/chat-jobs.repository';
 import { ChatScheduleStore } from '../../schedules/chat-schedule-store';
+import { newChatJob } from '../../testing/chat-job-rows';
 import {
   answer,
   call,
@@ -19,6 +28,8 @@ import {
   type SeededRun,
 } from '../../testing/run-segments.test-fixture';
 import { createUser } from '../../testing/worker-harness';
+import { JobNoticeRunService } from '../job-notice-run.service';
+import { RunWaitService } from '../run-wait.service';
 import { RunEventsRepository, RunsRepository } from '../runs-repository';
 import { ScheduleLookWorker } from './schedule-look.worker';
 import { ScheduleRunService } from './schedule-run.service';
@@ -32,6 +43,17 @@ const DAILY = {
   prompt: 'Summarize my open pull requests.',
   cron: '0 8 * * *',
   timeZone: 'Europe/Madrid',
+};
+
+/** Above the threshold of the test, so each step boundary compacts. */
+const REQUEST_USAGE = {
+  inputTokens: {
+    total: 60_000,
+    noCache: 60_000,
+    cacheRead: 0,
+    cacheWrite: 0,
+  },
+  outputTokens: { total: 0, text: 0, reasoning: 0 },
 };
 
 describe('scheduled Runs', () => {
@@ -121,6 +143,67 @@ describe('scheduled Runs', () => {
       tx.update(chatSchedules).set({ nextAt }).where(eq(chatSchedules.id, id)),
     );
 
+  /** A background job of the Run that settles now. */
+  async function settleJob(
+    { chatId, runId, modelId }: Pick<SeededRun, 'chatId' | 'runId' | 'modelId'>,
+    settlement: JobSettlement,
+    origin: 'owner' | 'schedule' = 'owner',
+  ) {
+    const job = await fx.db((tx) =>
+      new ChatJobsRepository(tx).insert(
+        newChatJob({
+          chatId,
+          ownerUserId: fx.userId,
+          seq: 1,
+          runId,
+          settings: { selector: modelId, permissionMode: 'default', origin },
+        }),
+      ),
+    );
+
+    await settleBashJob(
+      fx.harness.tenantDb,
+      job,
+      {
+        output: {
+          stdout: 'job output',
+          stderr: '',
+          truncated: false,
+          truncatedStreams: { stdout: false, stderr: false },
+        },
+        settlement,
+      },
+      {
+        maxBytes: 65_536,
+        hostFiles: false,
+        noticeRuns: fx.harness.moduleRef.get(JobNoticeRunService),
+        wake: fx.harness.moduleRef.get(RunWaitService),
+      },
+    );
+  }
+
+  const refusals = async (runId: string) =>
+    JSON.stringify(
+      (await fx.events(runId)).filter(
+        ({ eventType }) => eventType === 'tool.completed',
+      ),
+    ).match(/not_allowed/gu);
+
+  const hostOf = async (chatId: string) => {
+    const host = (await fx.messages(chatId)).find(
+      ({ senderUserId, role }) => role === 'user' && senderUserId === null,
+    );
+
+    if (host === undefined) throw new Error('The Chat has no host message.');
+
+    return host;
+  };
+
+  const producersOf = async (chatId: string) =>
+    (await hostOf(chatId)).parts.flatMap((part) =>
+      isContextItemPart(part) ? [part.data.producer] : [],
+    );
+
   async function fired(chatId: string) {
     const scheduled = (await runsOf(chatId)).filter(
       ({ origin }) => origin === 'schedule',
@@ -172,12 +255,16 @@ describe('scheduled Runs', () => {
   it('fires one time for every time that passed, and names the first', async () => {
     const chat = await ownerChat();
     const schedule = await add(chat.chatId);
-    await setNext(schedule.id, new Date(Date.now() - 72 * HOUR));
+    await setNext(schedule.id, new Date('2026-01-05T07:00:00Z'));
     script(chat, [answer('Late')]);
+    const before = fx.harness.models.prompts.length;
     await look();
     await look();
 
     expect(await fired(chat.chatId)).toHaveLength(1);
+    expect(flatten(fx.harness.models.prompts[before]).join('\n')).toContain(
+      'Planned time: 2026-01-05 08:00+01:00 [Europe/Madrid]',
+    );
     const [next] = await list(chat.chatId);
     expect(next.nextAt.getTime()).toBeGreaterThan(Date.now());
   });
@@ -390,11 +477,7 @@ describe('scheduled Runs', () => {
     await look();
     const [run] = await fired(chat.chatId);
 
-    const results = (await fx.events(run.id))
-      .filter(({ eventType }) => eventType === 'tool.completed')
-      .map(({ payload }) => payload);
-
-    expect(JSON.stringify(results).match(/not_allowed/gu)).toHaveLength(4);
+    expect(await refusals(run.id)).toHaveLength(4);
     expect(await list(chat.chatId)).toEqual([]);
     expect(await runsOf(other.chatId)).toHaveLength(1);
   });
@@ -423,24 +506,172 @@ describe('scheduled Runs', () => {
     ]);
   });
 
-  it('takes a pending job notice with it', async () => {
+  it('takes a pending job notice with it, before its own item', async () => {
+    const chat = await ownerChat();
+    // A cancelled job starts no Run, so its notice waits for the next one.
+    await settleJob(chat, { state: 'cancelled', stoppedBy: 'owner' });
+    await add(chat.chatId);
+    script(chat, [answer('Done')]);
+    await look();
+    await fired(chat.chatId);
+
+    const producers = await producersOf(chat.chatId);
+    expect(producers).toContain('job');
+    expect(producers.indexOf('job')).toBeLessThan(
+      producers.indexOf('schedule'),
+    );
+    expect(
+      await fx.db((tx) =>
+        new ChatDeliveriesRepository(tx).listPending(chat.chatId, fx.userId),
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps the limits in the Run of a job that a scheduled Run started', async () => {
+    const chat = await ownerChat();
+    await add(chat.chatId);
+    script(chat, [answer('Started')]);
+    await look();
+    const [run] = await fired(chat.chatId);
+
+    script(chat, [
+      call('c1', 'monitor', {
+        path: 'https://github.com/usestead/stead/pull/7',
+      }),
+      call('c2', 'write', { path: `chat://${chat.chatId}`, content: 'Do it' }),
+      call('c3', 'bash', { command: 'true', async: true, monitor: true }),
+      call('c4', 'schedule', { ...DAILY, title: 'Another' }),
+      answer('Finished'),
+    ]);
+    await settleJob(
+      { ...chat, runId: run.id },
+      { state: 'succeeded', result: { exitCode: 0 } },
+      'schedule',
+    );
+
+    const scheduled = await fired(chat.chatId);
+    expect(scheduled).toHaveLength(2);
+    expect(await refusals(scheduled[1].id)).toHaveLength(4);
+    expect(await list(chat.chatId)).toHaveLength(1);
+  });
+
+  it('lets the owner ask for a schedule in a Run that a job notice joined', async () => {
+    const chat = await fx.seed();
+    await fx.db((tx) =>
+      new RunEventsRepository(tx).append(chat.runId, 'run.created', {
+        messageId: chat.userMessage.id,
+      }),
+    );
+    await fx.launch(
+      chat,
+      [
+        call('c1', 'unschedule', { id: 9 }),
+        call('c2', 'schedule', DAILY),
+        answer('Scheduled'),
+      ],
+      async (index) => {
+        if (index === 0)
+          await settleJob(chat, {
+            state: 'succeeded',
+            result: { exitCode: 0 },
+          });
+      },
+    );
+    await fx.terminal(chat.runId);
+
+    const [run] = await runsOf(chat.chatId);
+    expect(run.messageId).not.toBe(chat.userMessage.id);
+    expect(await list(chat.chatId)).toMatchObject([DAILY]);
+  });
+
+  it('names its instruction after a compaction, not an older message', async () => {
     const chat = await ownerChat();
     await add(chat.chatId);
 
-    const deliver = vi.spyOn(
-      ChatDeliveriesRepository.prototype,
-      'deliverPendingJobNotices',
+    const summarize = vi
+      .spyOn(
+        fx.harness.moduleRef.get(CompactionService),
+        'computeBoundarySummary',
+      )
+      .mockImplementation((input) =>
+        Promise.resolve({
+          uptoSeq: input.plan.uptoSeq,
+          summary: 'automatic checkpoint',
+          usage: {},
+        }),
+      );
+
+    fx.harness.models.register(chat.modelId, {
+      kind: 'step-script',
+      steps: [
+        call('c1', 'unschedule', { id: 8 }),
+        call('c2', 'unschedule', { id: 9 }),
+        answer('Done'),
+      ],
+      compactionThresholdTokens: 50_000,
+      requestUsages: [REQUEST_USAGE, REQUEST_USAGE, REQUEST_USAGE],
+    });
+    const before = fx.harness.models.prompts.length;
+    await look();
+    expect(await fired(chat.chatId)).toMatchObject([{ status: 'completed' }]);
+    summarize.mockRestore();
+
+    const resumed = fx.harness.models.prompts
+      .slice(before + 1)
+      .map((prompt) => flatten(prompt).join('\n'));
+
+    expect(resumed).toHaveLength(2);
+
+    for (const prompt of resumed)
+      expect(prompt).toContain(
+        `The owner's current request was:\n\n${DAILY.prompt}`,
+      );
+  });
+
+  it('gives a Regenerate the same item', async () => {
+    const chat = await ownerChat();
+    await add(chat.chatId);
+    fx.harness.models.register(chat.modelId, { kind: 'provider-error' });
+    await look();
+    const [failed] = await fired(chat.chatId);
+    expect(failed.status).toBe('failed');
+
+    const host = await hostOf(chat.chatId);
+
+    const { run } = await fx.db((tx) =>
+      createRunForMessage(
+        tx,
+        {
+          userId: fx.userId,
+          chatId: chat.chatId,
+          modelId: chat.modelId,
+          selector: chat.modelId,
+          effort: undefined,
+          selectedEffort: undefined,
+          selectionRevision: null,
+          permissionMode: 'default',
+          targetRunId: crypto.randomUUID(),
+          followUp: {
+            action: 'regenerate',
+            sourceRunId: failed.id,
+            replacesUsage: true,
+            notice: false,
+          },
+        },
+        host,
+      ),
     );
 
-    script(chat, [answer('Done')]);
-    await look();
-    const [run] = await fired(chat.chatId);
-    expect(deliver).toHaveBeenCalledWith(
-      chat.chatId,
-      fx.userId,
-      expect.objectContaining({ runId: run.id }),
+    const launched = await fx.launch(
+      { ...chat, runId: run.id, userMessage: toRunUserMessage(host) },
+      [answer('Again')],
     );
-    deliver.mockRestore();
+
+    await fx.terminal(run.id);
+
+    const prompt = launched.prompts()[0]?.join('\n') ?? '';
+    expect(prompt).toContain(DAILY.prompt);
+    expect(prompt.match(/producer="schedule"/gu)).toHaveLength(1);
   });
 
   it('shows no owner the schedules of another, and the look returns ids only', async () => {
@@ -488,12 +719,6 @@ describe('scheduled Runs', () => {
     await look();
     await fired(chat.chatId);
 
-    const host = (await fx.messages(chat.chatId)).find(
-      ({ senderUserId, role }) => role === 'user' && senderUserId === null,
-    );
-
-    expect(
-      host?.parts.map((part) => isContextItemPart(part) && part.data.producer),
-    ).toContain('schedule');
+    expect(await producersOf(chat.chatId)).toContain('schedule');
   });
 });
