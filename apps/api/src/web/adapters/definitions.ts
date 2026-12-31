@@ -51,12 +51,12 @@ function define<Config extends NativeWebAdapterConfig>(spec: {
 }
 
 /**
- * Rejects a table that omits a built-in name, except `github`, which the
- * github feature contributes. Match order is behavior: a source goes to the
+ * Rejects a table that omits a built-in name, except the forges, which their
+ * own features contribute. Match order is behavior: a source goes to the
  * first enabled adapter that claims it.
  */
 function exhaustive<const Table extends ReadonlyArray<WebAdapterDefinition>>(
-  table: [Exclude<NativeWebAdapterName, 'github'>] extends [
+  table: [Exclude<NativeWebAdapterName, 'github' | 'gitlab'>] extends [
     Table[number]['name'],
   ]
     ? Table

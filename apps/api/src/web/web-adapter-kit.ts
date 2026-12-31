@@ -5,6 +5,7 @@ export {
   isFatalAdapterFailure,
   MAX_ADAPTER_DOCUMENT_BYTES,
   omissionNote,
+  parseJsonBody,
   primaryFailure,
 } from './adapters/contract';
 

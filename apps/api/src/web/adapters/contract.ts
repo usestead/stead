@@ -68,6 +68,8 @@ export interface WebAdapter {
    *  URL's own fragment, as a GitHub blob's are. Only an adapter that answers
    *  true has a line anchor applied to its render. */
   lineAddressed?(source: URL): boolean;
+  /** The line anchors this site writes, without the `#`. */
+  readonly lineAnchor?: RegExp;
   read(source: URL, io: WebAdapterIo): Promise<WebAdapterOutcome>;
 }
 

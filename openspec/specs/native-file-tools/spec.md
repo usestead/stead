@@ -1244,7 +1244,7 @@ unsupported operation SHALL return a structured error without side effects.
 
 The native `read` tool MUST accept an absolute `http://` or `https://` locator as its `path`. The API process MUST fetch it through its own outbound HTTP, and the fetch MUST NOT need a Machine. The tool MUST admit no other web scheme. `edit` and `write` MUST reject a web locator with `invalid_path` before any request.
 
-The tool MUST first cut a fragment and keep it only for the GitHub line-anchor rule. It MUST then split off a selector. It MUST then normalize the submitted web locator to its WHATWG URL serialization and request that text. The tool MUST normalize these forms and not refuse them, because none of them addresses a different resource:
+The tool MUST first cut a fragment and keep it only for the line-anchor rules of GitHub and GitLab. It MUST then split off a selector. It MUST then normalize the submitted web locator to its WHATWG URL serialization and request that text. The tool MUST normalize these forms and not refuse them, because none of them addresses a different resource:
 
 - an uppercase scheme or host, and a percent-encoded or Unicode host,
 - an explicit default port, a root dot on a host, and an empty path,
@@ -1258,7 +1258,7 @@ The tool MUST normalize path and query escapes in one pass that gives a fixed po
 - It MUST decode an escape of an unreserved character (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`).
 - It MUST keep every other escape encoded with uppercase hexadecimal digits, `%2F` included.
 
-A second normalization of the normalized text thus changes nothing, and Stead forms no new escape. The tool MUST cut a fragment before any other step reads the locator, because the request drops it in any case. Only the GitHub line-anchor rule reads the cut fragment.
+A second normalization of the normalized text thus changes nothing, and Stead forms no new escape. The tool MUST cut a fragment before any other step reads the locator, because the request drops it in any case. Only the line-anchor rules of GitHub and GitLab read the cut fragment.
 
 No normalization can repair these forms, so they MUST still fail before any request. They are a text that is not a URL, a scheme other than `http` and `https`, and userinfo. Userinfo MUST fail with `invalid_path`. Thus the tool never sends credentials that the model put in a URL, and the message MUST NOT repeat them. A suffix outside the selector grammar MUST fail with `invalid_selector` and name the forms that work. The locator before that suffix is a URL that this tool can request.
 
@@ -2060,11 +2060,13 @@ group admission and address resolution and pinning. They also include the 10-sec
 30-second call bound, the 5 MiB per-response body bound, and the redirect rules. An adapter request is a
 `GET`, unless the adapter supplies a body for a GraphQL or similar API. Such a request MUST be a `POST` of
 that body with its `Content-Type`. The system admits it like any adapter request. A `POST` request MUST
-follow no redirect, and a 3xx answer MUST fail it as `http_status`. The system MUST NOT cap the number of
-adapter requests. The rendered adapter document MUST NOT exceed 5 MiB. The GitHub `token` MUST be the only
-adapter credential. Every adapter other than `github` MUST send no credential. The system MUST send the
-GitHub token only to `https://api.github.com`. The system MUST remove it before any cross-origin hop. An
-adapter MUST NOT widen the source permission or bypass address admission.
+follow no redirect, and a 3xx answer MUST fail it as `http_status`. The same rule MUST apply to each
+GitLab request. The system MUST NOT cap the number of
+adapter requests. The rendered adapter document MUST NOT exceed 5 MiB. The GitHub `token` and the
+GitLab instance `token` MUST be the only adapter credentials. Every adapter other than `github` and
+`gitlab` MUST send no credential. The system MUST send the GitHub token only to `https://api.github.com`.
+The system MUST send a GitLab token only to the origin of its instance. The system MUST remove each token
+before any cross-origin hop. An adapter MUST NOT widen the source permission or bypass address admission.
 
 A claimed URL fails when its primary request is refused before I/O, answers a non-2xx status, or is
 rate-limited. A claimed URL also fails when its data cannot be parsed or its render is empty. A failed
@@ -2083,7 +2085,7 @@ body to the model. A successful adapter MUST use the result provenance requireme
 A rendered adapter outcome MUST declare the media type of its document, so the representation requirements
 can decide whether a member applies. The GitHub adapter MUST label its issue, pull request, repository, and
 commit renders `text/markdown`. It MUST label a decoded blob by the same extension table that the file
-sources use. The Bluesky, npm, Hugging Face, Stack Exchange, crates.io, Hacker News, DOI, Discourse,
+sources use. The GitLab adapter MUST use the same labels for its documents and blobs. The Bluesky, npm, Hugging Face, Stack Exchange, crates.io, Hacker News, DOI, Discourse,
 dev.to, Substack, OSV, Wikipedia, and Telegram adapters MUST label their renders `text/markdown`. The arXiv
 adapter MUST forward the label of its converter. A rewrite adapter MUST forward the media type that its
 inner render reports. The label is internal, and the system MUST NOT return it as a result field. A
@@ -2458,6 +2460,207 @@ answer, and first 100 comments with their first 20 replies.
 - **WHEN** no token is configured and the model reads a public `/actions/runs/{run}/job/{job}` URL
 - **THEN** the adapter requests only the job and renders its steps with their conclusions
 - **AND** the note `log omitted: token required` is attached
+
+### Requirement: The GitLab adapter claims gitlab.com project URLs
+
+The `gitlab` adapter MUST claim these `https://gitlab.com` pages of a project: the project page, `tree`, `blob`, `commit`, and `releases`. It MUST also claim an issue, a work item, a merge request, and a job. The project path can contain nested groups. The adapter MUST also claim an issue or merge request URL without `/-/`. It MUST NOT claim any other URL. A project path MUST NOT contain a GitLab route word, such as `tree` or `pipelines`. The adapter MUST decide from the URL alone.
+
+#### Scenario: A nested project is claimed
+
+- **WHEN** the model reads `https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/issues/7`
+- **THEN** the GitLab adapter claims it for the project `gitlab-org/ci-cd/runner-tools/grit`
+
+#### Scenario: An old merge request URL is claimed
+
+- **WHEN** the model reads `https://gitlab.com/g/p/merge_requests/8`
+- **THEN** the result is the document of `https://gitlab.com/g/p/-/merge_requests/8`
+
+#### Scenario: Other GitLab pages stay on the generic ladder
+
+- **WHEN** the model reads `/g/p/-/merge_requests/8/diffs`, `/g/p/-/merge_requests`, `/g/p/-/pipelines/9`, `/g/p/-/wikis/home`, `/g/p/blob/main/README.md`, `/g/p/tree/main`, `/g/p/issues`, `/explore/projects`, or a self-managed GitLab host
+- **THEN** the GitLab adapter does not claim the URL, and it sends no request and adds no note
+
+#### Scenario: A subgroup falls through
+
+- **WHEN** the model reads `https://gitlab.com/gitlab-org/ci-cd`, which is a subgroup, and the API answers `404`
+- **THEN** the generic ladder reads the page
+- **AND** one note names `gitlab` and `status`
+
+### Requirement: The GitLab adapter reads an issue
+
+For an issue or work item, the adapter MUST show the title and number. It MUST show the state, author, dates, labels, and URL. It MUST show the body and each comment. A comment MUST show its author, time, ID, thread ID, and URL. The adapter MUST load all comment pages within the call deadline. It MUST omit GitLab system notes.
+
+#### Scenario: A public issue with no token
+
+- **WHEN** no GitLab token is configured, and the model reads a public issue with 130 comments and 12 system notes
+- **THEN** the document has the metadata, the body, and `## Comments (130)`
+- **AND** no request has an `Authorization` header
+
+### Requirement: GitLab threads show confidential and moved state
+
+An issue that is confidential MUST show `Confidential: yes`. An internal note MUST show `Internal: yes`. An issue that moved to another project MUST show `Moved to:` with the new URL.
+
+#### Scenario: An internal note is marked
+
+- **WHEN** the configured token can read an internal note on an issue, and the model reads that issue
+- **THEN** the note shows `Internal: yes`
+
+#### Scenario: A moved issue names its new place
+
+- **WHEN** the model reads an issue that moved to another project
+- **THEN** the document has `Moved to:` with the URL that GitLab returns
+
+### Requirement: The GitLab adapter reads a merge request
+
+For a merge request, the adapter MUST show the issue fields and the comments. It MUST also show the draft flag, the source and target branches, the approvals, the merge status, and a `Diff:` URL. It MUST list each changed file with its added and deleted lines. A comment on a line MUST show its path and line. A thread that can be resolved MUST show whether it is resolved. The adapter MUST NOT show patch text.
+
+#### Scenario: A merge request with a review thread
+
+- **WHEN** the model reads a merge request with two changed files and one resolved thread on `src/a.ts` line 5
+- **THEN** `## Files (2)` lists both files with their line counts
+- **AND** the comment shows `Location: src/a.ts:5` and `Resolved: yes`
+
+### Requirement: A merge request shows its pipeline counts
+
+A merge request MUST show a `Checks:` line for its head pipeline. The line MUST show the pipeline status. It MUST count the passed, failed, pending, canceled, manual, and skipped jobs, and it MUST omit a zero count. It MUST name the failed jobs. A failed job that is allowed to fail MUST have its own count. The line MUST NOT count a job that ran again later. A merge request with no pipeline MUST show `Checks: none`. If the pipeline data does not arrive, the line MUST be `Checks: unavailable`.
+
+#### Scenario: A job that is allowed to fail
+
+- **WHEN** the head pipeline is successful with 19 passed jobs and one failed job `fuzz` that is allowed to fail
+- **THEN** the line is `Checks: success, 19 passed, 1 allowed to fail (fuzz)`
+
+#### Scenario: Manual and skipped jobs have their own counts
+
+- **WHEN** a successful pipeline has 21 passed, 17 manual, and 3 skipped jobs
+- **THEN** the line is `Checks: success, 21 passed, 17 manual, 3 skipped`
+
+#### Scenario: Pipeline data does not arrive
+
+- **WHEN** the merge request arrives and the pipeline request fails
+- **THEN** the line is `Checks: unavailable`, and a note names the failure category
+
+### Requirement: A spent GitLab comment quota keeps the body
+
+If the first request of an issue or merge request succeeds and a later request fails, the adapter MUST show what arrived. It MUST add one note for each missing section. The note MUST name the failure category. For a rate limit, the note MUST show the reset time if GitLab sends it.
+
+#### Scenario: The GraphQL quota is spent
+
+- **WHEN** the merge request arrives, and GitLab answers the comment request with `429` and `ratelimit-reset`
+- **THEN** the document has the metadata and the body
+- **AND** a note says `comments omitted: rate_limit` with the reset time
+
+### Requirement: The GitLab adapter reads a file
+
+For a `blob` URL, the adapter MUST return the UTF-8 source line for line, with no heading. A binary file or a file above the body limit MUST fail with `binary` or `too_large`, and the read MUST continue on the generic ladder. A `ref_type` of `heads` or `tags` MUST select the branch or the tag of that name. The adapter MUST ignore the rest of the query.
+
+#### Scenario: Selected lines are source lines
+
+- **WHEN** the model reads `https://gitlab.com/g/p/-/blob/main/src/a.ts:L10-20`
+- **THEN** the result shows lines 10 through 20 of the source with the usual context lines
+
+#### Scenario: A branch and a tag have one name
+
+- **WHEN** a branch and a tag are both named `v1`, and the model reads a `blob/v1/` URL with `?ref_type=heads`
+- **THEN** the result is the file of the branch
+
+### Requirement: A GitLab ref can contain a slash
+
+The adapter MUST first use the first segment after `tree/` or `blob/` as the ref. If GitLab answers `404`, the adapter MUST search the branches and then the tags. It MUST use the longest name that equals the remaining text or that a `/` follows in it. If there is no such name, the read MUST fail with `status`.
+
+#### Scenario: A branch name with a slash
+
+- **WHEN** the model reads `/g/p/-/blob/fix/cache/src/a.ts`, and `fix/cache` is a branch
+- **THEN** the result is `src/a.ts` at the branch `fix/cache`
+
+### Requirement: The GitLab adapter reads a directory
+
+For a `tree` URL, the adapter MUST list the entries of the requested level in the host listing shape. It MUST mark a symlink and a submodule as the host listing does. It MUST load all pages of that level. A directory above the host entry limit MUST end the call with `directory_too_large`.
+
+#### Scenario: A directory with 150 entries
+
+- **WHEN** the model reads a `tree` URL of a directory with 150 entries
+- **THEN** the listing has all 150 entries and no entries of child directories
+
+### Requirement: The GitLab adapter reads a project page
+
+For a project page, the adapter MUST show the description, default branch, visibility, root listing, and README. If the root is above the host entry limit, the adapter MUST omit the listing and add the note `tree omitted: too_large`. A project with no README MUST still render.
+
+#### Scenario: A project with a README
+
+- **WHEN** the model reads `https://gitlab.com/gitlab-org/gitlab-runner`
+- **THEN** the document has the metadata lines, the root listing, and `## README`
+
+### Requirement: The GitLab adapter reads commits and releases
+
+For a commit, the adapter MUST show the message, author, time, changed files, and a `Diff:` URL, with no patch text. For a release, it MUST show the tag, name, author, dates, assets, and notes. For the release list, it MUST show the newest 30 releases.
+
+#### Scenario: The latest release
+
+- **WHEN** the model reads `https://gitlab.com/g/p/-/releases/permalink/latest`
+- **THEN** the document is the newest release of the project
+
+### Requirement: The GitLab adapter reads a job
+
+For a job, the adapter MUST show the name, stage, status, and times. With a token, it MUST also show the last 400 log lines without time codes and color codes. Without a token, it MUST add the note `log omitted: token required`.
+
+#### Scenario: A job with no token
+
+- **WHEN** no GitLab token is configured, and the model reads a public job
+- **THEN** the document has the job status and the note `log omitted: token required`
+
+#### Scenario: A missing job
+
+- **WHEN** GitLab returns no job for the URL
+- **THEN** the adapter fails with `status`, and the read continues on the generic ladder
+
+### Requirement: The GitLab adapter does not follow a renamed project
+
+A GitLab API request MUST NOT follow a redirect. If GitLab answers with a redirect, the adapter MUST fail with `status`. The read MUST then continue on the generic ladder, where the `read` group judges the new URL.
+
+#### Scenario: A rejected project has a new name
+
+- **WHEN** the `read` group rejects `^https://gitlab\.com/acme/secret/`, and the model reads a file through the old path of that project
+- **THEN** the adapter returns no content
+- **AND** the generic ladder refuses the redirect to the new path
+
+#### Scenario: An admitted project has a new name
+
+- **WHEN** the model reads a page through the old path of a renamed project, and the `read` group admits both URLs
+- **THEN** the generic ladder returns the page, and `finalUrl` has the new path
+
+### Requirement: The GitLab token stays with its instance
+
+The adapter MUST send a configured token only to the origin of its instance. Without a token, requests MUST have no credential. A refused token MUST fail with `status`, and the adapter MUST NOT try again without the token.
+
+#### Scenario: A redirect gets no token
+
+- **WHEN** GitLab answers a request that has a token with a redirect to another origin
+- **THEN** the adapter sends no request to that origin
+
+#### Scenario: A private project with no token
+
+- **WHEN** no token is configured, and the model reads a private project
+- **THEN** the adapter fails with `status` and returns no GitLab response body
+
+#### Scenario: All owners use the installation token
+
+- **WHEN** the operator configures a token and two owners read one private project
+- **THEN** both reads use that token
+- **AND** the operator page names this as an accepted risk, not tenant isolation
+
+### Requirement: A GitLab rate limit stops requests to that API
+
+After GitLab limits a request, the process MUST NOT send a request to the same API of that instance until the wait ends. A read whose first request uses that API MUST fail with `rate_limit`. A wait for GraphQL MUST NOT stop REST requests. A wait for GitLab MUST NOT stop GitHub requests.
+
+#### Scenario: A file read during a GraphQL wait
+
+- **WHEN** GitLab limits GraphQL, and the model then reads a GitLab file
+- **THEN** the adapter requests and returns the file
+
+#### Scenario: A merge request read during a GraphQL wait
+
+- **WHEN** GitLab limits GraphQL, and the model then reads a merge request
+- **THEN** the document has the metadata and the body, and one note for each missing section
 
 ### Requirement: Bluesky native adapter reads public posts and accounts
 
@@ -4683,11 +4886,26 @@ A `C<c>` column after a line number MUST be ignored. The fragment MUST NOT reach
 - **THEN** the read selects from line 10 and the header names the shown range
 - **AND** the continuation states the remainder alone, because a locator with a query takes no line selector
 
+### Requirement: GitLab blob line anchors select lines
+
+An enabled GitLab adapter can match a blob locator with the fragment `#L<n>`, `#L<n>-<m>`, or `#L<n>-L<m>`. The fragment MUST then select those lines of the blob that the adapter renders. It MUST give the context, metadata, and header of `:L<n>` or `:L<n>-<m>`. The fragment MUST NOT reach GitLab.
+
+#### Scenario: A pasted GitLab range reads its lines
+
+- **WHEN** the model reads `https://gitlab.com/g/p/-/blob/main/f.ts#L10-20` and an enabled GitLab adapter matches it
+- **THEN** the read returns lines 10 through 20 of `f.ts` with the context lines of a `:L10-20` read
+
+#### Scenario: GitHub keeps its own form
+
+- **WHEN** the model reads `https://github.com/o/r/blob/main/f.ts#L10-20`
+- **THEN** the read returns the whole file, because that fragment is not a GitHub line anchor
+
 ### Requirement: A line anchor outside its rule keeps the shipped fragment rule
 
-The read MUST drop a fragment that is not a line anchor, such as `#readme` or `#l10`, as every web
-fragment is. The read MUST also drop an anchor when no enabled GitHub adapter matches the locator as
-a blob. It MUST also drop it when that adapter fails and another method renders the read. An
+GitHub and GitLab each define their own line-anchor forms. The read MUST drop a fragment that is
+not a line anchor of the matching adapter, such as `#readme` or `#l10`, as every web
+fragment is. The read MUST also drop an anchor when no enabled GitHub or GitLab adapter
+matches the locator as a blob. It MUST also drop it when that adapter fails and another method renders the read. An
 anchor that an adapter matches MUST fail with `invalid_selector` before any request when it ends
 before its start, or names line 0.
 
@@ -4709,7 +4927,7 @@ before its start, or names line 0.
 
 ### Requirement: A line anchor and a selector together are refused
 
-An enabled GitHub adapter can match a blob locator that carries a line anchor and also a selector,
+An enabled GitHub or GitLab adapter can match a blob locator that carries a line anchor and also a selector,
 `:raw` included. The read MUST then fail with `invalid_selector` before any request. This check
 MUST run also for `:raw`, which skips the adapter for the read itself. The message MUST be
 `This locator selects lines twice, with #<anchor> and with :<selector>. Write one of them.`, with

@@ -1,6 +1,7 @@
 import { chatsFeature } from './chats/chats.feature';
 import type { Feature } from './features/feature';
 import { githubFeature } from './github/github.feature';
+import { gitlabFeature } from './gitlab/gitlab.feature';
 import { jobsFeature } from './jobs/jobs.feature';
 import { knowledgeFeature } from './knowledge/knowledge.feature';
 import { mediaFeature } from './media/media.feature';
@@ -17,9 +18,10 @@ import { webFeature } from './web/web.feature';
 export const BUILT_IN_FEATURES: ReadonlyArray<Feature> = [
   toolsFeature,
   globFeature,
-  // Before web: match order is behavior, and github's adapter claims its URLs
-  // ahead of every adapter the web feature contributes.
+  // Before web: match order is behavior, and the forge adapters claim their
+  // URLs ahead of every adapter the web feature contributes.
   githubFeature,
+  gitlabFeature,
   webFeature,
   knowledgeFeature,
   webSearchFeature,

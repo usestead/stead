@@ -93,6 +93,8 @@ Every built-in web adapter is on by default. [Web adapters](web-adapters.md) lis
 
 ## GitHub line anchors
 
+GitLab file links work the same way through the `gitlab` adapter. GitLab writes `#L10-20`.
+
 A pasted GitHub blob link can carry GitHub's own line anchor. With an enabled
 `{ "use": "github" }` entry, `https://github.com/o/r/blob/main/f.ts#L10-L20`
 reads lines 10 through 20 of the rendered blob with the context lines, header,

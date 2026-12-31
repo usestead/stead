@@ -9,7 +9,8 @@ import type { Queue } from '../../queue/queue';
 import type { ApiFetch } from '../../web/api-fetch';
 import type { WebFetchFailure } from '../../web/web-adapters';
 import { createGithubClient, type GithubClient } from '../api/client';
-import { githubBackoff, isRateLimit } from '../rate-limit/backoff';
+import { isRateLimit } from '../../web/rate-limit-backoff';
+import { githubBackoff } from '../rate-limit/backoff';
 import {
   readActivity,
   readFailedChecks,

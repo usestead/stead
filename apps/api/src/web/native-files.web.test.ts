@@ -93,7 +93,10 @@ const BLOB_SOURCE = 'https://github.com/o/r/blob/main/f.ts';
  * An executor with one adapter that claims the source's lines, standing in
  * for the GitHub adapter: the hook is the only part the executor sees.
  */
-function lineAddressedExecutor(outcome: WebAdapterOutcome) {
+function lineAddressedExecutor(
+  outcome: WebAdapterOutcome,
+  lineAnchor = /^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/u,
+) {
   const readSources: Array<string> = [];
 
   const adapter: WebAdapter = {
@@ -101,6 +104,7 @@ function lineAddressedExecutor(outcome: WebAdapterOutcome) {
     route: 'native',
     match: () => true,
     lineAddressed: () => true,
+    lineAnchor,
     read: (source) => {
       readSources.push(source.href);
 
@@ -874,7 +878,7 @@ describe('web locator dispatch', () => {
       },
     );
 
-    it.each(['#readme', '#l10'])(
+    it.each(['#readme', '#l10', '#L10-20'])(
       'drops the fragment %s and reads the whole blob',
       async (fragment) => {
         const { execute, readSources } = lineAddressedExecutor(renderedBlob);
@@ -893,6 +897,27 @@ describe('web locator dispatch', () => {
         expect(readSources).toEqual([BLOB_SOURCE]);
       },
     );
+
+    it.each([
+      ['#L10-20', 20],
+      ['#L10-L20', 20],
+      ['#L10', 10],
+    ])('selects the GitLab anchor %s', async (anchor, endLine) => {
+      const { execute } = lineAddressedExecutor(
+        renderedBlob,
+        /^L\d+(?:-L?\d+)?$/u,
+      );
+
+      const result = await execute(webContext(), {
+        operation: 'read',
+        input: { path: `${BLOB_SOURCE}${anchor}` },
+      });
+
+      expect(result).toMatchObject({
+        status: 'success',
+        requestedRange: { startLine: 10, endLine },
+      });
+    });
 
     it('falls through without a line selection when the adapter fails', async () => {
       const { execute } = lineAddressedExecutor({

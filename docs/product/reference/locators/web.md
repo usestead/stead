@@ -139,6 +139,10 @@ adapter matches the locator as a blob, and only on that adapter's own render:
   enabled `github` adapter, the same locator drops its fragment and reads the
   whole page.
 
+GitLab file links follow the same rules through the `gitlab` adapter, with
+GitLab's own forms: `#L10`, `#L10-20`, and `#L10-L20`. On a GitHub link,
+`#L10-20` is not a line anchor and is dropped.
+
 An anchor and a selector together are refused before any request, `:raw`
 included. The fixed message is `This locator selects lines twice, with #L10-L20
 and with :5-9. Write one of them.`, naming the anchor and the selector as

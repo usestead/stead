@@ -1041,7 +1041,7 @@ instance setting.
 #### Scenario: Absent web adapter setting enables every built-in adapter
 
 - **WHEN** the file omits `tools.webAdapters`, and it configures other `tools` settings
-- **THEN** all 18 built-in adapters are enabled, in code order
+- **THEN** all 19 built-in adapters are enabled, in code order
 - **AND** the `discourse` adapter uses its default forum list
 
 #### Scenario: The old default keys fail startup
@@ -1419,7 +1419,7 @@ start as before. `run-usage-accounting` owns the resolution order of the billing
 
 ### Requirement: Web adapter configuration enables built-ins by default
 
-The built-in web adapters are `github`, `bluesky`, `npm`, `huggingface`, `arxiv`, `stackexchange`,
+The built-in web adapters are `github`, `gitlab`, `bluesky`, `npm`, `huggingface`, `arxiv`, `stackexchange`,
 `crates`, `hackernews`, `doi`, `discourse`, `devto`, `substack`, `osv`, `wikipedia`, `telegram`,
 `lobsters`, `luma`, and `linkedin`. The id of a built-in adapter MUST equal its name. The `rewrite`
 adapter MUST NOT be built in.
@@ -1439,7 +1439,9 @@ A built-in key MUST NOT carry `use`. Such a key MUST fail startup. The error MUS
 that it is a built-in adapter name.
 
 The `github` adapter MUST read its token from the top-level `github` entry. A settings object on
-`tools.webAdapters.github` MUST fail startup, and the error MUST name `github.token`.
+`tools.webAdapters.github` MUST fail startup, and the error MUST name `github.token`. The
+`gitlab` adapter MUST read its token from the top-level `gitlab` entry. A settings object on
+`tools.webAdapters.gitlab` MUST fail startup, and the error MUST name `gitlab.instances`.
 
 The `discourse` settings object MUST have the shape `{ hosts? }`. A `hosts` value MUST be a non-empty
 array of canonical lowercase hostnames without a port. It MUST replace the default forum list. Without
@@ -1474,13 +1476,13 @@ field MUST fail startup. The error MUST name the field.
 #### Scenario: Absent setting enables every built-in adapter
 
 - **WHEN** the file omits `tools.webAdapters`
-- **THEN** the system enables all 18 built-in adapters, in code order
+- **THEN** the system enables all 19 built-in adapters, in code order
 - **AND** each adapter id equals its name
 
 #### Scenario: Empty object enables every built-in adapter
 
 - **WHEN** the file sets `tools.webAdapters` to `{}`
-- **THEN** the system enables all 18 built-in adapters, in code order
+- **THEN** the system enables all 19 built-in adapters, in code order
 - **AND** the `discourse` adapter uses its default forum list
 
 #### Scenario: False enables no adapter
@@ -1503,7 +1505,7 @@ field MUST fail startup. The error MUST name the field.
 #### Scenario: True or an empty object keeps a built-in adapter on
 
 - **WHEN** the file sets `tools.webAdapters.npm` and `github` to `true`, and `discourse` to `{}`
-- **THEN** the system enables all 18 built-in adapters, in code order
+- **THEN** the system enables all 19 built-in adapters, in code order
 - **AND** the `discourse` adapter uses its default forum list
 
 #### Scenario: Settings object on a built-in adapter without settings fails boot
@@ -1957,13 +1959,13 @@ failure. Stead MUST NOT detect a credential by its format.
 
 The set MUST contain each provider `key` that passes the gate. This rule
 covers every provider type. A keyless provider MUST contribute no value. The
-set MUST contain each web search engine `key` and the `github` web adapter
-`token` that passes the gate.
+set MUST contain each web search engine `key`, the `github` web adapter
+`token`, and each GitLab instance `token` that passes the gate.
 
 #### Scenario: Credential fields are members
 
-- **WHEN** a provider declares `key: "{env:OPENAI_KEY}"` and `OPENAI_KEY` holds `sk-canary-7Qx2Lm9Vb4Rt8Wn3`. A `brave` engine declares the literal key `brave-7Qx2Lm9Vb4Rt8Wn3`. A `yandex` engine declares `key: "{env:YANDEX_KEY}"` and `YANDEX_KEY` holds `yandex-7Qx2Lm9Vb4Rt8Wn3`. The `github` adapter declares `token: "{env:GH_TOKEN}"` and `GH_TOKEN` holds `ghp_9rT2xK7pLm4Vb8Qn1Wc6Zd3Fh5Js0YaE`
-- **THEN** the set contains each of those four resolved values
+- **WHEN** a provider declares `key: "{env:OPENAI_KEY}"` and `OPENAI_KEY` holds `sk-canary-7Qx2Lm9Vb4Rt8Wn3`. A `brave` engine declares the literal key `brave-7Qx2Lm9Vb4Rt8Wn3`. A `yandex` engine declares `key: "{env:YANDEX_KEY}"` and `YANDEX_KEY` holds `yandex-7Qx2Lm9Vb4Rt8Wn3`. The `github` adapter declares `token: "{env:GH_TOKEN}"` and `GH_TOKEN` holds `ghp_9rT2xK7pLm4Vb8Qn1Wc6Zd3Fh5Js0YaE`. The GitLab instance `gitlab.com` declares `token: "{env:GL_TOKEN}"` and `GL_TOKEN` holds `glpat-7Qx2Lm9Vb4Rt8Wn3`
+- **THEN** the set contains each of those five resolved values
 
 ### Requirement: A selected JSON document contributes its credential leaves
 
@@ -2401,6 +2403,36 @@ The optional top-level `github` entry MUST have the shape `{ token? }`. The `tok
 - **WHEN** `github.token` is set and `tools.webAdapters.github` is absent
 - **THEN** a `read` of a GitHub URL and a GitHub pull request monitor both send that token to `api.github.com`
 - **AND** neither sends the token to another origin
+
+### Requirement: A top-level GitLab entry holds one token for each instance
+
+The optional top-level `gitlab` entry MUST have the shape `{ instances? }`. Each key of `instances` is a lowercase host, and its value MUST have the shape `{ token? }`. The only accepted host is `gitlab.com`. A `token` MUST be a whole-value `{env:...}` or `{path:...}` token that resolves to text that is not blank. Another host, a literal token, or an unknown field MUST fail startup. The error MUST name the field.
+
+#### Scenario: A GitLab token resolves
+
+- **WHEN** `gitlab.instances` has `gitlab.com` with the token `{env:GITLAB_READ_TOKEN}`
+- **THEN** startup succeeds, and a `read` of a gitlab.com project sends that token to `https://gitlab.com`
+- **AND** the system writes the resolved value to no log, error, diagnostic, or model-visible note
+
+#### Scenario: A self-managed host fails boot
+
+- **WHEN** `gitlab.instances` has the key `gitlab.example.com`
+- **THEN** startup fails, and the error names that key
+- **AND** the system sends no GitLab request
+
+#### Scenario: A literal GitLab token fails boot
+
+- **WHEN** the token of `gitlab.com` is a literal
+- **THEN** startup fails, and the error names the field and does not show the value
+
+### Requirement: GitLab reads need no configuration
+
+Without a `gitlab` entry, the `gitlab` adapter MUST stay enabled and MUST read `gitlab.com` with no credential.
+
+#### Scenario: No GitLab entry
+
+- **WHEN** the file has no `gitlab` entry and no `tools.webAdapters` setting
+- **THEN** a `read` of a public gitlab.com project uses the `gitlab` adapter with no credential
 
 ### Requirement: The operator configures MCP OAuth under mcpOAuth
 

@@ -76,6 +76,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
     webAdapters: [],
   },
   github: {},
+  gitlab: { instances: {} },
   mcpOAuth: { privateHosts: [], clientMetadataDocument: true, clients: [] },
   mcpOwnerServers: { allowCalls: false },
   mcpServers: {},

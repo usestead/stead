@@ -68,6 +68,7 @@ describe('web adapter extension point', () => {
 
     expect(adapters.webAdapterDefinitions().map(({ name }) => name)).toEqual([
       'github',
+      'gitlab',
       'bluesky',
       'npm',
       'huggingface',

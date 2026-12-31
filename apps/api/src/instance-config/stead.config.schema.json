@@ -924,6 +924,30 @@
         }
       }
     },
+    "gitlab": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "GitLab access shared by the gitlab web adapter and Chat link status.",
+      "properties": {
+        "instances": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "GitLab instances by lowercase host. Only gitlab.com is supported, and it works without an entry.",
+          "properties": {
+            "gitlab.com": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "token": {
+                  "type": "string",
+                  "description": "Optional GitLab access token with the read_api scope, sent only to https://gitlab.com. It grants instance-wide read access. Boot accepts only a whole-value {env:}/{path:} interpolation token."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "mcpOAuth": {
       "type": "object",
       "additionalProperties": false,
@@ -1396,6 +1420,7 @@
               },
               "properties": {
                 "github": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
+                "gitlab": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
                 "bluesky": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
                 "npm": { "$ref": "#/$defs/builtInWebAdapterSwitch" },
                 "huggingface": { "$ref": "#/$defs/builtInWebAdapterSwitch" },

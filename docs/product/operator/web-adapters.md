@@ -10,13 +10,14 @@ behavior:
 
 # Web adapters
 
-With no `tools.webAdapters` setting, all 18 built-in adapters are on. The adapters that claim a URL
+With no `tools.webAdapters` setting, all 19 built-in adapters are on. The adapters that claim a URL
 are tried in order until one renders. Declared adapters come first, then the built-ins in the order
 of the table below. Rendered documents are in the [reference](../reference/web-adapters.md).
 Fall-through and notes are in [web locators](../reference/locators/web.md#behavior).
 
 ```jsonc
 "github": { "token": "{env:GITHUB_READ_TOKEN}" },    // the GitHub token, outside tools
+"gitlab": { "instances": { "gitlab.com": { "token": "{env:GITLAB_READ_TOKEN}" } } },
 "tools": {
   "webAdapters": {
     "linkedin": false,                                // a built-in, off
@@ -44,8 +45,9 @@ A name that is not built in declares a new adapter, and `use` states its kind. T
 declare is `rewrite`. Boot rejects `use` on a built-in name, and its message names the key. That makes
 an upgrade that adds a built-in with a name you already declared fail at boot. Boot also rejects `true`
 or `false` under a name that is not built in, which catches a typo such as `linkdin`. The whole
-setting cannot be `true` or an array. Only `github` sends a credential, and it comes from the
-top-level [`github.token`](#github).
+setting cannot be `true` or an array. Only `github` and `gitlab` send
+a credential, which comes from the top-level [`github.token`](#github) and
+[`gitlab.instances`](#gitlab).
 
 Most built-ins send every request to the host in the URL. These contact another host, so an
 operator who wants to avoid a third party disables them:
@@ -71,6 +73,7 @@ secondary one adds `<section> omitted: permission`.
 | --------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------ |
 | `rewrite`       | `hosts` and `pathPattern`                                                                              | `target`                                        | the target origin                                                        |
 | `github`        | see [GitHub](#github)                                                                                  | REST, GraphQL for discussions                   | `api.github.com`; job logs: `productionresultssa*.blob.core.windows.net` |
+| `gitlab`        | see [GitLab](#gitlab)                                                                                  | REST, GraphQL                                   | `gitlab.com/api/`                                                        |
 | `bluesky`       | `bsky.app/profile/{actor}`, `/post/{rkey}`, `/followers`, `/follows`                                   | 1 (post, follows) or 2 (profile)                | `public.api.bsky.app`                                                    |
 | `npm`           | `npmjs.com/package/{name}[/v/{version}]`                                                               | 3: manifest, dist-tags, README                  | `registry.npmjs.org`, `cdn.jsdelivr.net/npm/`                            |
 | `huggingface`   | `huggingface.co/[datasets/\|spaces/]{owner}/{name}`                                                    | 2: API, raw README                              | `huggingface.co`                                                         |
@@ -145,6 +148,43 @@ a tag `v1` shadows a branch `v1/x`. A job log redirects to Azure blob storage,
 without the token; only its last 400 lines render, and a log over 5 MiB
 renders none. A fine-grained token needs Actions read for logs and Discussions
 read for discussions.
+
+## GitLab
+
+`tools.webAdapters.gitlab` is `true` or `false`. The adapter reads public `gitlab.com` projects with no
+configuration. For private projects, job logs, and higher limits, set a token at the top level:
+
+```jsonc
+"gitlab": {
+  "instances": {
+    "gitlab.com": { "token": "{env:GITLAB_READ_TOKEN}" }
+  }
+}
+```
+
+`gitlab.com` is the only accepted key. Another host fails boot, because self-managed instances are not
+supported yet. TOML needs quotes around the key. `token` must be a whole-value interpolation, and a literal
+fails boot. A personal, group, or project access token with the `read_api` scope is enough.
+
+The token is instance-wide authority. Every owner can read what it can, including confidential issues and
+internal notes, so limit it to projects that every owner may read. It is sent only to `https://gitlab.com`.
+An expired or revoked token makes public projects fail with `status` too, because GitLab answers `401`.
+
+Claims, on `https://gitlab.com` with nested groups: the project page, `/-/tree/{ref}[/{path}]`,
+`/-/blob/{ref}/{path}`, `/-/commit/{sha}`, `/-/issues/{n}`, `/-/work_items/{n}`,
+`/-/merge_requests/{n}`, `/-/releases[/{tag}|/permalink/latest]`, and `/-/jobs/{id}`. Issue and merge
+request URLs without `/-/` are claimed too. Lists, merge request sub-pages, pipelines, wikis, epics,
+snippets, and self-managed hosts stay on the generic ladder. A group page looks like a project page, so it
+costs one request and falls through with `status`.
+
+Comments, reviews, changed files, job counts, and jobs come from GitLab's GraphQL API. Without a token
+GitLab allowed about 240 GraphQL requests an hour for each IP address on 2026-12-31. When that quota is
+spent, an issue or merge request still renders its body, and each missing section leaves a note. A wait for
+GraphQL does not stop file reads.
+
+The adapter follows no API redirect, so a renamed project falls through with `status`. The generic ladder
+then follows the web redirect, and `finalUrl` names the new path. Without this rule, a reject on the new
+path would not cover a read through the old one.
 
 ## Discourse
 

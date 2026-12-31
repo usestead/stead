@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WebFetchFailure } from '../../web/web-adapters';
-import { GithubBackoff } from './backoff';
+import type { WebFetchFailure } from './web-adapters';
+import { RateLimitBackoff } from './rate-limit-backoff';
 
 const KEY = 'installation';
 const T0 = 1_000_000_000_000;
@@ -20,12 +20,12 @@ function failure(
 
 function setup() {
   const clock = { now: T0 };
-  const backoff = new GithubBackoff(() => clock.now);
+  const backoff = new RateLimitBackoff(() => clock.now);
 
   return { clock, backoff };
 }
 
-describe('GithubBackoff', () => {
+describe('RateLimitBackoff', () => {
   it('waits until retry-after', () => {
     const { backoff } = setup();
 

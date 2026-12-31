@@ -9,7 +9,7 @@ import {
 } from './configured-credentials';
 import { createModelPromptLoader } from './prompt-loader';
 import { assertValidRaw, readRawConfig } from './loader/parse';
-import { resolveGithubConfig } from './loader/github';
+import { resolveGithubConfig, resolveGitlabConfig } from './loader/forges';
 import { resolveMcpOAuthConfig } from './loader/mcp-oauth';
 import { assertWebAdapterNames } from './loader/web-adapters';
 import { assertWebSearchEngineTypes } from './loader/web-search';
@@ -154,7 +154,7 @@ function buildInstanceConfig(
     resolveSearchSettings(raw, {
       env,
       credentials,
-      github: sections.github,
+      forges: sections,
       providersById,
       models,
       decisionModels,
@@ -215,6 +215,7 @@ function resolveSections(
     adminUserIds: resolveAdminUserIds(raw?.adminUserIds, env),
     ...resolveOperationalSections(raw, env, configPath),
     github: resolveGithubConfig(raw, { env, credentials }),
+    gitlab: resolveGitlabConfig(raw, { env, credentials }),
     mcpOAuth: resolveMcpOAuthConfig(raw, { env, credentials }),
     mcpOwnerServers: { allowCalls: raw?.mcpOwnerServers?.allowCalls ?? false },
     mcpServers: resolveMcpServers(raw, { env, credentials }),

@@ -8,7 +8,7 @@ import type {
 } from '../../web/web-adapters';
 import type { JsonValue } from '../../testing/github-test-io';
 import { classifyFetchFailure } from '../../web/adapters/contract';
-import { GithubBackoff } from '../rate-limit/backoff';
+import { RateLimitBackoff } from '../../web/rate-limit-backoff';
 import {
   createGithubClient,
   INSTALLATION_CREDENTIAL_KEY,
@@ -40,7 +40,7 @@ function setup(replies: ReadonlyArray<Reply>, now = () => 1_000_000) {
     return Promise.resolve(remaining.shift() ?? json({ data: {} }));
   });
 
-  const backoff = new GithubBackoff(now);
+  const backoff = new RateLimitBackoff(now);
 
   const client = createGithubClient({
     fetch,

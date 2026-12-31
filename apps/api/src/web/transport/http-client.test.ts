@@ -612,6 +612,50 @@ describe('web fetch client', () => {
     expect(dropped).not.toHaveProperty('body');
   });
 
+  it('reads unprefixed rate-limit headers, and a reset only as a Unix time', async () => {
+    const limited = (headers: Record<string, string>) =>
+      fetchOne(
+        serving(new Response('slow down', { status: 429, headers })),
+        {},
+        URL_,
+        {},
+      );
+
+    expect(
+      await limited({
+        'ratelimit-remaining': '0',
+        'ratelimit-reset': '1700000000',
+      }),
+    ).toHaveProperty('rateLimit', { remaining: '0', reset: '1700000000' });
+    // Another server sends the seconds left here, which is not a reset time.
+    expect(await limited({ 'ratelimit-reset': '30' })).toHaveProperty(
+      'rateLimit',
+      {},
+    );
+    expect(
+      await limited({
+        'x-ratelimit-remaining': '5',
+        'ratelimit-remaining': '0',
+        'x-ratelimit-reset': '1700000001',
+        'ratelimit-reset': '1700000000',
+      }),
+    ).toHaveProperty('rateLimit', { remaining: '5', reset: '1700000001' });
+  });
+
+  it('reads a redirect as a status failure when the request follows none', async () => {
+    const deps = serving(
+      new Response(null, {
+        status: 301,
+        headers: { location: 'https://docs.example.test/projects/1' },
+      }),
+    );
+
+    expect(
+      await fetchOne(deps, {}, URL_, { followRedirects: false }),
+    ).toMatchObject({ type: 'http_status', httpStatus: 301 });
+    expect(deps.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves out an error body past the bound', async () => {
     const result = await fetchOne(
       serving(new Response('x'.repeat(9000), { status: 403 })),

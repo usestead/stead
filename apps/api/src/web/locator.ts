@@ -23,7 +23,7 @@ import {
 export type WebLocator = {
   readonly url: string;
   readonly selector?: string;
-  /** The fragment when it is exactly a GitHub line anchor, as written. The
+  /** The fragment when it is exactly a line anchor, as written. The
    *  read applies it only to a render whose adapter claims the source's
    *  lines; every other render drops it, as the request drops a fragment, so
    *  keeping it here changes no request and no permission text, which both
@@ -31,8 +31,9 @@ export type WebLocator = {
   readonly lineAnchor?: string;
 };
 
-/** `L10`, `L10-L20`, and either with a `C<c>` column after a line number. */
-const LINE_ANCHOR = /^L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?$/u;
+/** `L10`, `L10-L20`, `L10-20`, and each with a `C<c>` column after a line
+ *  number. The claiming adapter then accepts only its own site's form. */
+const LINE_ANCHOR = /^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/u;
 
 const INVALID_URL_MESSAGE =
   'Write this locator as an absolute http:// or https:// URL.';
@@ -229,7 +230,7 @@ export function stripFragment(text: string): string {
 }
 
 /**
- * The selector a GitHub line anchor names, with its columns dropped:
+ * The selector a line anchor names, with its columns dropped:
  * `L10C5-L20C3` selects lines 10 through 20 like `L10-L20`, and `L10` keeps
  * line 10. Only an anchor the parser admitted reaches here, so a text it
  * does not match yields no selector rather than a second refusal.

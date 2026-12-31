@@ -57,6 +57,9 @@ export type WebRequestInit = {
   /** Keeps a bounded copy of a non-2xx answer's body on the failure, for an
    *  adapter whose API names a limit only in that body. */
   readonly errorBody?: boolean;
+  /** `false` reads a 3xx answer as an `http_status` failure, for an API whose
+   *  redirect target would hide which resource the `read` group judges. */
+  readonly followRedirects?: false;
 };
 
 export type WebFetchFailure = {
@@ -359,9 +362,22 @@ function boundedHeader(
   return boundedEcho(value);
 }
 
+/** GitLab sends a Unix time here, but other servers send the seconds left.
+ *  Only a value that is a plausible Unix time is a reset time. */
+function unprefixedReset(headers: UndiciHeaders): string | undefined {
+  const value = boundedHeader(headers, 'ratelimit-reset');
+
+  return value !== undefined && Number(value) >= 1e9 ? value : undefined;
+}
+
 function rateLimitOf(headers: UndiciHeaders): WebFetchFailure['rateLimit'] {
-  const remaining = boundedHeader(headers, 'x-ratelimit-remaining');
-  const reset = boundedHeader(headers, 'x-ratelimit-reset');
+  const remaining =
+    boundedHeader(headers, 'x-ratelimit-remaining') ??
+    boundedHeader(headers, 'ratelimit-remaining');
+
+  const reset =
+    boundedHeader(headers, 'x-ratelimit-reset') ?? unprefixedReset(headers);
+
   const retryAfter = boundedHeader(headers, 'retry-after');
 
   return {
@@ -585,7 +601,11 @@ async function reachLocator(
     if (outcome.kind === 'address_refused')
       return addressRefusal(url, outcome.locator);
     const { response } = outcome;
-    const redirects = init?.body === undefined && isRedirect(response);
+
+    const redirects =
+      init?.body === undefined &&
+      init?.followRedirects !== false &&
+      isRedirect(response);
 
     if (!redirects) return { response, locator };
 
