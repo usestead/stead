@@ -1364,4 +1364,32 @@ describe('chat search adapter producers', () => {
       },
     ]);
   });
+
+  it.each([
+    [undefined, true],
+    [CHAT_ID, false],
+  ])(
+    'leaves subagents out unless the scope names one Chat: %s',
+    async (chatId, excluded) => {
+      const queries: Array<SQL> = [];
+
+      await literalChats(
+        { chatId, timeRange: undefined },
+        call([[], [], []], { patterns: ['relevant'], queries }),
+      );
+
+      const candidates = queries.flatMap((query) => {
+        const { sql: statement } = new PgDialect().sqlToQuery(query);
+
+        return statement.includes('c.owner_user_id') ? [statement] : [];
+      });
+
+      expect(candidates).not.toHaveLength(0);
+      expect(
+        candidates.some((statement) =>
+          statement.includes('c.spawned_by_chat_id IS NULL'),
+        ),
+      ).toBe(excluded);
+    },
+  );
 });

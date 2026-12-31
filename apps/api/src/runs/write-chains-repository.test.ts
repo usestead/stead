@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { type Db } from '../db/tenant-db.service';
+import { asDouble } from '../testing/support';
 import { WriteChainsRepository } from './write-chains-repository';
 
 /** Compiled by the real Drizzle builders and logged before the mock client runs. */
@@ -44,6 +45,18 @@ describe('WriteChainsRepository', () => {
         params: ['chain-1', 'owner-1', 1],
       },
     ]);
+  });
+
+  it.each([
+    [[{ count: 7 }], 7],
+    [[], 0],
+  ])('counts the messages of a chain: %j', async (rows, count) => {
+    const steps = { from: () => steps, where: () => Promise.resolve(rows) };
+    const db = asDouble<Db>({ select: () => steps });
+
+    expect(await new WriteChainsRepository(db).count('chain-1', 'o')).toBe(
+      count,
+    );
   });
 
   it("moves the owner's Run to a new chain", async () => {
