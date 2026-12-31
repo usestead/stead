@@ -59,6 +59,10 @@ const seqs = (page: HistoryPage) => page.messages.map(({ seq }) => seq);
 const newest = (limit: number) => ({ limit, maxSeq: undefined });
 
 describe('readHistoryPage', () => {
+  it('ends a page at 256 KiB', () => {
+    expect(HISTORY_PAGE_BYTES).toBe(262_144);
+  });
+
   it('returns every row of a light chat, and says that it is all', async () => {
     const chat = chatOf(Array.from({ length: 20 }, (_, at) => row(at + 1, 50)));
     const page = await readHistoryPage(chat.read, newest(40));

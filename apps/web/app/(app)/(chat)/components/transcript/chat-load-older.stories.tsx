@@ -279,6 +279,13 @@ type PageAnswer = "rows" | "no new row" | "failure" | "cancelled by a reread";
 
 const loads = fn<(answer: PageAnswer) => void>();
 
+/** `PagedChat` owns every prop of the component, so a control would do nothing. */
+const PAGED_ARG_TYPES = {
+  history: { control: false },
+  streaming: { control: false },
+  oldestMessageKey: { control: false },
+} as const;
+
 /**
  * A chat of one-line messages behind real paging state. `answers` is what each
  * load brings; `target` opens on that message the way a `#msg-N` link does.
@@ -391,6 +398,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
  */
 export const FillsAShortPage: Story = {
   tags: ["ai-generated"],
+  argTypes: PAGED_ARG_TYPES,
   render: () => (
     <PagedChat answers={Array.from({ length: 20 }, () => "rows")} />
   ),
@@ -415,6 +423,7 @@ export const FillsAShortPage: Story = {
  */
 export const WaitsForTheStreamingReply: Story = {
   tags: ["ai-generated"],
+  argTypes: PAGED_ARG_TYPES,
   render: () => <PagedChat streaming answers={["rows", "rows"]} />,
   beforeEach: () => void loads.mockClear(),
   play: async ({ canvas, userEvent }) => {
@@ -435,6 +444,7 @@ export const WaitsForTheStreamingReply: Story = {
  */
 export const DoesNotRepeatAFailedLoad: Story = {
   tags: ["ai-generated"],
+  argTypes: PAGED_ARG_TYPES,
   render: () => <PagedChat answers={["failure", "rows"]} />,
   beforeEach: () => void loads.mockClear(),
   play: async () => {
@@ -452,6 +462,7 @@ export const DoesNotRepeatAFailedLoad: Story = {
  */
 export const GoesPastAPageWithoutANewMessage: Story = {
   tags: ["ai-generated"],
+  argTypes: PAGED_ARG_TYPES,
   render: () => (
     <PagedChat
       answers={[
@@ -480,6 +491,7 @@ export const GoesPastAPageWithoutANewMessage: Story = {
  */
 export const LoadsAgainAfterACancelledLoad: Story = {
   tags: ["ai-generated"],
+  argTypes: PAGED_ARG_TYPES,
   render: () => (
     <PagedChat
       answers={[
@@ -508,6 +520,7 @@ export const LoadsAgainAfterACancelledLoad: Story = {
  */
 export const KeepsALinkedMessageInView: Story = {
   tags: ["ai-generated"],
+  argTypes: PAGED_ARG_TYPES,
   // One page is taller than the screen, so it would push the message out.
   render: () => <PagedChat target rowsPerPage={12} answers={["rows"]} />,
   beforeEach: () => void loads.mockClear(),
