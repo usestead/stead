@@ -3,6 +3,7 @@ import type { UIMessage } from "ai";
 import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
+import { compactionBoundaryIndex } from "@/lib/services/chat/compaction";
 import { ChatMarkdownProvider } from "../session/use-chat-markdown-ready";
 import { ChatTranscript, ChatTranscriptMessageList } from "./chat-transcript";
 
@@ -101,16 +102,17 @@ export const OlderPageOfOneRun: Story = {
   },
 };
 
-const LONG_CHAT = Array.from({ length: 60 }, (_, index): UIMessage => ({
+const LONG_CHAT = Array.from({ length: 60 }, (_, index) => ({
   id: `long-${index}`,
-  role: index % 2 === 0 ? "user" : "assistant",
-  parts: [{ type: "text", text: `Message ${index + 1}` }],
+  role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
+  parts: [{ type: "text" as const, text: `Message ${index + 1}` }],
   metadata: { seq: index + 1 },
 }));
 
 /** The whole transcript, on its newest 20 messages until the button is pressed. */
 function LongChat(props: ComponentProps<typeof ChatTranscriptMessageList>) {
   const [older, setOlder] = useState(false);
+  const shown = older ? LONG_CHAT : LONG_CHAT.slice(40);
 
   return (
     <ChatMarkdownProvider>
@@ -120,7 +122,11 @@ function LongChat(props: ComponentProps<typeof ChatTranscriptMessageList>) {
       <div className="flex h-96 flex-col">
         <ChatTranscript
           {...props}
-          displayMessages={older ? LONG_CHAT : LONG_CHAT.slice(40)}
+          displayMessages={shown}
+          compactionIndex={compactionBoundaryIndex(
+            shown,
+            props.compaction?.absorbedThroughSeq,
+          )}
           olderHistory={{
             hasOlder: !older,
             isLoading: false,
@@ -175,5 +181,67 @@ export const OlderPageArrivesInSteps: Story = {
     await expect(Math.abs(read.getBoundingClientRect().top - top)).toBeLessThan(
       6,
     );
+  },
+};
+
+/** The rows that have a compaction marker right above them. */
+function rowsUnderMarkers(canvasElement: HTMLElement) {
+  return [
+    ...canvasElement.querySelectorAll<HTMLElement>("[data-message-key]"),
+  ].flatMap((row) =>
+    /context compacted/iu.test(row.previousElementSibling?.textContent ?? "")
+      ? [row.id]
+      : [],
+  );
+}
+
+/**
+ * The compaction marker sits above the first message after the checkpoint. Until
+ * that message is on the screen, the marker sits above the oldest one shown, so it
+ * never leaves the transcript while an older page arrives.
+ *
+ * @summary the compaction marker keeps its place as an older page arrives
+ */
+export const CompactionMarkerAsOlderPageArrives: Story = {
+  tags: ["ai-generated"],
+  args: {
+    compaction: {
+      absorbedThroughSeq: 20,
+      summary: "Earlier discussion summarized.",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      absorbedMessageCount: 20,
+      stats: { beforeTokens: 2000, afterTokens: 500, modelId: null },
+    },
+  },
+  argTypes: { displayMessages: { control: false } },
+  render: (args) => <LongChat {...args} />,
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(
+      () => expect(rowIds(canvasElement)).toHaveLength(20),
+      FIRST_ROWS,
+    );
+    await expect(rowsUnderMarkers(canvasElement)).toEqual(["msg-41"]);
+    const misplaced: Array<unknown> = [];
+
+    const observer = new MutationObserver(() => {
+      const rows = rowIds(canvasElement);
+      const under = rowsUnderMarkers(canvasElement);
+      const expected = rows.includes("msg-21") ? "msg-21" : rows[0];
+
+      if (under.length !== 1 || under[0] !== expected) {
+        misplaced.push({ under, expected });
+      }
+    });
+
+    observer.observe(canvasElement, { childList: true, subtree: true });
+
+    canvas.getByRole("button", { name: "Load older" }).click();
+    await waitFor(() => expect(rowIds(canvasElement)).toHaveLength(60), {
+      timeout: 5000,
+    });
+    observer.disconnect();
+
+    await expect(misplaced).toEqual([]);
+    await expect(rowsUnderMarkers(canvasElement)).toEqual(["msg-21"]);
   },
 };

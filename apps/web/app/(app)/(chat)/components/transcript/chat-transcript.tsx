@@ -484,7 +484,8 @@ function withoutOldest(
   return {
     ...props,
     displayMessages: props.displayMessages.slice(count),
-    compactionIndex: props.compactionIndex - count,
+    // The boundary sits above the oldest row shown until its own row is shown.
+    compactionIndex: Math.max(props.compactionIndex - count, 0),
   };
 }
 
