@@ -73,6 +73,11 @@ MUST be enqueued in that transaction.
 - **WHEN** Telegram sends an update with a lower id than the last one after a quiet week
 - **THEN** Stead handles it
 
+#### Scenario: Update ids restart while Stead is stopped
+
+- **WHEN** Stead stops before it confirms an update, and starts again after a week in which the ids restarted
+- **THEN** Stead handles the next update
+
 ### Requirement: One update cannot block the bot
 
 Stead MUST NOT wait for an answer of the bot before it handles the next update of the same poll. When an update fails three

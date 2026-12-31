@@ -64,7 +64,9 @@ nothing, and no derived message id is necessary. The Stead message id is random.
 wraps the whole transaction, so a deadlock is no failure of the update.
 
 `next_offset` is set by an update and cleared after the next successful poll, which confirmed it.
-Telegram can restart its update ids after a quiet week, so an old offset would hide new messages.
+Telegram can restart its update ids after a quiet week, so an old offset would hide new messages. Stead can
+also stop before that poll. The row therefore holds the time of the offset, and a poller ignores one older
+than 24 hours. Telegram keeps an update no longer than that, so there is nothing left to confirm.
 
 A refusal for good, such as a send with no usable model, moves the offset and answers its text. An
 error rolls back, and the next job repeats the update. After three failures Stead logs the kind of the
@@ -146,8 +148,9 @@ starts with the title of that Chat.
 
 A reply is plain text without a parse mode, because one unbalanced character makes Telegram refuse a
 whole formatted message. Text above 4,096 UTF-16 units is divided at the last line end that fits, or
-inside a line without one. One Run sends at most five messages. Above that, earlier replies go first,
-then the final reply is cut, and its last message says that the rest is in Stead.
+inside a line without one. One Run sends at most five messages. Above that, earlier replies are
+left out first, the oldest before the others. Only a final reply that needs more than five messages by
+itself is cut, and its last message says that the rest is in Stead.
 
 One job sends one part and enqueues the next. The id of a job derives from the Run, the part, and the
 count of rate limits, so a repeated job cannot start a second chain. Telegram has no idempotency key: a
