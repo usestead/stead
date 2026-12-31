@@ -117,7 +117,10 @@ describe('composeParts', () => {
     const text = 'x'.repeat(MESSAGE_LIMIT * MAX_PARTS);
 
     expect(composeParts([text]).join('')).toBe(text);
-    expect(composeParts([`${text}x`]).at(-1)).toContain(REST);
+
+    const last = composeParts([`${text}x`]).at(-1) ?? '';
+    expect(last.endsWith(`x${REST}`)).toBe(true);
+    expect(last).toHaveLength(MESSAGE_LIMIT);
   });
 
   it('sends no message that is blank', () => {

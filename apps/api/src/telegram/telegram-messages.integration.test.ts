@@ -419,16 +419,12 @@ describe('messages from Telegram', () => {
     app.models.client.responses = [text];
 
     // The first part goes out, and Telegram limits the second.
-    const refuseSecond = vi.waitFor(() => {
-      expect(owner.heard()).toHaveLength(1);
-      api.refuse('sendMessage', {
-        status: 429,
-        body: { ok: false, parameters: { retry_after: 1 } },
-      });
-    }, WAIT);
-
+    api.refuse('sendMessage', 'accept');
+    api.refuse('sendMessage', {
+      status: 429,
+      body: { ok: false, parameters: { retry_after: 1 } },
+    });
     owner.say('Tell me everything');
-    await refuseSecond;
 
     await vi.waitFor(() => {
       expect(owner.heard()).toHaveLength(3);
