@@ -68,6 +68,19 @@ function skillNotices(
   return notices;
 }
 
+/** Whether a send runs `text` as a command. It is then no message, and a `$`
+ *  in it loads no skill. */
+function runsAsCommand(text: string, { stored, attached }: CompletionChat) {
+  const [name = ""] = text.split(/\s/u, 1);
+
+  return (
+    stored &&
+    !attached &&
+    name.startsWith("/") &&
+    Object.hasOwn(CHAT_COMMANDS, name.slice(1))
+  );
+}
+
 /** The entries and notices for the token that the caret is in. */
 function useCompletionSource(
   kind: CompletionKind | undefined,
@@ -82,8 +95,11 @@ function useCompletionSource(
     kind === "skill",
   );
 
-  if (kind !== "skill")
-    return { entries: stored && !attached ? COMMAND_ENTRIES : [], notices: [] };
+  if (kind !== "skill") {
+    const runs = kind === "command" && stored && !attached;
+
+    return { entries: runs ? COMMAND_ENTRIES : [], notices: [] };
+  }
 
   return {
     entries: (skills.data?.items ?? []).map(
@@ -179,7 +195,13 @@ export function useComposerCompletion({
   // locked composer close the list for good.
   if (state !== CLOSED && (disabled || state.text !== input)) setState(CLOSED);
 
-  const { entries, notices } = useCompletionSource(state.token?.kind, chat);
+  const kind = state.token?.kind;
+
+  const { entries, notices } = useCompletionSource(
+    kind === "skill" && runsAsCommand(input, chat) ? undefined : kind,
+    chat,
+  );
+
   const list = openCompletion(state, entries, notices);
 
   const choose = (entry: CompletionEntry) => {

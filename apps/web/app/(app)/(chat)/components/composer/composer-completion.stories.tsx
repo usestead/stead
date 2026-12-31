@@ -422,6 +422,10 @@ export const ArgumentHasNoList: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(field(canvas), "/rename Rel");
     await noList();
+    // A command is no message, so a mention in it loads no skill.
+    await userEvent.type(field(canvas), " $");
+    await noList();
+    await expect(requests()).toHaveLength(0);
   },
 };
 
