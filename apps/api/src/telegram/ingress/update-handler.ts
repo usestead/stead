@@ -153,7 +153,7 @@ async function acceptLink(
 
 async function answerLinked(
   links: TelegramLinksRepository,
-  { text = '', codeOwner, linkedOwner }: Sender,
+  { text = '', code, codeOwner, linkedOwner }: Sender,
 ): Promise<string | undefined> {
   if (UNLINK.test(text)) {
     await links.unlink();
@@ -163,9 +163,13 @@ async function answerLinked(
 
   if (!/^\/start(?:\s|$)/u.test(text)) return undefined;
 
-  return codeOwner === undefined || codeOwner === linkedOwner
-    ? BOT_TEXTS.linked(await links.accountName())
-    : BOT_TEXTS.accountTaken;
+  if (codeOwner !== undefined && codeOwner !== linkedOwner)
+    return BOT_TEXTS.accountTaken;
+
+  // The code did its work, so nobody else can use it to replace this link.
+  if (code !== undefined) await links.takeCode(code, new Date());
+
+  return BOT_TEXTS.linked(await links.accountName());
 }
 
 function displayNameOf(from: NonNullable<TelegramMessage['from']>): string {

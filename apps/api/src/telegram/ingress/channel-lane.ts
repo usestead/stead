@@ -16,9 +16,11 @@ export async function inChannelLane<T>(
     sql`select set_config('app.channel_ingress', 'telegram', true)`,
   );
 
-  try {
-    return await operation();
-  } finally {
-    await tx.execute(sql`select set_config('app.channel_ingress', '', true)`);
-  }
+  const result = await operation();
+
+  // A failed operation rolls back, which ends the setting too. A statement here
+  // would only replace its error with that of the aborted transaction.
+  await tx.execute(sql`select set_config('app.channel_ingress', '', true)`);
+
+  return result;
 }

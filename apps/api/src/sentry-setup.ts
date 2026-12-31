@@ -49,7 +49,11 @@ export function sentryOptions(
     dsn,
     environment: env.SENTRY_ENVIRONMENT || 'local',
     // `SENTRY_RELEASE` is read by the SDK itself.
-    tracesSampleRate: 1,
+    // Each trace is kept, but for the polls of a Telegram bot: a bot that is
+    // idle makes one about every eight seconds. A poll handles each update in a
+    // trace of its own.
+    tracesSampler: ({ name, inheritOrSampleWith }) =>
+      name === 'process telegram-polls' ? 0 : inheritOrSampleWith(1),
     initialScope: { tags: { 'stead.process': process } },
     // Outgoing requests reach model providers, MCP servers, and arbitrary web
     // reads; none of them get trace headers. Hops Stead owns (pg-boss jobs,
