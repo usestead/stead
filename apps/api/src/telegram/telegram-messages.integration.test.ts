@@ -26,6 +26,7 @@ import {
   type TelegramBotApi,
 } from '../testing/telegram-bot-api';
 import { TelegramLinksRepository } from './links/telegram-links.repository';
+import { TelegramReplyWorker } from './replies/telegram-reply.worker';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -502,6 +503,33 @@ describe('messages from Telegram', () => {
       expect(owner.heard()).toHaveLength(3);
     }, WAIT);
     expect(owner.heard().join('')).toBe(text);
+  });
+
+  it('repeats at most the part that a stopped process sent', async () => {
+    const owner = await linkedOwner();
+    const text = `${'x'.repeat(999)}\n`.repeat(9).trim();
+    app.models.client.responses = [text];
+    owner.say('Tell me everything');
+    await vi.waitFor(() => {
+      expect(owner.heard()).toHaveLength(3);
+    }, WAIT);
+    const [first, ...later] = owner.heard();
+
+    // The queue repeats the job of a process that stopped before it settled.
+    const [run] = await owner.runs();
+    await app.app.get(TelegramReplyWorker, { strict: false }).send({
+      runId: run?.id ?? '',
+      userId: owner.id,
+      part: 0,
+      rateLimits: 0,
+    });
+
+    // The reply of another owner, enqueued after it, is the last one.
+    const other = await linkedOwner();
+    app.models.client.responses = ['Done'];
+    other.say('Hello');
+    await other.hears('Done');
+    expect(owner.heard()).toEqual([first, ...later, first]);
   });
 
   it('sends nothing after the owner removed the link during a Run', async () => {

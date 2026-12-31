@@ -124,6 +124,45 @@ describe('the Telegram channel', () => {
   });
 });
 
+describe('two API processes with one bot', () => {
+  it('handle each update one time, and one goes on when the other stops', async () => {
+    const api = await startTelegramBotApi();
+
+    const telegram = {
+      token: '{env:TEST_TELEGRAM_BOT_TOKEN}',
+      apiOrigin: api.origin,
+    };
+
+    const first = await startTelegramApp({ telegram });
+    const second = await startTelegramApp({ telegram });
+
+    const link = async (owner: Awaited<ReturnType<typeof register>>) => {
+      const { url } = linkCodeSchema.parse((await owner.openLink()).body);
+      const code = new URL(url).searchParams.get('start');
+      api.receive(Date.now() * 10, { text: `/start ${code}` });
+      await vi.waitFor(async () => {
+        expect((await owner.read()).link).not.toBeNull();
+      }, WAIT);
+    };
+
+    try {
+      const owner = await register(second.http);
+      await vi.waitFor(async () => {
+        expect((await owner.read()).botUsername).not.toBeNull();
+      }, WAIT);
+      await link(owner);
+      expect(api.sent).toHaveLength(1);
+
+      await first.close();
+      await link(await register(second.http));
+      expect(api.sent).toHaveLength(2);
+    } finally {
+      await second.close();
+      api.close();
+    }
+  });
+});
+
 describe('an installation without a bot', () => {
   it('reports that the channel is not available', async () => {
     const app = await startTelegramApp({});
