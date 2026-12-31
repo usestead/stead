@@ -1640,12 +1640,12 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
       });
     });
 
-    it('takes the origin of another Bot API server', () => {
+    it.each([
+      'http://127.0.0.1:8081/',
+      '{env:TELEGRAM_API:-http://127.0.0.1:8081}',
+    ])('takes the origin of another Bot API server: %s', (apiOrigin) => {
       process.env.TELEGRAM_BOT_TOKEN = '4242:abc';
-      telegram({
-        token: '{env:TELEGRAM_BOT_TOKEN}',
-        apiOrigin: 'http://127.0.0.1:8081/',
-      });
+      telegram({ token: '{env:TELEGRAM_BOT_TOKEN}', apiOrigin });
 
       expect(loadInstanceConfig().channels.telegram?.apiOrigin).toBe(
         'http://127.0.0.1:8081',
