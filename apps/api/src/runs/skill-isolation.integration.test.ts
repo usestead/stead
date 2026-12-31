@@ -59,17 +59,17 @@ describe('skills cannot escalate authority through the Run boundary', () => {
       {
         field: 'path',
         regex:
-          '(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)',
+          '(?i)(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)',
       },
       {
         field: 'path',
         regex:
-          '(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)',
+          '(?i)(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)',
       },
       {
         field: 'path',
         regex:
-          '(^|[/\\\\])\\.env($|:|\\.(local|development|production|staging|test)(\\.local)?($|:))',
+          '(?i)(^|[/\\\\])\\.env($|:|\\.(local|development|production|staging|test)(\\.local)?($|:))',
       },
     ],
   };

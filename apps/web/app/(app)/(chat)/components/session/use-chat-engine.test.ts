@@ -11,6 +11,11 @@ import {
 } from "./use-chat-engine";
 import { useChatHistorySync } from "./use-chat-history-sync";
 
+import {
+  newTestQueryClient,
+  wrapperWithClient,
+} from "@/lib/test-support/query-client";
+
 describe("resolveRestoredPermissionMode", () => {
   it("restores bypass only when the operator still lists it", () => {
     const modes: PermissionModesResponse["modes"] = [
@@ -90,6 +95,7 @@ function historySyncProps(
   overrides: Partial<HistorySyncProps> = {},
 ): HistorySyncProps {
   return {
+    chatId: "chat-1",
     chatExists: true,
     resume: false,
     resumeStream: vi.fn(async () => {}),
@@ -106,9 +112,13 @@ function historySyncProps(
   };
 }
 
-function renderHistorySync(initialProps: HistorySyncProps) {
+function renderHistorySync(
+  initialProps: HistorySyncProps,
+  queryClient = newTestQueryClient(),
+) {
   return renderHook((props: HistorySyncProps) => useChatHistorySync(props), {
     initialProps,
+    wrapper: wrapperWithClient(queryClient),
   });
 }
 

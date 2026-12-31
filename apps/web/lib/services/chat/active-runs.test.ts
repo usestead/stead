@@ -152,6 +152,7 @@ describe("refreshUnsentHostMessage", () => {
   ): ChatMessagesResponse => ({
     compaction: null,
     latestRun: liveRun,
+    hasOlder: false,
     droppedMessages: [],
     messages: [
       // An earlier host message without parts is not the one the Run sends.

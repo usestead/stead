@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import type { ChatStatus, UIMessage } from "ai";
 
 import type { AgUiChatState } from "@/lib/services/chat/ag-ui/use-ag-ui-chat";
@@ -21,9 +22,11 @@ import {
   type StreamInterruption,
 } from "@/lib/services/chat/stream-repair";
 
+import { seedToolBodies } from "@/lib/services/chat/tool-bodies";
 import { streamingRunId } from "@/lib/services/chat/run-notifications";
 
 type UseChatHistorySyncArgs = {
+  chatId: string;
   chatExists: boolean;
   resume: boolean;
   resumeStream: AgUiChatState["resumeStream"];
@@ -164,12 +167,15 @@ function useHandoffAttach({
  * transcripts happen (#259).
  */
 function useHistoryAdoption({
+  chatId,
   chatMessages,
   messages,
   status,
   setMessages,
   latestRun,
 }: UseChatHistorySyncArgs) {
+  const queryClient = useQueryClient();
+
   useEffect(() => {
     const healed = adoptServerHistory({
       status,
@@ -178,6 +184,17 @@ function useHistoryAdoption({
       replacement: replacementContext({ status, latestRun }),
     });
 
-    if (healed !== null) setMessages(healed);
-  }, [chatMessages, messages, status, latestRun, setMessages]);
+    if (healed === null) return;
+    // The stored copy can hold labels where the live reply held full bodies.
+    seedToolBodies(queryClient, chatId, messages, healed);
+    setMessages(healed);
+  }, [
+    chatId,
+    chatMessages,
+    messages,
+    status,
+    latestRun,
+    setMessages,
+    queryClient,
+  ]);
 }

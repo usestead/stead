@@ -378,19 +378,19 @@
         "reject": [
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])\\.env($|:|\\.(local|development|production|staging|test)(\\.local)?($|:))",
+            "regex": "(?i)(^|[/\\\\])\\.env($|:|\\.(local|development|production|staging|test)(\\.local)?($|:))",
           },
           // F5a-F5f refuse cleartext to public addresses only, so a page can steer a read
           // to an internal host. `^http://` instead refuses all cleartext.
@@ -434,15 +434,15 @@
         "reject": [
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
           },
           // W1/W2 (here and in write) match text only; a repo symlink bypasses them.
           {
@@ -460,15 +460,15 @@
         "reject": [
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
           },
           {
             "field": "path",
@@ -510,15 +510,15 @@
         "reject": [
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.ssh|\\.aws|\\.azure|\\.gnupg|\\.kube)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.git-credentials|\\.npmrc|\\.pypirc)([/\\\\]|$|:)",
           },
           {
             "field": "path",
-            "regex": "(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
+            "regex": "(?i)(^|[/\\\\])(\\.docker[/\\\\]config\\.json|\\.gem[/\\\\]credentials|\\.config[/\\\\]gh)([/\\\\]|$|:)",
           },
           {
             "field": "path",
