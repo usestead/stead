@@ -169,4 +169,47 @@ test.describe("chat history pagination (#187)", () => {
     expect(firstTop).toBeLessThan(viewportHeight);
     await expect(page.getByTestId("chat-load-older")).toHaveCount(0);
   });
+
+  test("a page that ends by size still leads to the start of the chat", async ({
+    page,
+    account,
+  }) => {
+    await page.goto("/");
+    await (await readyComposer(page)).fill("size-bounded first turn");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.getByRole("log").getByText(ANSWER)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/, {
+      timeout: 15_000,
+    });
+    const chatId = new URL(page.url()).pathname.split("/").at(-1);
+
+    if (!chatId) throw new Error("chat id missing from URL");
+
+    // Five turns whose replies hold about 100 KB each.
+    seedMessages(chatId, 10, account.id, 100_000);
+    await page.reload();
+
+    const log = page.getByRole("log");
+    const messages = page.locator("[data-message-key]");
+    await expect(log.getByText("seeded turn 10")).toBeVisible({
+      timeout: 15_000,
+    });
+    // Three replies fill the page, long before its 40-message limit.
+    await expect(messages).toHaveCount(5);
+
+    await log.hover();
+    await expect
+      .poll(
+        async () => {
+          await page.mouse.wheel(0, -20_000);
+
+          return messages.count();
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(12);
+    await expect(log.getByText("size-bounded first turn")).toHaveCount(1);
+  });
 });

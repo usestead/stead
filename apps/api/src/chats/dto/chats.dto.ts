@@ -39,8 +39,7 @@ import {
   SENDABLE_DELIVERY_MODES,
   type SendableDeliveryMode,
 } from './chat-deliveries.dto';
-import { withoutRetainedMedia } from '../retained-media-egress';
-import { withoutProviderMetadata } from '../provider-metadata-egress';
+import { toOwnerHistoryParts } from '../messages/owner-history-parts';
 import {
   ChatWorkspaceResponse,
   WorkspacePinUpdateDto,
@@ -417,6 +416,11 @@ export class ChatMessageResponse {
   @ApiProperty({
     type: 'array',
     items: { type: 'object', additionalProperties: true },
+    description:
+      'The stored parts in order. A tool part with `bodyDeferred: true` holds ' +
+      'previews of its input, output, and error text; `readToolCallBody` ' +
+      'returns them in full. A context item has no text; ' +
+      '`listMessageContextItems` returns it.',
   })
   parts!: Array<unknown>;
 
@@ -479,6 +483,13 @@ export class ChatMessagesResponse {
   messages!: Array<ChatMessageResponse>;
 
   @ApiProperty({
+    description:
+      'Whether a message older than this page exists. A page ends by size as ' +
+      'well as by count, so its length does not tell.',
+  })
+  hasOlder!: boolean;
+
+  @ApiProperty({
     type: () => ChatLatestRunResponse,
     nullable: true,
     description: "The Chat's newest Run; null when the Chat has no Run.",
@@ -507,10 +518,7 @@ export function toChatMessageResponse(
     role: message.role,
     senderUserId: message.senderUserId,
     host: message.role === 'user' && message.senderUserId === null,
-    // Retained bytes stay on the server (retain-read-media D4), and so does
-    // the opaque provider metadata of every part (design A7): replay reads the
-    // stored row, never this response.
-    parts: withoutProviderMetadata(withoutRetainedMedia(message.parts)),
+    parts: toOwnerHistoryParts(message.parts),
     attachments: message.attachments,
     usage: isRecord(message.usage) ? message.usage : null,
     inReplyTo: message.inReplyTo,
