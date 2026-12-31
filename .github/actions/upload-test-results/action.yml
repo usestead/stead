@@ -7,9 +7,12 @@ description: >-
 # Callers run this after failing tests too (`if: !cancelled()`), since failures
 # are what Test Analytics tracks. The job needs `id-token: write`: OIDC replaces
 # a CODECOV_TOKEN secret, and a fork pull request, which gets no id-token, falls
-# back to a tokenless upload sharing Codecov's public rate limit. Only same-repo
-# runs fail on upload error, so a rate-limited fork upload cannot fail an
-# external contributor's passing tests.
+# back to a tokenless upload sharing Codecov's public rate limit.
+#
+# No gate reads Test Analytics, so an upload error is a warning and never fails
+# passing tests. `continue-on-error` does this, not `fail_ci_if_error: false`:
+# that input covers only the upload command, not the action's OIDC token request,
+# and it would hide the failure from the warning step at the end.
 
 inputs:
   junit:
@@ -32,11 +35,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - if: ${{ inputs.split-layers != 'true' }}
+    - id: upload
+      if: ${{ inputs.split-layers != 'true' }}
+      continue-on-error: true
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         use_oidc: true
-        fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
+        fail_ci_if_error: true
         report_type: test_results
         disable_search: true
         flags: ${{ inputs.flag }}
@@ -53,35 +58,47 @@ runs:
         node scripts/split-junit-by-layer.mjs "$JUNIT" "$dir"
         echo "dir=$dir" >>"$GITHUB_OUTPUT"
 
-    - if: ${{ inputs.split-layers == 'true' && hashFiles(format('{0}/junit-unit.xml', steps.layers.outputs.dir)) != '' }}
+    - id: upload-unit
+      if: ${{ inputs.split-layers == 'true' && hashFiles(format('{0}/junit-unit.xml', steps.layers.outputs.dir)) != '' }}
+      continue-on-error: true
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         use_oidc: true
-        fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
+        fail_ci_if_error: true
         report_type: test_results
         disable_search: true
         flags: ${{ inputs.flag }},unit
         name: ${{ inputs.name || inputs.flag }}-unit
         files: ${{ steps.layers.outputs.dir }}/junit-unit.xml
 
-    - if: ${{ inputs.split-layers == 'true' && hashFiles(format('{0}/junit-integration.xml', steps.layers.outputs.dir)) != '' }}
+    - id: upload-integration
+      if: ${{ inputs.split-layers == 'true' && hashFiles(format('{0}/junit-integration.xml', steps.layers.outputs.dir)) != '' }}
+      continue-on-error: true
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         use_oidc: true
-        fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
+        fail_ci_if_error: true
         report_type: test_results
         disable_search: true
         flags: ${{ inputs.flag }},integration
         name: ${{ inputs.name || inputs.flag }}-integration
         files: ${{ steps.layers.outputs.dir }}/junit-integration.xml
 
-    - if: ${{ inputs.split-layers == 'true' && hashFiles(format('{0}/junit-component.xml', steps.layers.outputs.dir)) != '' }}
+    - id: upload-component
+      if: ${{ inputs.split-layers == 'true' && hashFiles(format('{0}/junit-component.xml', steps.layers.outputs.dir)) != '' }}
+      continue-on-error: true
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         use_oidc: true
-        fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
+        fail_ci_if_error: true
         report_type: test_results
         disable_search: true
         flags: ${{ inputs.flag }},component
         name: ${{ inputs.name || inputs.flag }}-component
         files: ${{ steps.layers.outputs.dir }}/junit-component.xml
+
+    - if: ${{ contains(steps.*.outcome, 'failure') }}
+      shell: bash
+      env:
+        FLAG: ${{ inputs.flag }}
+      run: echo "::warning title=Test results not uploaded::Codecov Test Analytics did not receive every $FLAG report."
