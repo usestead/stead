@@ -26,6 +26,7 @@ import { composeParts } from './compose-parts';
 
 const RUN_FAILED = 'The work in Stead failed. Open Stead to see why.';
 const UNTITLED = 'Another Chat';
+const REPLACED = 'This reply was replaced in Stead before its end was sent.';
 
 type Part = {
   readonly accountId: string;
@@ -152,12 +153,21 @@ async function partOf(
 
   const text = parts[part];
 
-  return text === undefined
+  if (text !== undefined)
+    return {
+      accountId: link.accountId,
+      text,
+      isLast: part === parts.length - 1,
+      named: isNamed,
+    };
+
+  // A part went out, and then a Regenerate took the reply of this Run.
+  return part === 0
     ? undefined
     : {
         accountId: link.accountId,
-        text,
-        isLast: part === parts.length - 1,
+        text: REPLACED,
+        isLast: true,
         named: isNamed,
       };
 }

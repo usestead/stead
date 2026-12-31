@@ -184,6 +184,21 @@ describe('TelegramReplyWorker', () => {
     expect(t.enqueue).not.toHaveBeenCalled();
   });
 
+  it('says so when the reply was replaced after a part of it went out', async () => {
+    const t = setup({ replies: [] });
+    await t.send({ part: 2 });
+
+    expect(t.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      '77',
+      'This reply was replaced in Stead before its end was sent.',
+    );
+    expect(t.enqueue).not.toHaveBeenCalled();
+
+    const unlinked = setup({ replies: [], linked: false });
+    await unlinked.send({ part: 2 });
+    expect(unlinked.sendMessage).not.toHaveBeenCalled();
+  });
+
   it.each(['failed', 'expired'] as const)(
     'sends one fixed sentence for a Run that is %s',
     async (status) => {

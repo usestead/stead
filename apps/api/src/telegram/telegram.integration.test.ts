@@ -136,14 +136,23 @@ describe('two API processes with one bot', () => {
     const first = await startTelegramApp({ telegram });
     const second = await startTelegramApp({ telegram });
 
-    const link = async (owner: Awaited<ReturnType<typeof register>>) => {
+    const link = async (
+      owner: Awaited<ReturnType<typeof register>>,
+      wait = WAIT,
+    ) => {
       const { url } = linkCodeSchema.parse((await owner.openLink()).body);
       const code = new URL(url).searchParams.get('start');
       api.receive(Date.now() * 10, { text: `/start ${code}` });
       await vi.waitFor(async () => {
         expect((await owner.read()).link).not.toBeNull();
-      }, WAIT);
+      }, wait);
     };
+
+    // The bot answers after the commit that the link shows.
+    const sent = (count: number) =>
+      vi.waitFor(() => {
+        expect(api.sent.length).toBeGreaterThanOrEqual(count);
+      }, WAIT);
 
     try {
       const owner = await register(second.http);
@@ -151,16 +160,18 @@ describe('two API processes with one bot', () => {
         expect((await owner.read()).botUsername).not.toBeNull();
       }, WAIT);
       await link(owner);
-      expect(api.sent).toHaveLength(1);
+      await sent(1);
 
       await first.close();
-      await link(await register(second.http));
+      // A poll that stopped with its process waits for the minute of the cron.
+      await link(await register(second.http), { ...WAIT, timeout: 130_000 });
+      await sent(2);
       expect(api.sent).toHaveLength(2);
     } finally {
       await second.close();
       api.close();
     }
-  });
+  }, 180_000);
 });
 
 describe('an installation without a bot', () => {

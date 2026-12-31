@@ -65,6 +65,19 @@ describe('divideText', () => {
 describe('composeParts', () => {
   const line = `${'x'.repeat(999)}\n`;
 
+  it('has the limits of the Bot API and of the channel', () => {
+    expect(MESSAGE_LIMIT).toBe(4096);
+    expect(MAX_PARTS).toBe(5);
+  });
+
+  it('leaves room for a heading only in the first message', () => {
+    const text = 'x'.repeat(4096 * 5 - 402);
+    const parts = composeParts([text], 'Plans');
+    expect(parts).toHaveLength(5);
+    expect(parts.join('')).toBe(`Plans\n\n${text}`);
+    expect(composeParts([`${text}x`], 'Plans').at(-1)).toContain(REST);
+  });
+
   it('sends a short reply as it is, without the outer blank lines', () => {
     expect(composeParts(['\n Hello \n'])).toEqual(['Hello']);
   });

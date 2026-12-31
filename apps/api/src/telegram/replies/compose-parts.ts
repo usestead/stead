@@ -15,17 +15,23 @@ const REST_IN_STEAD = '\n\nThe rest of this reply is in Stead.';
 /**
  * Divide a text into parts of at most `limit` units, each at the last line end
  * that fits. A longer line is cut, and never inside a surrogate pair. The
- * parts joined are the text.
+ * parts joined are the text. `firstLimit` leaves room for a heading.
  */
-export function divideText(text: string, limit: number): Array<string> {
+export function divideText(
+  text: string,
+  limit: number,
+  firstLimit = limit,
+): Array<string> {
   const parts: Array<string> = [];
   let rest = text;
+  let room = firstLimit;
 
-  while (rest.length > limit) {
-    const lineEnd = rest.lastIndexOf('\n', limit - 1) + 1;
-    const end = lineEnd > 0 ? lineEnd : cutBefore(rest, limit);
+  while (rest.length > room) {
+    const lineEnd = rest.lastIndexOf('\n', room - 1) + 1;
+    const end = lineEnd > 0 ? lineEnd : cutBefore(rest, room);
     parts.push(rest.slice(0, end));
     rest = rest.slice(end);
+    room = limit;
   }
 
   return [...parts, rest];
@@ -66,6 +72,7 @@ function keepNewest(
       .flatMap((text, index) =>
         divideText(
           text,
+          MESSAGE_LIMIT,
           hasHeading && index === 0
             ? MESSAGE_LIMIT - HEADING_ROOM
             : MESSAGE_LIMIT,
