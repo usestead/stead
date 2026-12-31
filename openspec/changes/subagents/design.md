@@ -111,7 +111,8 @@ hold the Run while it waits for the Chat. A written message takes its source Run
 and the write chain. A write from Chat B to Chat A while A spawns holds only B's Run, so those two form
 no cycle. Two Chats that each write to the other during a `bash` call of the same step can form one, with
 or without a spawn, and that is so today. Postgres then ends one transaction. A spawn and a written
-message retry theirs. The admission of `bash` does not: its call fails before the command starts, so
+message retry theirs, up to five attempts. After the last one nothing was committed, so `task` returns
+`execution_failed` and says that the call is safe to repeat. The admission of `bash` does not: its call fails before the command starts, so
 nothing ran.
 
 ### D5. What the subagent is told
