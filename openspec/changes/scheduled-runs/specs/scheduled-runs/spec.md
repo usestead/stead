@@ -89,8 +89,8 @@ above a limit MUST fail with `limit`. Two calls at the same time MUST NOT exceed
 `schedule` MUST succeed only in a Run whose origin is `owner`, or in a live Run that an
 owner message reached. A command such as `/compact` is no such message. In
 each other Run it MUST fail with `not_allowed`. It MUST fail with `archived` when the Chat is archived. The tools
-`schedule` and `unschedule` MUST have the classification `write_low_risk`, so a `read-only` Run cannot use them.
-The general rules for tool permissions MUST apply to both.
+`schedule` and `unschedule` MUST have the classification `read_only`, as `monitor` and `link` do. The general
+rules for tool permissions MUST apply to both. Neither MUST need a Machine.
 
 #### Scenario: A scheduled Run tries to make a schedule
 
@@ -101,6 +101,11 @@ The general rules for tool permissions MUST apply to both.
 
 - **WHEN** a Run with the origin `agent` calls `schedule`, and no owner message reached that Run
 - **THEN** the call fails with `not_allowed`
+
+#### Scenario: A schedule from a read-only Run
+
+- **WHEN** a `read-only` Run of the owner calls `schedule`, and the schedule fires while `read-only` is the last mode the owner accepted
+- **THEN** the call succeeds, and the scheduled Run has the mode `read-only`
 
 #### Scenario: The owner moves a schedule while it runs
 
