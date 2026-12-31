@@ -38,12 +38,10 @@ const compaction: Compaction = {
 };
 
 describe("messageBoundaries", () => {
-  it("renders the checkpoint boundary only at its own index", () => {
+  it("renders the checkpoint boundary above the message that has it", () => {
     const at = messageBoundaries({
       message: assistantMessage(),
-      index: 2,
       compaction,
-      compactionIndex: 2,
       availableModels: [],
       onInspectContext: () => {},
     });
@@ -58,25 +56,12 @@ describe("messageBoundaries", () => {
 
     if (!isValidElement(inner)) return;
     expect(inner.type).toBe(CompactionBoundary);
-
-    const elsewhere = messageBoundaries({
-      message: assistantMessage(),
-      index: 3,
-      compaction,
-      compactionIndex: 2,
-      availableModels: [],
-      onInspectContext: () => {},
-    });
-
-    expect(elsewhere.boundary).toBeNull();
   });
 
   it("omits the checkpoint boundary entirely when there is no checkpoint", () => {
     const result = messageBoundaries({
       message: assistantMessage(),
-      index: 0,
       compaction: null,
-      compactionIndex: 0,
       availableModels: [],
       onInspectContext: () => {},
     });
@@ -102,9 +87,7 @@ describe("messageBoundaries", () => {
 
     const fromUser = messageBoundaries({
       message: userMessage([switchPart]),
-      index: 0,
       compaction: null,
-      compactionIndex: -1,
       availableModels: [],
       onInspectContext: () => {},
     });
@@ -121,9 +104,7 @@ describe("messageBoundaries", () => {
 
     const fromAssistant = messageBoundaries({
       message: assistantWithPart,
-      index: 0,
       compaction: null,
-      compactionIndex: -1,
       availableModels: [],
       onInspectContext: () => {},
     });
@@ -134,9 +115,7 @@ describe("messageBoundaries", () => {
   it("omits the model-switch boundary for a plain user message with no context part", () => {
     const result = messageBoundaries({
       message: userMessage([{ type: "text", text: "hi" }]),
-      index: 0,
       compaction: null,
-      compactionIndex: -1,
       availableModels: [],
       onInspectContext: () => {},
     });

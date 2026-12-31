@@ -306,7 +306,7 @@ describe('ChatsService.getChatMessages targetSeq', () => {
     vi.restoreAllMocks();
   });
 
-  it('uses one target-bounded history query and returns a chronological window ending at the target', async () => {
+  it('reads a target-bounded history and returns a chronological window ending at the target', async () => {
     const db: Db = drizzle.mock();
 
     const findById = vi
@@ -315,7 +315,8 @@ describe('ChatsService.getChatMessages targetSeq', () => {
 
     const findByChatId = vi
       .spyOn(MessagesRepository.prototype, 'findByChatId')
-      .mockResolvedValue([message(20), message(30)]);
+      .mockResolvedValueOnce([message(20), message(30)])
+      .mockResolvedValueOnce([message(10)]);
 
     const countAbsorbedMessages = vi.spyOn(
       MessagesRepository.prototype,
@@ -329,15 +330,17 @@ describe('ChatsService.getChatMessages targetSeq', () => {
       }),
     ).resolves.toEqual({
       messages: [message(20), message(30)],
+      hasOlder: true,
       latestRun: undefined,
       droppedMessages: [],
     });
 
     expect(findById).toHaveBeenCalledWith(chat.id, ownerUserId);
-    expect(findByChatId).toHaveBeenCalledWith(chat.id, ownerUserId, {
-      limit: 2,
-      maxSeq: 30,
-    });
+    // The window, then the one older row that tells whether more exists.
+    expect(findByChatId.mock.calls).toEqual([
+      [chat.id, ownerUserId, { limit: 2, maxSeq: 30 }],
+      [chat.id, ownerUserId, { limit: 1, maxSeq: 19 }],
+    ]);
     expect(countAbsorbedMessages).not.toHaveBeenCalled();
   });
 
@@ -369,7 +372,8 @@ describe('ChatsService.getChatMessages targetSeq', () => {
 
     const findByChatId = vi
       .spyOn(MessagesRepository.prototype, 'findByChatId')
-      .mockResolvedValue([message(5), secondCheckpoint]);
+      .mockResolvedValueOnce([message(5), secondCheckpoint])
+      .mockResolvedValueOnce([]);
 
     const countAbsorbedMessages = vi
       .spyOn(MessagesRepository.prototype, 'countAbsorbedMessages')
@@ -382,11 +386,12 @@ describe('ChatsService.getChatMessages targetSeq', () => {
       }),
     ).resolves.toEqual({
       messages: [message(5), { ...secondCheckpoint, absorbedMessageCount: 2 }],
+      hasOlder: false,
       latestRun: undefined,
       droppedMessages: [],
     });
 
-    expect(findByChatId).toHaveBeenCalledTimes(1);
+    expect(findByChatId).toHaveBeenCalledTimes(2);
     expect(countAbsorbedMessages).toHaveBeenCalledWith(chat.id, ownerUserId, [
       secondCheckpoint.id,
     ]);
@@ -555,7 +560,8 @@ describe('ChatsService message windows, updates and forks', () => {
 
       const findByChatId = vi
         .spyOn(MessagesRepository.prototype, 'findByChatId')
-        .mockResolvedValue([message(7), message(8)]);
+        .mockResolvedValueOnce([message(7), message(8)])
+        .mockResolvedValueOnce([message(6)]);
 
       await expect(
         makeService().service.getChatMessages(chat.id, ownerUserId, {
@@ -564,6 +570,7 @@ describe('ChatsService message windows, updates and forks', () => {
         }),
       ).resolves.toEqual({
         messages: [message(7), message(8)],
+        hasOlder: true,
         latestRun: undefined,
         droppedMessages: [],
       });
@@ -593,11 +600,9 @@ describe('ChatsService message windows, updates and forks', () => {
 
     it('accepts a target window whose LAST row is the target, not merely one containing it', async () => {
       vi.spyOn(ChatsRepository.prototype, 'findById').mockResolvedValue(chat);
-      vi.spyOn(MessagesRepository.prototype, 'findByChatId').mockResolvedValue([
-        message(10),
-        message(20),
-        message(30),
-      ]);
+      vi.spyOn(MessagesRepository.prototype, 'findByChatId')
+        .mockResolvedValueOnce([message(10), message(20), message(30)])
+        .mockResolvedValueOnce([]);
 
       await expect(
         makeService().service.getChatMessages(chat.id, ownerUserId, {
@@ -606,6 +611,7 @@ describe('ChatsService message windows, updates and forks', () => {
         }),
       ).resolves.toEqual({
         messages: [message(10), message(20), message(30)],
+        hasOlder: false,
         latestRun: undefined,
         droppedMessages: [],
       });

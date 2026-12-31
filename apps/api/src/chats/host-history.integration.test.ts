@@ -344,8 +344,20 @@ describe('seeded host history boundaries', () => {
       );
     }
 
-    expect(JSON.stringify(body)).toContain('PRIVATE_JOB_OUTPUT_TOKEN');
-    expect(JSON.stringify(body)).toContain('CONTINUE_SEARCH_EVIDENCE_TOKEN');
+    // The history names each item; their text has its own owner read.
+    expect(JSON.stringify(body)).not.toContain('PRIVATE_JOB_OUTPUT_TOKEN');
+
+    for (const [messageId, token] of [
+      [host.id, 'PRIVATE_JOB_OUTPUT_TOKEN'],
+      [continueHost.id, 'CONTINUE_SEARCH_EVIDENCE_TOKEN'],
+    ] as const) {
+      const items = await request(http)
+        .get(`${url}/${messageId}/context-items`)
+        .set('Cookie', ownerCookie);
+
+      expect(items.status).toBe(200);
+      expect(JSON.stringify(items.body)).toContain(token);
+    }
 
     const delivered = await worker.tenantDb.runAs(owner, (tx) =>
       new ChatDeliveriesRepository(tx).listDeliveredJobNotices(
@@ -371,8 +383,9 @@ describe('seeded host history boundaries', () => {
       .set('Cookie', ownerCookie);
 
     expect(ownerHistory.status).toBe(200);
-    expect(JSON.stringify(ownerHistory.body)).toContain(
-      'PRIVATE_MONITOR_OUTPUT_TOKEN',
+    expect(ownerHistory.body).toHaveProperty(
+      'messages',
+      expect.arrayContaining([expect.objectContaining({ id: host.id })]),
     );
 
     const page = await chats.getSharedChat(chat.id, { limit: 2 });

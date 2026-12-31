@@ -1569,6 +1569,136 @@
         "tags": ["chats"]
       }
     },
+    "/api/v1/chats/{chatId}/messages/{messageId}/tool-calls/{toolCallId}": {
+      "get": {
+        "operationId": "readToolCallBody",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toolCallId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "runId",
+            "required": false,
+            "in": "query",
+            "description": "The Run that the history names for the reply. Leave it out when the history names none.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolCallBodyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat, message, or tool call not found, not owned, still running, or written by another Run"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
+    "/api/v1/chats/{chatId}/messages/{messageId}/context-items": {
+      "get": {
+        "operationId": "listMessageContextItems",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageContextItemsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat or message not found, not owned, or still running"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
     "/api/v1/chats/{chatId}/monitors": {
       "get": {
         "operationId": "listChatMonitors",
@@ -7165,7 +7295,8 @@
             "items": {
               "type": "object",
               "additionalProperties": true
-            }
+            },
+            "description": "The stored parts in order. A tool part with `bodyDeferred: true` holds previews of its input, output, and error text; `readToolCallBody` returns them in full. A context item has no text; `listMessageContextItems` returns it."
           },
           "attachments": {
             "type": "array",
@@ -7403,6 +7534,10 @@
               "$ref": "#/components/schemas/ChatMessageResponse"
             }
           },
+          "hasOlder": {
+            "type": "boolean",
+            "description": "Whether a message older than this page exists. A page ends by size as well as by count, so its length does not tell."
+          },
           "latestRun": {
             "nullable": true,
             "description": "The Chat's newest Run; null when the Chat has no Run.",
@@ -7421,7 +7556,7 @@
             }
           }
         },
-        "required": ["messages", "latestRun", "droppedMessages"]
+        "required": ["messages", "hasOlder", "latestRun", "droppedMessages"]
       },
       "CreateTextMessagePartDto": {
         "type": "object",
@@ -8028,6 +8163,74 @@
         },
         "required": ["state"],
         "additionalProperties": false
+      },
+      "ToolCallBodyResponse": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "nullable": true
+              }
+            ],
+            "description": "The arguments of the call, as stored."
+          },
+          "output": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "object",
+                "additionalProperties": true,
+                "nullable": true
+              }
+            ],
+            "description": "The result of the call, as stored."
+          },
+          "errorText": {
+            "type": "string"
+          }
+        }
+      },
+      "MessageContextItemsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "The context items of the message in stored order, each with the exact text that the model received."
+          }
+        },
+        "required": ["items"]
       },
       "ChatMonitorResponse": {
         "type": "object",

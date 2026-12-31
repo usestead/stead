@@ -22,6 +22,7 @@ import {
   ChatMarkdownProvider,
   useChatMarkdownReady,
 } from "./session/use-chat-markdown-ready";
+import type { OlderHistory } from "./transcript/chat-load-older";
 import { ChatSessionMain } from "./chat-session-main";
 import { HistoryUnavailable, TargetUnavailable } from "./chat-unavailable";
 import { type ChatComposer, ChatComposerBody } from "./composer/chat-composer";
@@ -163,11 +164,9 @@ function deriveChatSessionRender(
       chatId,
       ...history,
       chatMessages,
-      hasOlderMessages: historyQuery.hasNextPage,
-      isLoadingOlderMessages: historyQuery.isFetchingNextPage,
+      olderHistory: sessionState.olderHistory,
       initialChatExists,
       persistedChat: session.kind === "persisted",
-      onLoadOlderMessages: sessionState.onLoadOlderMessages,
       onFinished,
       onTargetSendInterrupted,
       onSendFailed,
@@ -226,14 +225,12 @@ type ChatSessionContentProps = Omit<ChatHistory, "messages"> & {
   persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
+  olderHistory: OlderHistory;
   initialChatExists: boolean;
   // This live view was mounted by an accepted `#msg-N` send. The last-turn
   // restore skips it (#1084): the composer already holds the selections that
   // send used, while the cached history can still be the pre-send snapshot.
   mountedAfterTargetSend: boolean;
-  onLoadOlderMessages: () => void;
   onFinished: () => boolean;
   onTargetSendInterrupted: () => boolean;
   onSendFailed: () => void;

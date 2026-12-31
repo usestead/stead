@@ -81,7 +81,8 @@ source has no visible text, the reader omits its excerpt instead of choosing a
 different message.
 
 Recency-digest baselines and notices are persisted on the owner's Chat as
-context items. The owner can inspect their exact stored text in that Chat.
+context items. The owner can inspect their exact stored text through
+`GET /api/v1/chats/:chatId/messages/:messageId/context-items`.
 They are not part of the collection row or a system-only prompt receipt.
 Digest rows use the same Chat-row fields and excerpt bounds described above.
 
