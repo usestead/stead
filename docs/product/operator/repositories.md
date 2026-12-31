@@ -588,7 +588,10 @@ approval rail.
 Applying Project context shares the Project name, description, and instructions
 with the configured model provider. Editing or deleting the Project does not
 erase copies in earlier messages, context items, Run events, or provider
-records. The owner can still inspect the exact text that a Run sent. The
+records. The owner can still
+inspect the exact text that a Run sent, through
+`GET /api/v1/chats/:chatId/messages/:messageId/context-items`; the Chat history
+itself leaves it out. The
 system-only prompt receipt does not contain Project context. Treat Project
 instructions as model input, not secret storage.
 
