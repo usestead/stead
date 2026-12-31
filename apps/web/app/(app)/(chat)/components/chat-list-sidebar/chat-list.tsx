@@ -2,7 +2,12 @@
 
 import * as React from "react";
 
-import { useChatsQuery, useOpenChat } from "@/lib/services/chat/queries";
+import {
+  type ChatResponse,
+  useChatsQuery,
+  useOpenChat,
+} from "@/lib/services/chat/queries";
+import { isUnseenChat } from "@/lib/services/chat/unseen-chats";
 import { selectPinnedChatMap, usePins } from "@/lib/services/pins/queries";
 import { useProjects } from "@/lib/services/project/queries";
 import {
@@ -14,7 +19,7 @@ import { usePathname } from "next/navigation";
 
 import {
   chatListFilters,
-  type ListShow,
+  type ChatListShow,
   ListViewChip,
   pinnedChatsFilters,
   useChatListShow,
@@ -27,6 +32,51 @@ import {
 import { SidebarRowSkeletons } from "../sidebar-row-skeletons";
 import { CreateProjectForChatDialog } from "./project-dialogs";
 
+/** The rows a view keeps of a loaded list. The open Chat stays listed after its
+ *  visit clears its mark, so the row does not vanish under the owner. */
+function rowsOfView(
+  show: ChatListShow,
+  chats: Array<ChatResponse>,
+  openChatId: string | undefined,
+): Array<ChatResponse> {
+  return show === "unseen"
+    ? chats.filter((chat) => chat.id === openChatId || isUnseenChat(chat))
+    : chats;
+}
+
+/** The rows of the Pinned section and of the list below it. */
+function useListedChats(show: ChatListShow, openChatId: string | undefined) {
+  const { data: pinnedData, isLoading: pinnedLoading } =
+    useChatsQuery(pinnedChatsFilters());
+
+  const { data, isLoading: listLoading } = useChatsQuery(
+    // Unseen narrows the lists that Active already loads.
+    chatListFilters(show === "unseen" ? "active" : show),
+  );
+
+  const openChat = useOpenChat(openChatId);
+
+  const pinnedChats = React.useMemo(
+    () =>
+      show === "archived"
+        ? []
+        : rowsOfView(show, pinnedData?.pages.flat() ?? [], openChatId),
+    [openChatId, pinnedData, show],
+  );
+
+  const allChats = React.useMemo(
+    () =>
+      withOpenItem(
+        rowsOfView(show, data?.pages.flat() ?? [], openChatId),
+        openChat,
+        pinnedChats,
+      ),
+    [data, openChat, openChatId, pinnedChats, show],
+  );
+
+  return { pinnedChats, allChats, pinnedLoading, listLoading };
+}
+
 function useChatListData() {
   const pathname = usePathname();
 
@@ -35,28 +85,9 @@ function useChatListData() {
     : undefined;
 
   const { show } = useChatListShow();
-
-  const { data: pinnedData, isLoading: pinnedLoading } =
-    useChatsQuery(pinnedChatsFilters());
-
-  const { data, isLoading: chatsLoading } = useChatsQuery(
-    chatListFilters(show),
-  );
-
-  const openChat = useOpenChat(routeChatId);
+  const { pinnedLoading, ...listed } = useListedChats(show, routeChatId);
   const { data: projects } = useProjects();
   const { data: pins } = usePins();
-
-  const pinnedChats = React.useMemo(
-    () => (show === "archived" ? [] : (pinnedData?.pages.flat() ?? [])),
-    [pinnedData, show],
-  );
-
-  const allChats = React.useMemo(
-    () => withOpenItem(data?.pages.flat() ?? [], openChat, pinnedChats),
-    [data, openChat, pinnedChats],
-  );
-
   const allProjects = React.useMemo(() => projects ?? [], [projects]);
 
   const pinnedAtByChatId = React.useMemo(
@@ -65,15 +96,13 @@ function useChatListData() {
   );
 
   return {
+    ...listed,
     show,
     routeChatId,
-    pinnedChats,
-    allChats,
     allProjects,
     pinnedAtByChatId,
     // Pinned gates the first paint; a view switch reloads only the list.
     isLoading: pinnedLoading,
-    listLoading: chatsLoading,
   };
 }
 
@@ -88,13 +117,14 @@ function ChatListLoadingState() {
   );
 }
 
-const EMPTY_TEXT: Record<ListShow, string> = {
+const EMPTY_TEXT: Record<ChatListShow, string> = {
   active: "Your conversations will appear here once you start chatting!",
+  unseen: "No unseen chats. New replies and failed runs appear here.",
   archived: "No archived chats.",
   all: "Your conversations will appear here once you start chatting!",
 };
 
-function ChatListEmptyState({ show }: { show: ListShow }) {
+function ChatListEmptyState({ show }: { show: ChatListShow }) {
   return (
     <SidebarGroup>
       <SidebarGroupContent>

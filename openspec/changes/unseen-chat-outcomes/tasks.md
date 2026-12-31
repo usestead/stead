@@ -47,8 +47,8 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each with
 
 ## 3. `unseen-chat-outcomes/triage`
 
-- [ ] 3.1 Add the Unseen view to the Chat list (D7). Verify with stories for each scenario of "The Chat list has an Unseen view" and for the empty view.
-- [ ] 3.2 Add the shortcut and the command palette entry (D7). Verify with unit tests of the order and wrap-around, and with stories for each scenario of "The owner can go to the next unseen Chat". Amend the changeset.
+- [x] 3.1 Add the Unseen view to the Chat list (D7). Verify with stories for each scenario of "The Chat list has an Unseen view" and for the empty view.
+- [x] 3.2 Add the shortcut and the command palette entry (D7). Verify with unit tests of the order and wrap-around, and with stories for each scenario of "The owner can go to the next unseen Chat". Amend the changeset.
 
 ## 4. `unseen-chat-outcomes/finalize`
 

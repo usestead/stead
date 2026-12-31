@@ -22,20 +22,22 @@ import { ListFilterIcon, XIcon } from "lucide-react";
 import type { ChatListFilters } from "@/lib/services/chat/queries";
 import type { ProjectListFilters } from "@/lib/services/project/queries";
 
-const LIST_SHOWS = ["active", "archived", "all"] as const;
+export const LIST_SHOWS = ["active", "archived", "all"] as const;
 
 /** Which items a list shows — the same three on every chat and project list. */
 export type ListShow = (typeof LIST_SHOWS)[number];
 
-const SHOW_LABELS: Record<ListShow, string> = {
+const CHAT_LIST_SHOWS = ["active", "unseen", "archived", "all"] as const;
+
+/** The chats rail adds the Chats with an outcome no page has shown. */
+export type ChatListShow = (typeof CHAT_LIST_SHOWS)[number];
+
+const SHOW_LABELS: Record<ChatListShow, string> = {
   active: "Active",
+  unseen: "Unseen",
   archived: "Archived",
   all: "All",
 };
-
-function isChatListShow(value: unknown): value is ListShow {
-  return LIST_SHOWS.some((show) => show === value);
-}
 
 /** The `?archived` filter a view sends; Active is the server default. */
 export function archivedFilter(show: ListShow): "only" | "with" | undefined {
@@ -92,14 +94,14 @@ export function withOpenItem<T extends { id: string; updatedAt: string }>(
   );
 }
 
-export type ShowControlProps = {
-  show: ListShow;
-  onShowChange: (show: ListShow) => void;
+export type ShowControlProps<TShow extends ChatListShow = ListShow> = {
+  show: TShow;
+  onShowChange: (show: TShow) => void;
 };
 
 /** The menu trigger turns secondary while a non-default view is applied, so
  *  a forgotten filter stays visible. */
-function ListViewTrigger({ show }: { show: ListShow }) {
+function ListViewTrigger({ show }: { show: ChatListShow }) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -126,7 +128,11 @@ function ListViewTrigger({ show }: { show: ListShow }) {
 }
 
 /** The list's view menu: a Show radio today, room for more filters later. */
-export function ListViewMenu({ show, onShowChange }: ShowControlProps) {
+export function ListViewMenu<TShow extends ChatListShow>({
+  show,
+  onShowChange,
+  shows,
+}: ShowControlProps<TShow> & { shows: ReadonlyArray<TShow> }) {
   return (
     <DropdownMenu>
       <ListViewTrigger show={show} />
@@ -136,10 +142,12 @@ export function ListViewMenu({ show, onShowChange }: ShowControlProps) {
           <DropdownMenuRadioGroup
             value={show}
             onValueChange={(value) => {
-              if (isChatListShow(value)) onShowChange(value);
+              const next = shows.find((candidate) => candidate === value);
+
+              if (next !== undefined) onShowChange(next);
             }}
           >
-            {LIST_SHOWS.map((value) => (
+            {shows.map((value) => (
               <DropdownMenuRadioItem key={value} value={value}>
                 {SHOW_LABELS[value]}
               </DropdownMenuRadioItem>
@@ -152,7 +160,13 @@ export function ListViewMenu({ show, onShowChange }: ShowControlProps) {
 }
 
 /** The applied non-default view, removable in one click. */
-export function ListViewChip({ show, onShowChange }: ShowControlProps) {
+export function ListViewChip({
+  show,
+  onShowChange,
+}: {
+  show: ChatListShow;
+  onShowChange: (show: "active") => void;
+}) {
   if (show === "active") return null;
   const label = SHOW_LABELS[show];
 
@@ -171,7 +185,11 @@ export function ListViewChip({ show, onShowChange }: ShowControlProps) {
   );
 }
 
-const ChatListShowContext = React.createContext<ShowControlProps | null>(null);
+type ChatListView = ShowControlProps<ChatListShow> & {
+  shows: ReadonlyArray<ChatListShow>;
+};
+
+const ChatListShowContext = React.createContext<ChatListView | null>(null);
 
 /** One view state for the chats rail and the mobile sheet, which render the
  *  same list in two places. In memory only: a reload returns to Active. */
@@ -180,8 +198,12 @@ export function ChatListShowProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const [show, setShow] = React.useState<ListShow>("active");
-  const value = React.useMemo(() => ({ show, onShowChange: setShow }), [show]);
+  const [show, setShow] = React.useState<ChatListShow>("active");
+
+  const value = React.useMemo(
+    () => ({ show, onShowChange: setShow, shows: CHAT_LIST_SHOWS }),
+    [show],
+  );
 
   return (
     <ChatListShowContext.Provider value={value}>
@@ -190,7 +212,7 @@ export function ChatListShowProvider({
   );
 }
 
-export function useChatListShow(): ShowControlProps {
+export function useChatListShow(): ChatListView {
   const value = React.useContext(ChatListShowContext);
 
   if (value === null) {

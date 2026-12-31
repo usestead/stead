@@ -28,7 +28,10 @@ import { newTestQueryClient } from "@/lib/test-support/query-client";
 
 const push = vi.hoisted(() => vi.fn());
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push }),
+}));
 
 import { CommandPaletteDialog } from "./command-palette-dialog";
 

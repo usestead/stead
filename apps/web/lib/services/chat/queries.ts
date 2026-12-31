@@ -390,16 +390,22 @@ export function useChatQuery(chatId: string, enabled = true) {
   });
 }
 
+export function chatsQueryOptions(filters?: ChatListFilters) {
+  return infiniteQueryOptions({
+    queryKey: chatQueryKeys.infinite(filters),
+    queryFn: fetchChats,
+    initialPageParam: undefined,
+    getNextPageParam: () => undefined,
+  });
+}
+
 export function useChatsQuery(
   filters?: ChatListFilters,
   enabled = true,
   staleTime?: number,
 ) {
   const query = useInfiniteQuery({
-    queryKey: chatQueryKeys.infinite(filters),
-    queryFn: fetchChats,
-    initialPageParam: undefined,
-    getNextPageParam: () => undefined,
+    ...chatsQueryOptions(filters),
     enabled,
     // An explicit `undefined` would replace the client's default.
     ...(staleTime !== undefined && { staleTime }),

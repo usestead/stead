@@ -15,6 +15,7 @@ import { useParams, useSearchParams } from "next/navigation";
 
 import {
   chatListFilters,
+  LIST_SHOWS,
   type ListShow,
   ListViewChip,
   ListViewMenu,
@@ -112,7 +113,11 @@ function ProjectChats({
         <h2 id={headingId} className="flex-1 text-sm font-semibold">
           Chats in this project
         </h2>
-        <ListViewMenu show={view.show} onShowChange={view.onShowChange} />
+        <ListViewMenu
+          show={view.show}
+          onShowChange={view.onShowChange}
+          shows={LIST_SHOWS}
+        />
       </div>
       <ListViewChip show={view.show} onShowChange={view.onShowChange} />
       <ProjectChatsList view={view} rows={rows} />

@@ -8,6 +8,7 @@ import {
   CircleAlertIcon,
   KeyboardIcon,
   LoaderCircleIcon,
+  MessageSquareDotIcon,
   MessageSquareTextIcon,
   SettingsIcon,
   SquarePenIcon,
@@ -35,6 +36,9 @@ import {
 } from "@/lib/services/chat/search";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { requestNewChat } from "@/lib/new-chat";
+import { useShortcutHint } from "@/lib/shortcuts/shortcuts-context";
+
+import { useNextUnseenChat } from "./use-next-unseen-chat";
 
 // Placeholder for untitled chats (title === null, generation pending or a
 // content-only match) — matches the label used by the chat list itself.
@@ -225,16 +229,26 @@ function CommandPaletteSearchInput({
 
 function CommandPaletteActions({
   onNewChat,
+  onNextUnseen,
   onOpen,
 }: {
   onNewChat: () => void;
+  onNextUnseen: () => void;
   onOpen: (href: Route) => void;
 }) {
+  const nextUnseenShortcut = useShortcutHint("chat.nextUnseen").label;
+
   return (
     <CommandGroup heading="Actions">
       <CommandItem onSelect={onNewChat}>
         <SquarePenIcon />
         New chat
+      </CommandItem>
+      {/* The value keeps the shortcut's text out of the search. */}
+      <CommandItem value="Next unseen chat" onSelect={onNextUnseen}>
+        <MessageSquareDotIcon />
+        Next unseen chat
+        <CommandShortcut>{nextUnseenShortcut}</CommandShortcut>
       </CommandItem>
       <CommandItem onSelect={() => onOpen("/settings")}>
         <SettingsIcon />
@@ -420,6 +434,7 @@ type CommandPaletteListProps = {
   resultsStale: boolean;
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
+  onNextUnseen: () => void;
   onOpen: (href: Route) => void;
 };
 
@@ -435,13 +450,18 @@ function CommandPaletteList({
   resultsStale,
   onSelectChat,
   onNewChat,
+  onNextUnseen,
   onOpen,
 }: CommandPaletteListProps) {
   return (
     <CommandList>
       <CommandEmpty>No matches. Try another term.</CommandEmpty>
 
-      <CommandPaletteActions onNewChat={onNewChat} onOpen={onOpen} />
+      <CommandPaletteActions
+        onNewChat={onNewChat}
+        onNextUnseen={onNextUnseen}
+        onOpen={onOpen}
+      />
 
       {searching && (
         <CommandPaletteSearchResults
@@ -462,6 +482,24 @@ function CommandPaletteList({
   );
 }
 
+/** What selecting a row does, each after the palette has closed. */
+function usePaletteActions(setOpen: (open: boolean) => void) {
+  const router = useRouter();
+  const run = useCloseThenRun(setOpen);
+  const openNextUnseenChat = useNextUnseenChat();
+
+  return {
+    onSelectChat: (chatId: string) => run(() => router.push(`/chat/${chatId}`)),
+    onNewChat: () =>
+      run(() => {
+        requestNewChat();
+        router.push("/");
+      }),
+    onNextUnseen: () => run(() => void openNextUnseenChat()),
+    onOpen: (href: Route) => run(() => router.push(href)),
+  };
+}
+
 /** The dialog itself. The provider mounts it on the first open and keeps it
  *  mounted, so the query survives a close (see above). */
 export function CommandPaletteDialog({
@@ -471,8 +509,7 @@ export function CommandPaletteDialog({
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
-  const router = useRouter();
-  const run = useCloseThenRun(setOpen);
+  const actions = usePaletteActions(setOpen);
   const [query, setQuery] = useState("");
   const { highlightedRow, ...rows } = useListedRows(open, query);
 
@@ -500,18 +537,7 @@ export function CommandPaletteDialog({
       }}
     >
       <CommandPaletteSearchInput query={query} onQueryChange={setQuery} />
-      <CommandPaletteList
-        {...rows}
-        query={query}
-        onSelectChat={(chatId) => run(() => router.push(`/chat/${chatId}`))}
-        onNewChat={() =>
-          run(() => {
-            requestNewChat();
-            router.push("/");
-          })
-        }
-        onOpen={(href) => run(() => router.push(href))}
-      />
+      <CommandPaletteList {...rows} query={query} {...actions} />
     </CommandDialog>
   );
 }

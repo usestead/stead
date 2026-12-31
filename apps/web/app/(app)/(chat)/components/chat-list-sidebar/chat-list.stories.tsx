@@ -398,6 +398,130 @@ export const ArchivedView: Story = {
   },
 };
 
+/** Selects "Unseen" in the rail's view menu. */
+async function showUnseen(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: "View options" }));
+  await userEvent.click(
+    await within(canvasElement.ownerDocument.body).findByRole("menuitemradio", {
+      name: "Unseen",
+    }),
+  );
+}
+
+const unseen = (record: ChatListItemResponse): ChatListItemResponse => ({
+  ...record,
+  unseenRun: { id: `run-${record.id}`, outcome: "completed" },
+});
+
+const unseenViewParameters = {
+  a11y: { config: { rules: [{ id: "aria-hidden-focus", enabled: false }] } },
+};
+
+/**
+ * The view menu's Unseen option keeps the chats whose reply or failure no page
+ * has shown, in both sections. An archived pin stays out: archiving puts a chat
+ * away. The view narrows loaded lists, so it sends no request.
+ *
+ * @summary view menu: only chats with an unseen outcome
+ */
+export const UnseenView: Story = {
+  tags: ["ai-generated"],
+  parameters: unseenViewParameters,
+  beforeEach: () => {
+    responses.set(PINNED_ROUTE, () =>
+      jsonResponse([
+        unseen(chat("p1", "Pinned news")),
+        chat("p2", "Pinned quiet"),
+        unseen(archivedChat("p3", "Archived pin")),
+      ]),
+    );
+    responses.set(ALL_ROUTE, () =>
+      jsonResponse([unseen(chat("c1", "Fresh reply")), chat("c2", "Old chat")]),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("link", { name: "Old chat" });
+    await showUnseen(canvasElement);
+
+    await waitFor(() =>
+      expect(canvas.queryByText("Old chat")).not.toBeInTheDocument(),
+    );
+    await expect(
+      canvas.getByRole("link", { name: /Pinned news/ }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: /Fresh reply/ }),
+    ).toBeVisible();
+    await expect(canvas.queryByText("Pinned quiet")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("Archived pin")).not.toBeInTheDocument();
+    await expect(sentRoutes()).toEqual(RAIL_ROUTES);
+  },
+};
+
+/**
+ * The open chat stays in the Unseen view after its visit cleared the mark, so
+ * the row does not vanish under the owner.
+ *
+ * @summary the open, already seen chat stays in the Unseen view
+ */
+export const UnseenViewKeepsOpenChat: Story = {
+  tags: ["ai-generated"],
+  parameters: {
+    ...unseenViewParameters,
+    nextjs: { appDirectory: true, navigation: { pathname: "/chat/c2" } },
+  },
+  beforeEach: () => {
+    responses.set(ALL_ROUTE, () =>
+      jsonResponse([
+        unseen(chat("c1", "Fresh reply")),
+        chat("c2", "Open chat"),
+        chat("c3", "Old chat"),
+      ]),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("link", { name: "Old chat" });
+    await showUnseen(canvasElement);
+
+    await waitFor(() =>
+      expect(canvas.queryByText("Old chat")).not.toBeInTheDocument(),
+    );
+    await expect(canvas.getByRole("link", { name: "Open chat" })).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: /Fresh reply/ }),
+    ).toBeVisible();
+  },
+};
+
+/**
+ * With nothing unseen the view says so, and the chip returns to Active.
+ *
+ * @summary empty Unseen view
+ */
+export const UnseenViewEmpty: Story = {
+  tags: ["ai-generated"],
+  parameters: unseenViewParameters,
+  beforeEach: () => {
+    responses.set(ALL_ROUTE, () => jsonResponse([chat("c1", "Old chat")]));
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole("link", { name: "Old chat" });
+    await showUnseen(canvasElement);
+    await expect(await canvas.findByText(/^No unseen chats\./)).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Clear view: Unseen" }),
+    );
+    await expect(
+      await canvas.findByRole("link", { name: "Old chat" }),
+    ).toBeVisible();
+  },
+};
+
 /**
  * The open chat is listed whatever the view: an archived chat opened from a
  * link joins the Active list, dimmed, with its Archived badge.
