@@ -9,9 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type MutableRefObject,
-  type SetStateAction,
 } from "react";
 
 import { useRouter } from "next/navigation";
@@ -47,11 +45,6 @@ import {
 
 type TrackedRun = { chatId: string; title: string };
 
-/** How a run the owner did not watch ended: a reply to read, or a failure. */
-export type UnseenRunOutcome = "completed" | "failed";
-
-type UnseenRuns = Map<string, UnseenRunOutcome>;
-
 type ActiveEntry = readonly [string, TrackedRun];
 
 type ToastOptions = NonNullable<Parameters<typeof toast>[1]>;
@@ -65,10 +58,6 @@ type ActiveRunsContextValue = {
   /** Register the chat currently rendered in the foreground. The mounted
    *  ChatPage is authoritative even while a new chat still has the `/` URL. */
   registerViewedChat: (chatId: string) => () => void;
-  /** Chats with an unseen background run outcome, and which one (drives the
-   *  sidebar's unread and failed badges). */
-  unseenRunOutcomes: ReadonlyMap<string, UnseenRunOutcome>;
-  markChatSeen: (chatId: string) => void;
   /** Chats with a currently-tracked, not-yet-terminal run (drives the sidebar's
    *  processing indicator except while the live Run awaits jobs). */
   activeChatIds: ReadonlySet<string>;
@@ -202,19 +191,10 @@ function removeChatRuns(
   return changed ? next : prev;
 }
 
-function clearSeenChat(prev: UnseenRuns, chatId: string): UnseenRuns {
-  if (!prev.has(chatId)) return prev;
-  const next = new Map(prev);
-  next.delete(chatId);
-
-  return next;
-}
-
 /** Tracked-run state plus its mutators — the part of the provider that owns
- *  `active`/`unseenRunOutcomes` and needs no knowledge of polling or rehydration. */
+ *  `active` and needs no knowledge of polling or rehydration. */
 function useTrackedRuns() {
   const [active, setActive] = useState<Map<string, TrackedRun>>(new Map());
-  const [unseenRunOutcomes, setOutcomes] = useState<UnseenRuns>(new Map());
   const viewedChatIdRef = useRef<string | null>(null);
 
   const registerViewedChat = useCallback((chatId: string) => {
@@ -241,20 +221,12 @@ function useTrackedRuns() {
     [],
   );
 
-  const markChatSeen = useCallback(
-    (chatId: string) => setOutcomes((prev) => clearSeenChat(prev, chatId)),
-    [],
-  );
-
   return {
     active,
-    unseenRunOutcomes,
-    setOutcomes,
     viewedChatIdRef,
     registerViewedChat,
     trackRun,
     untrackChat,
-    markChatSeen,
     drop,
   };
 }
@@ -270,8 +242,8 @@ function useTrackedRuns() {
  * this provider previously mounted, unmounted (e.g. signing out and back
  * in), and remounted within the query's gcTime, `data`
  * could briefly be THAT OLDER mount's snapshot. Re-tracking a run from it
- * is otherwise idempotent, but this provider's own `handledRunIds`/
- * `unseenRunOutcomes` are fresh per-mount state with no memory of a
+ * is otherwise idempotent, but this provider's own `handledRunIds` is
+ * fresh per-mount state with no memory of a
  * notification already fired for that run in the earlier mount — so acting
  * on the stale snapshot could double-notify. `isFetchedAfterMount` gates on
  * THIS mount's own fetch having actually resolved, not a leftover cache hit.
@@ -301,7 +273,6 @@ type TerminalRunHandlerDeps = {
   handledRunIds: MutableRefObject<Set<string>>;
   drop: (runId: string) => void;
   queryClient: QueryClient;
-  setOutcomes: Dispatch<SetStateAction<UnseenRuns>>;
   viewedChatIdRef: MutableRefObject<string | null>;
   routerRef: MutableRefObject<ReturnType<typeof useRouter>>;
 };
@@ -312,14 +283,7 @@ function handleTerminalRun(
   run: Run | null | undefined,
   deps: TerminalRunHandlerDeps,
 ): void {
-  const {
-    handledRunIds,
-    drop,
-    queryClient,
-    setOutcomes,
-    viewedChatIdRef,
-    routerRef,
-  } = deps;
+  const { handledRunIds, drop, queryClient, viewedChatIdRef, routerRef } = deps;
 
   if (handledRunIds.current.has(runId)) return drop(runId); // re-tracked late
 
@@ -355,25 +319,19 @@ function handleTerminalRun(
   });
 
   if (run.kind === "turn") {
-    notifyTerminalRun(outcome, meta, setOutcomes, routerRef);
+    notifyTerminalRun(outcome, meta, routerRef);
   }
 }
 
 function notifyTerminalRun(
   outcome: ReturnType<typeof resolveTerminalRun>,
   meta: TrackedRun,
-  setOutcomes: Dispatch<SetStateAction<UnseenRuns>>,
   routerRef: MutableRefObject<ReturnType<typeof useRouter>>,
 ): void {
   if (!outcome) {
     return;
   }
 
-  setOutcomes((prev) =>
-    prev.get(meta.chatId) === outcome
-      ? prev
-      : new Map(prev).set(meta.chatId, outcome),
-  );
   showRunNotification(outcome, meta.title, {
     onView: () => routerRef.current.push(`/chat/${meta.chatId}`),
   });
@@ -404,16 +362,9 @@ function useRunCompletionEffects(params: {
   queryClient: QueryClient;
   viewedChatIdRef: MutableRefObject<string | null>;
   routerRef: MutableRefObject<ReturnType<typeof useRouter>>;
-  setOutcomes: Dispatch<SetStateAction<UnseenRuns>>;
 }): ReadonlyMap<string, Run["status"]> {
-  const {
-    activeEntries,
-    drop,
-    queryClient,
-    viewedChatIdRef,
-    routerRef,
-    setOutcomes,
-  } = params;
+  const { activeEntries, drop, queryClient, viewedChatIdRef, routerRef } =
+    params;
 
   const runQueries = useActiveRunQueries(activeEntries);
 
@@ -426,7 +377,6 @@ function useRunCompletionEffects(params: {
       syncedRuns: syncedRuns.current,
       drop,
       queryClient,
-      setOutcomes,
       viewedChatIdRef,
       routerRef,
     });
@@ -435,7 +385,6 @@ function useRunCompletionEffects(params: {
     runQueries,
     drop,
     queryClient,
-    setOutcomes,
     viewedChatIdRef,
     routerRef,
   ]);
@@ -458,8 +407,6 @@ function useContextValue(params: {
   trackRun: ActiveRunsContextValue["trackRun"];
   untrackChat: ActiveRunsContextValue["untrackChat"];
   registerViewedChat: ActiveRunsContextValue["registerViewedChat"];
-  unseenRunOutcomes: ReadonlyMap<string, UnseenRunOutcome>;
-  markChatSeen: ActiveRunsContextValue["markChatSeen"];
   activeChatIds: ReadonlySet<string>;
   runStatusByChatId: ReadonlyMap<string, Run["status"]>;
   runPhaseByChatId: ReadonlyMap<string, RunPhase>;
@@ -469,8 +416,6 @@ function useContextValue(params: {
       trackRun: params.trackRun,
       untrackChat: params.untrackChat,
       registerViewedChat: params.registerViewedChat,
-      unseenRunOutcomes: params.unseenRunOutcomes,
-      markChatSeen: params.markChatSeen,
       activeChatIds: params.activeChatIds,
       runStatusByChatId: params.runStatusByChatId,
       runPhaseByChatId: params.runPhaseByChatId,
@@ -479,8 +424,6 @@ function useContextValue(params: {
       params.trackRun,
       params.untrackChat,
       params.registerViewedChat,
-      params.unseenRunOutcomes,
-      params.markChatSeen,
       params.activeChatIds,
       params.runStatusByChatId,
       params.runPhaseByChatId,
@@ -610,15 +553,12 @@ function useActiveRunsProviderValue(): ActiveRunsContextValue {
     queryClient,
     viewedChatIdRef: tracked.viewedChatIdRef,
     routerRef,
-    setOutcomes: tracked.setOutcomes,
   });
 
   return useContextValue({
     trackRun: tracked.trackRun,
     untrackChat: tracked.untrackChat,
     registerViewedChat: tracked.registerViewedChat,
-    unseenRunOutcomes: tracked.unseenRunOutcomes,
-    markChatSeen: tracked.markChatSeen,
     activeChatIds,
     runStatusByChatId,
     runPhaseByChatId,

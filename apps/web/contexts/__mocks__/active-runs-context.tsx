@@ -13,27 +13,21 @@ import type { RunPhase } from "@/lib/services/live/live-messages";
 //   useActiveRuns.mockReturnValue({ ...emptyActiveRuns(),
 //     activeChatIds: new Set(["chat-1"]) })
 
-type UnseenRunOutcome = "completed" | "failed";
-
 type ActiveRunsContextValue = {
   trackRun: (runId: string, chatId: string, title: string) => void;
   untrackChat: (chatId: string) => void;
   registerViewedChat: (chatId: string) => () => void;
-  unseenRunOutcomes: ReadonlyMap<string, UnseenRunOutcome>;
-  markChatSeen: (chatId: string) => void;
   activeChatIds: ReadonlySet<string>;
   runStatusByChatId: ReadonlyMap<string, Run["status"]>;
   runPhaseByChatId: ReadonlyMap<string, RunPhase>;
 };
 
-/** A neutral, idle context value — no processing/unread chats. */
+/** A neutral, idle context value — no processing chats. */
 export function emptyActiveRuns(): ActiveRunsContextValue {
   return {
     trackRun: () => {},
     untrackChat: () => {},
     registerViewedChat: () => () => {},
-    unseenRunOutcomes: new Map(),
-    markChatSeen: () => {},
     activeChatIds: new Set(),
     runStatusByChatId: new Map(),
     runPhaseByChatId: new Map(),

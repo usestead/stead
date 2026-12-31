@@ -10,10 +10,9 @@ import type { RunPhase } from "@/lib/services/live/live-messages";
  * `processing`: a live run is currently generating a reply.
  * `background`: a job is running without a generating reply, or the live Run
  *   is waiting for jobs.
- * `failed`: a run for this chat failed or expired while the user was
- *   elsewhere — a `failed` entry in `unseenRunOutcomes`.
- * `unread`: a run for this chat completed while the user was elsewhere —
- *   a `completed` entry in `unseenRunOutcomes`.
+ * `failed`: the chat's latest turn Run failed or expired and no page has
+ *   shown it, from the chat record's `unseenRun`.
+ * `unread`: the same for a Run that completed.
  */
 export type ChatActivityStatus =
   | "unread"

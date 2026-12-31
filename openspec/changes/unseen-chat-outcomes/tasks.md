@@ -41,9 +41,9 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each with
 
 ## 2. `unseen-chat-outcomes/marks`
 
-- [ ] 2.1 Read the `failed` and `unread` states of the list rows and the pinned rows from `unseenRun`, except on the row of the open Chat, and delete `unseenRunOutcomes` and `markChatSeen` from the active-runs context. Verify with the row stories and the active-runs tests.
-- [ ] 2.2 Send the acknowledgement by the rules of D6. Verify with tests for each scenario of "The client moves the marker only for a Run that it shows".
-- [ ] 2.3 Add a product E2E: a Run ends while the owner is elsewhere, a reload keeps the mark, and a visit clears it in a second browser context. Amend the changeset.
+- [x] 2.1 Read the `failed` and `unread` states of the list rows and the pinned rows from `unseenRun`, except on the row of the open Chat, and delete `unseenRunOutcomes` and `markChatSeen` from the active-runs context. Verify with the row stories and the active-runs tests.
+- [x] 2.2 Send the acknowledgement by the rules of D6. Verify with tests for each scenario of "The client moves the marker only for a Run that it shows".
+- [x] 2.3 Add a product E2E: a Run ends while the owner is elsewhere, a reload keeps the mark, and a visit clears it in a second browser context. Amend the changeset.
 
 ## 3. `unseen-chat-outcomes/triage`
 

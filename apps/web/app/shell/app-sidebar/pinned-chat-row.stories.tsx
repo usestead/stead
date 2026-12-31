@@ -34,22 +34,18 @@ const menuPortalA11y = {
   },
 };
 
-function PinnedChatRowStory(props: { pin: PinnedChat; runningJobs: number }) {
+type RowProps = Parameters<typeof PinnedChatRow>[0];
+
+function PinnedChatRowStory(props: Omit<RowProps, "dragControls">) {
   const dragControls = useDragControls();
 
-  return (
-    <PinnedChatRow
-      pin={props.pin}
-      dragControls={dragControls}
-      runningJobs={props.runningJobs}
-    />
-  );
+  return <PinnedChatRow {...props} dragControls={dragControls} />;
 }
 
 const meta = {
   component: PinnedChatRowStory,
   tags: ["autodocs"],
-  args: { pin: chatPin, runningJobs: 0 },
+  args: { pin: chatPin },
   beforeEach: () => {
     useActiveRuns.mockReturnValue(emptyActiveRuns());
   },
@@ -101,12 +97,33 @@ export const Active: Story = {
  * @summary pinned chat with background work
  */
 export const BackgroundJobs: Story = {
-  args: { runningJobs: 1 },
+  args: { summary: { runningJobs: 1, unseenRun: null } },
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByLabelText("Background work")).toBeVisible();
     await expect(canvas.queryByLabelText("Generating response")).toBeNull();
+  },
+};
+
+/**
+ * A Run that failed while no page showed it marks the pinned row, from the same
+ * chat record as the chat list.
+ *
+ * @summary pinned chat with an unseen failed run
+ */
+export const UnseenFailure: Story = {
+  args: {
+    summary: {
+      runningJobs: 0,
+      unseenRun: { id: "run-1", outcome: "failed" },
+    },
+  },
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByLabelText("Run failed"),
+    ).toBeVisible();
   },
 };
 

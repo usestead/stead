@@ -201,7 +201,7 @@ function useChatActions({
  *  callbacks. Composed here so `useChatConversation` stays a thin owner. */
 function useChatSetup(chatId: string) {
   const queryClient = useQueryClient();
-  const { trackRun, untrackChat, markChatSeen } = useActiveRuns();
+  const { trackRun, untrackChat } = useActiveRuns();
   const selection = useComposerSelection();
   const ownerId = useMe().data?.id;
   const transport = useChatSendTransport(chatId, selection, ownerId);
@@ -214,7 +214,6 @@ function useChatSetup(chatId: string) {
     ...refresh,
     trackRun,
     untrackChat,
-    markChatSeen,
   };
 }
 

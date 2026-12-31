@@ -4,14 +4,6 @@ import { type ComponentProps, memo, useEffect, useState } from "react";
 
 import type { UIMessage } from "ai";
 
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-  AlertTitle,
-} from "@workspace/ui/components/alert";
-import { Button } from "@workspace/ui/components/button";
-
 import { useActiveRuns } from "@/contexts/active-runs-context";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useMessageTarget } from "@/lib/services/chat/message-target";
@@ -22,18 +14,16 @@ import {
 } from "@/lib/services/chat/draft-session";
 import type { DraftPhase } from "@/lib/services/chat/draft-route";
 
-import { Spinner } from "@workspace/ui/components/spinner";
-
 import { useChatSessionState } from "./session/use-chat-session-state";
 import { useChatConversation } from "./session/use-chat-conversation";
 import { useChatPermissionRestore } from "./session/use-chat-engine";
 import { useChatDisplayedSelection } from "./session/use-chat-displayed-selection";
 import {
   ChatMarkdownProvider,
-  ChatMarkdownGate,
   useChatMarkdownReady,
 } from "./session/use-chat-markdown-ready";
-import { ChatTranscript } from "./transcript/chat-transcript";
+import { ChatSessionMain } from "./chat-session-main";
+import { HistoryUnavailable, TargetUnavailable } from "./chat-unavailable";
 import { type ChatComposer, ChatComposerBody } from "./composer/chat-composer";
 import { PendingDeliveries } from "./composer/pending-deliveries";
 import { QuotaWaitNotice } from "./composer/quota-wait-notice";
@@ -232,37 +222,6 @@ function ChatSession({
   );
 }
 
-function HistoryUnavailable({ retry }: { retry: () => void }) {
-  return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-5 py-12">
-      <Alert variant="destructive">
-        <AlertTitle>Messages unavailable</AlertTitle>
-        <AlertDescription>
-          This chat&apos;s messages could not be loaded.
-        </AlertDescription>
-        <AlertAction>
-          <Button type="button" variant="outline" size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </AlertAction>
-      </Alert>
-    </div>
-  );
-}
-
-function TargetUnavailable() {
-  return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-5 py-12">
-      <Alert variant="destructive">
-        <AlertTitle>Message unavailable</AlertTitle>
-        <AlertDescription>
-          This message is no longer available in this chat.
-        </AlertDescription>
-      </Alert>
-    </div>
-  );
-}
-
 type ChatSessionContentProps = Omit<ChatHistory, "messages"> & {
   persistedChat: boolean;
   chatId: string;
@@ -297,93 +256,6 @@ const ChatSessionDialog = memo(function ChatSessionDialog({
     />
   );
 });
-
-/** Centered markdown-chunk wait state. Same flex slot as `ChatTranscript`
- *  (`relative flex-1 overflow-hidden`) so swapping to the real transcript
- *  does not move the composer. */
-function ChatMarkdownLoading() {
-  return (
-    <div className="relative flex flex-1 items-center justify-center overflow-hidden">
-      <Spinner className="size-6" />
-    </div>
-  );
-}
-
-function ChatMarkdownUnavailable({ retry }: { retry: () => void }) {
-  return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 items-center px-5 py-12">
-      <Alert variant="destructive">
-        <AlertTitle>Messages unavailable</AlertTitle>
-        <AlertDescription>
-          Message rendering could not be loaded.
-        </AlertDescription>
-        <AlertAction>
-          <Button type="button" variant="outline" size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </AlertAction>
-      </Alert>
-    </div>
-  );
-}
-
-type ChatSessionMainProps = Pick<
-  ChatHistory,
-  "compaction" | "droppedMessages"
-> & {
-  markdown: ReturnType<typeof useChatMarkdownReady>;
-  chatId: string;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
-  onLoadOlderMessages: () => void;
-  transcript: ReturnType<typeof useChatConversation>["transcript"];
-  status: ReturnType<typeof useChatConversation>["status"];
-  onInspectContext: (runId: string) => void;
-  targetSeq: number | null;
-};
-
-function ChatSessionMain({
-  markdown,
-  chatId,
-  compaction,
-  droppedMessages,
-  hasOlderMessages,
-  isLoadingOlderMessages,
-  onLoadOlderMessages,
-  transcript,
-  status,
-  onInspectContext,
-  targetSeq,
-}: ChatSessionMainProps) {
-  if (markdown.failed)
-    return <ChatMarkdownUnavailable retry={markdown.retry} />;
-
-  // The transcript is in the server HTML and stays on screen while the
-  // renderer chunks download; a page opened by a client navigation shows the
-  // spinner until then.
-  return (
-    <ChatMarkdownGate loading={<ChatMarkdownLoading />}>
-      <ChatTranscript
-        chatId={chatId}
-        displayMessages={transcript.displayMessages}
-        compaction={compaction}
-        compactionIndex={transcript.compactionIndex}
-        hasOlderMessages={hasOlderMessages}
-        isLoadingOlderMessages={isLoadingOlderMessages}
-        onLoadOlderMessages={onLoadOlderMessages}
-        availableModels={transcript.availableModels}
-        roles={transcript.roles}
-        status={status}
-        latestRun={transcript.latestRun}
-        droppedMessages={droppedMessages}
-        onFollowUp={transcript.onFollowUp}
-        displayedError={transcript.displayedError}
-        onInspectContext={onInspectContext}
-        targetSeq={targetSeq}
-      />
-    </ChatMarkdownGate>
-  );
-}
 
 type ChatSessionBodyProps = ChatSessionContentProps & {
   markdown: ReturnType<typeof useChatMarkdownReady>;
