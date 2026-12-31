@@ -56,6 +56,13 @@ pub struct Truncation {
     pub stderr: bool,
 }
 
+impl StoredStatus {
+    /// Whether the command can go on although the job has this result.
+    pub fn is_unproved(&self) -> bool {
+        self.lost_cause == Some(LostCause::CancelUnproved as i32)
+    }
+}
+
 /// How a job ended, before its output is measured.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settlement {
@@ -211,6 +218,11 @@ impl JobDirectory {
     /// be there which no one can name.
     pub fn expect_command(&self) -> io::Result<CommandRecord> {
         File::create_new(self.0.join(PROCESS)).map(CommandRecord)
+    }
+
+    /// Takes the file back when the command did not start.
+    pub fn expect_no_command(&self) -> io::Result<()> {
+        fs::remove_file(self.0.join(PROCESS))
     }
 
     /// Ends the command of a supervisor that is gone, and says whether nothing
