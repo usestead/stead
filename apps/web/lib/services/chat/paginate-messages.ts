@@ -1,69 +1,50 @@
-// The history endpoint defaults to the latest 100 messages and caps at 200. Page
-// at 100 (always <= the api max, so it never trips `@Max`). `beforeSeq` is
+// Rows per page of a full walk, below the api's cap of 200. `beforeSeq` is
 // EXCLUSIVE server-side (maxSeq = beforeSeq - 1), so passing the oldest seq we've
-// seen fetches strictly-older rows — no duplicate, no skip at the page boundary.
+// seen fetches strictly-older rows: no duplicate, no skip at the page boundary.
 export const CHAT_HISTORY_PAGE_SIZE = 100;
 
-// The Chat page's own window, smaller than the walk's page above: one row of a
-// long Chat can hold over a hundred tool calls with their results, and the page
-// keeps every loaded row in memory. 100 rows of such a Chat measured 6 MB of
-// JSON and ended the app on an iPhone; older rows load on scroll.
+// The Chat page's own window, smaller than the walk's page above: the page keeps
+// every loaded row in memory. The api also ends a page once it holds 256 KiB, so
+// a Chat of long replies returns fewer rows; older rows load on scroll.
 export const CHAT_WINDOW_SIZE = 40;
 
-// Safety valve for the EAGER walk below: cap it at the most recent N pages so a
-// pathological chat (Stead's durable runs can accrue very long histories with
-// large tool-call traces) can't run away. Since #187 the owner chat page no
-// longer walks at all — it fetches one newest window and loads older pages on
-// scroll (useChatMessagesQuery) — so this bound now governs only chat export.
-export const CHAT_HISTORY_MAX_PAGES = 20;
-
 /**
- * Load a chat's history (up to `maxPages` pages, newest-first walk) by
- * following the `beforeSeq` cursor. `fetchPage` is injected (browser fetch or
- * a test fake), so this loop is pure. Each page is oldest-first; older pages
- * are prepended, yielding a globally oldest→newest array. Used by the eager
- * full-history readers (chat export; the public share page, with
- * `Infinity`) — the owner chat page reads windowed history through
- * useChatMessagesQuery instead (#187).
+ * Load a chat's whole history by following the `beforeSeq` cursor while
+ * `hasOlder` says so. `fetchPage` is injected (browser fetch or a test fake), so
+ * this loop is pure. Each page is oldest-first; older pages are prepended,
+ * yielding a globally oldest→newest array. Used by the full-history readers
+ * (chat export and the public share page); the owner chat page reads windowed
+ * history through useChatMessagesQuery instead (#187).
  *
- * Generic over any message shape carrying a `seq` cursor (not just the owner
- * `ChatMessageResponse`) — the public share view reuses this EXACT walk for
- * `SharedChatMessage`, which has fewer fields but the same seq/beforeSeq
- * contract. Existing call sites are unaffected: T is inferred as
- * `ChatMessageResponse` from their `fetchPage` return type, same as before.
+ * Generic over any message shape carrying a `seq` cursor, because the public
+ * share page reads `SharedChatMessage`, which has fewer fields but the same
+ * `beforeSeq` contract.
  *
- * `maxPages` defaults to `CHAT_HISTORY_MAX_PAGES` (export's safety valve
- * against a pathological tool-call-heavy history). The public share view
- * passes `Infinity`: faithfulness is the invariant there (same reasoning
- * that removed the api-side message cap on `GET /shared/chats/:id` —
- * per-request cost is already bounded by the `limit`/`beforeSeq` page size
- * itself, so silently truncating the WALK on top of that would just
- * reintroduce truncation one layer up).
+ * The walk has no page cap: an export or a share that stops early would lose
+ * messages without a notice, and each request is already bounded.
  */
 export async function paginateAllMessages<T extends { seq: number }>(
-  fetchPage: (beforeSeq: number | undefined) => Promise<{ messages: Array<T> }>,
-  maxPages: number = CHAT_HISTORY_MAX_PAGES,
+  fetchPage: (
+    beforeSeq: number | undefined,
+  ) => Promise<{ messages: Array<T>; hasOlder: boolean }>,
 ): Promise<Array<T>> {
   const all: Array<T> = [];
   let beforeSeq: number | undefined;
+  let hasOlder = true;
 
-  for (let page = 0; page < maxPages; page++) {
-    const { messages } = await fetchPage(beforeSeq);
+  while (hasOlder) {
+    const page = await fetchPage(beforeSeq);
+    const nextCursor = page.messages[0]?.seq; // oldest seq of this page
 
-    if (messages.length === 0) break;
+    if (nextCursor === undefined) break;
 
-    const nextCursor = messages[0].seq; // oldest seq of this page
-
-    // Guard against a non-advancing cursor (a server that ignored beforeSeq)
-    // BEFORE merging the page: checking only after `all.unshift(...)` still
-    // stops the infinite loop, but by then the duplicate page is already
-    // counted into the result once more — this must reject the page outright.
+    // A server that ignores `beforeSeq` returns the same page forever. Reject it
+    // before the merge, or its rows are counted twice.
     if (beforeSeq !== undefined && nextCursor >= beforeSeq) break;
 
-    all.unshift(...messages);
-
-    if (messages.length < CHAT_HISTORY_PAGE_SIZE) break; // reached the chat start
+    all.unshift(...page.messages);
     beforeSeq = nextCursor;
+    ({ hasOlder } = page);
   }
 
   return all;

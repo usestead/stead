@@ -17,13 +17,13 @@ const B1_SYSTEM_COMMAND = String.raw`(^|[^A-Za-z0-9_])(sudo|shutdown|reboot|halt
 const B2_ROOT_RECURSIVE_REMOVE = String.raw`\brm\s+(?:(?:-[A-Za-z]*[rR][A-Za-z]*[fF][A-Za-z]*|-[A-Za-z]*[fF][A-Za-z]*[rR][A-Za-z]*|-[A-Za-z]*[rR][A-Za-z]*\s+-[A-Za-z]*[fF][A-Za-z]*|-[A-Za-z]*[fF][A-Za-z]*\s+-[A-Za-z]*[rR][A-Za-z]*|--recursive\s+(?:--force|-f)|--force\s+(?:--recursive|-r))\s+(?:--no-preserve-root\s+)?|--no-preserve-root\s+(?:-[A-Za-z]*[rR][A-Za-z]*[fF][A-Za-z]*|-[A-Za-z]*[fF][A-Za-z]*[rR][A-Za-z]*|-[A-Za-z]*[rR][A-Za-z]*\s+-[A-Za-z]*[fF][A-Za-z]*|-[A-Za-z]*[fF][A-Za-z]*\s+-[A-Za-z]*[rR][A-Za-z]*|--recursive\s+(?:--force|-f)|--force\s+(?:--recursive|-r))\s+)(?:--\s+)?['"]?(?://?\*?|~(?:\*|//?\*?)?|\$HOME(?:/\*?)?|\$\{HOME\}(?://?\*?)?)['"]?($|[\s;&|])`;
 const B3_DEVICE_WRITE = String.raw`\bdd\s+[^\r\n;&|]*\bof=/dev/`;
 const B8_PIPE_TO_SHELL = String.raw`\b(curl|wget)\s+[^\r\n;|]*\x7c\s*(ba|z|da|k)?sh(\s|$)`;
-const F1_CREDENTIAL_DIRECTORY = String.raw`(^|[/\\])(\.ssh|\.aws|\.azure|\.gnupg|\.kube)([/\\]|$|:)`;
-const F2_CREDENTIAL_FILE = String.raw`(^|[/\\])(\.git-credentials|\.npmrc|\.pypirc)([/\\]|$|:)`;
-const F3_TOOL_CREDENTIAL = String.raw`(^|[/\\])(\.docker[/\\]config\.json|\.gem[/\\]credentials|\.config[/\\]gh)([/\\]|$|:)`;
+const F1_CREDENTIAL_DIRECTORY = String.raw`(?i)(^|[/\\])(\.ssh|\.aws|\.azure|\.gnupg|\.kube)([/\\]|$|:)`;
+const F2_CREDENTIAL_FILE = String.raw`(?i)(^|[/\\])(\.git-credentials|\.npmrc|\.pypirc)([/\\]|$|:)`;
+const F3_TOOL_CREDENTIAL = String.raw`(?i)(^|[/\\])(\.docker[/\\]config\.json|\.gem[/\\]credentials|\.config[/\\]gh)([/\\]|$|:)`;
 const E1_WORKSPACE_NODE_MODULES = String.raw`(^|[/\\])node_modules([/\\]|$)`;
 const E2_WORKSPACE_TEMP_ROOT = String.raw`^machine://[^/]+/(tmp|var/tmp)(/|$)`;
 const E3_WORKSPACE_DOWNLOADS = String.raw`(^|[/\\])Downloads([/\\]|$)`;
-const F4_ENV_FILE = String.raw`(^|[/\\])\.env($|:|\.(local|development|production|staging|test)(\.local)?($|:))`;
+const F4_ENV_FILE = String.raw`(?i)(^|[/\\])\.env($|:|\.(local|development|production|staging|test)(\.local)?($|:))`;
 const F5A_CLEARTEXT_PUBLIC_IPV4_FIRST_OCTET = String.raw`^http://(?:[1-9]|1[1-9]|[2-9]\d|10[1-9]|11\d|12[0-689]|1[3-5]\d|16[0-8]|17[013-9]|18\d|19[013-9]|2[0-4]\d|25[0-5])\.\d{1,3}\.\d{1,3}\.\d{1,3}[:/]`;
 const F5B_CLEARTEXT_CGNAT = String.raw`^http://100\.(?:\d|[1-5]\d|6[0-3]|12[89]|1[3-9]\d|2\d\d)\.\d{1,3}\.\d{1,3}[:/]`;
 const F5C_CLEARTEXT_LINK_LOCAL = String.raw`^http://169\.(?:\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-35])\.\d{1,3}\.\d{1,3}[:/]`;

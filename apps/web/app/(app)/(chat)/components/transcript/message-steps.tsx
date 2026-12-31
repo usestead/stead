@@ -4,6 +4,7 @@ import {
   ReasoningTrigger,
 } from "@workspace/ui/components/ai-elements/reasoning";
 import {
+  DeferredToolContent,
   Tool,
   ToolContent,
   ToolHeader,
@@ -21,6 +22,7 @@ import { getToolName, isToolUIPart } from "@/lib/services/chat/tool-parts";
 import { z } from "zod";
 
 import { dedicatedToolRow } from "./dedicated-tool-row";
+import { useToolRowPart } from "./deferred-tool-body";
 import type { GroupedSteps, StepSegment } from "./group-assistant-parts";
 import { useThinkingVerb } from "./use-thinking-verb";
 import type { ChatMarkdownRenderers } from "../session/use-chat-markdown-ready";
@@ -113,7 +115,9 @@ function thoughtLabel(duration: number | undefined): string {
     : `Thought for ${duration}s`;
 }
 
-/** A tool call/result: its dedicated row, else the generic tool block.
+/** A tool call/result: its dedicated row, else the generic tool block. A call
+ *  that the history shortened shows its previews in the closed row only; the
+ *  panel loads the body when it opens.
  *  Memoized because each stream event re-renders the whole live reply, while
  *  the reducer keeps the part objects the event did not change. */
 const ToolUIPartView = memo(function ToolUIPartView({
@@ -123,20 +127,24 @@ const ToolUIPartView = memo(function ToolUIPartView({
   part: ToolUIPart | DynamicToolUIPart;
   renderers: ChatMarkdownRenderers;
 }) {
+  const { shown, content } = useToolRowPart(part);
+
   const row = dedicatedToolRow({
-    toolName: getToolName(part),
+    toolName: getToolName(shown),
     props: {
-      input: part.input,
-      output: part.output,
-      errorText: part.errorText,
-      state: toolHeaderState(part),
+      input: shown.input,
+      output: shown.output,
+      errorText: shown.errorText,
+      state: toolHeaderState(shown),
     },
     renderers,
   });
 
   return (
-    <ToolIntent value={toolIntent(part)}>
-      {row ?? <ToolPartView part={part} />}
+    <ToolIntent value={toolIntent(shown)}>
+      <DeferredToolContent value={content}>
+        {row ?? <ToolPartView part={shown} />}
+      </DeferredToolContent>
     </ToolIntent>
   );
 });

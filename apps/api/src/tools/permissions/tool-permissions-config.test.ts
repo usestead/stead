@@ -332,6 +332,16 @@ describe('shipped example configuration', () => {
       ],
       ['bash', { command: 'echo "git reset --hard"' }, EXPLICIT_REJECT],
       ['read', { path: '/home/operator/.ssh/id_ed25519' }, EXPLICIT_REJECT],
+      // A Windows or macOS file system opens the same file under this name.
+      ['read', { path: '/mnt/c/Users/me/.SSH/id_ed25519' }, EXPLICIT_REJECT],
+      ['read', { path: '/mnt/c/Users/me/.Npmrc' }, EXPLICIT_REJECT],
+      [
+        'read',
+        { path: '/mnt/c/Users/me/.Docker/Config.json' },
+        EXPLICIT_REJECT,
+      ],
+      ['read', { path: '/mnt/c/work/app/.ENV' }, EXPLICIT_REJECT],
+      ['write', { path: '/mnt/c/Users/me/.AWS/x' }, EXPLICIT_REJECT],
       ['enter_workspace', { path: '/home/operator/projects/app' }, ALLOW],
       ['enter_workspace', { path: '/project' }, NO_ALLOW],
       ['exit_workspace', {}, ALLOW],
