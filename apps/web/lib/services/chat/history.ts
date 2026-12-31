@@ -124,8 +124,6 @@ export function normalizeChatMessagesResponse(
 /** The combined shape `ChatPage` renders from — one query, one fetch. */
 export type ChatHistory = {
   messages: Array<UIMessage>;
-  /** How many pages these messages came from. */
-  loadedPages: number;
   compaction: Compaction | null;
   latestRun: ChatLatestRunResponse | null;
   droppedMessages: Array<DroppedMessagesOfTurn>;

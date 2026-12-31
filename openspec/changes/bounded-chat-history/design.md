@@ -151,7 +151,10 @@ Byte-bounded pages end the assumption of `chat-load-older.tsx` that a page with
 older history is taller than the screen.
 
 - The loader also runs while the content does not overflow. It waits while a reply
-  streams, because adoption then ignores stored rows, and it allows one automatic load for each number of loaded pages. A page that adds no row raises that number, so the next load can run; a failed load does not, so it cannot loop.
+  streams, because adoption then ignores stored rows, and it
+  allows one automatic load for each successful read. A page that adds no row is a
+  successful read, and so is a read that cancelled the load, so the next load can
+  run. A failed load is not one, so it cannot loop.
 - The correction after a prepend reads the real bottom lock of the scroll library,
   not its "near the bottom" value. Content that fits the screen always counts as
   near, and a linked message would leave the view.

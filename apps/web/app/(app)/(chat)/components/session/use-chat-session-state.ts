@@ -130,7 +130,6 @@ export function useChatSessionState({
 /** The transcript's view of its older pages, stable while nothing in it changes. */
 function useOlderHistory(
   {
-    data,
     dataUpdatedAt,
     hasNextPage,
     isFetching,
@@ -138,24 +137,14 @@ function useOlderHistory(
   }: ReturnType<typeof useChatMessagesQuery>,
   load: () => void,
 ): OlderHistory {
-  const loadedPages = data?.loadedPages ?? 0;
-
   return useMemo(
     () => ({
       hasOlder: hasNextPage,
       isLoading: isFetchingNextPage,
       isFetching,
-      loadedPages,
       loadedAt: dataUpdatedAt,
       load,
     }),
-    [
-      dataUpdatedAt,
-      load,
-      hasNextPage,
-      isFetching,
-      isFetchingNextPage,
-      loadedPages,
-    ],
+    [dataUpdatedAt, load, hasNextPage, isFetching, isFetchingNextPage],
   );
 }

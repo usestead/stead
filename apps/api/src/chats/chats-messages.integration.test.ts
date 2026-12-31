@@ -411,6 +411,7 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
           seq: firstMessage.seq,
         }),
       ],
+      hasOlder: false,
       latestRun: null,
       droppedMessages: [],
     });

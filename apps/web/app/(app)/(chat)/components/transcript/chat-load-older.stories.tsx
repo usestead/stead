@@ -92,7 +92,6 @@ const LOADED: OlderHistory = {
   hasOlder: false,
   isLoading: false,
   isFetching: false,
-  loadedPages: 1,
   loadedAt: 1,
   load: fn(),
 };
@@ -276,7 +275,7 @@ export const KeepsAReverseSelectionFromOutside: Story = {
 };
 
 /** What the paged stories serve: each load answers with the next entry. */
-type PageAnswer = "rows" | "no new row" | "failure";
+type PageAnswer = "rows" | "no new row" | "failure" | "cancelled by a reread";
 
 const loads = fn<(answer: PageAnswer) => void>();
 
@@ -295,9 +294,9 @@ function PagedChat({
   streaming?: boolean;
   target?: boolean;
 }) {
-  const [{ asked, loadedPages, oldest, isFetching }, setPaging] = useState({
+  const [{ asked, loadedAt, oldest, isFetching }, setPaging] = useState({
     asked: 0,
-    loadedPages: 1,
+    loadedAt: 1,
     oldest: 100,
     isFetching: false,
   });
@@ -314,7 +313,8 @@ function PagedChat({
       () =>
         setPaging((paging) => ({
           asked: paging.asked + 1,
-          loadedPages: paging.loadedPages + (answer === "failure" ? 0 : 1),
+          // Each successful read moves this, also one that cancelled the load.
+          loadedAt: paging.loadedAt + (answer === "failure" ? 0 : 1),
           oldest: paging.oldest - (answer === "rows" ? rowsPerPage : 0),
           isFetching: false,
         })),
@@ -327,11 +327,10 @@ function PagedChat({
       hasOlder: asked < answers.length || answers.includes("failure"),
       isLoading: isFetching,
       isFetching,
-      loadedPages,
-      loadedAt: loadedPages,
+      loadedAt,
       load,
     }),
-    [answers, asked, isFetching, load, loadedPages],
+    [answers, asked, isFetching, load, loadedAt],
   );
 
   return (
@@ -468,6 +467,34 @@ export const GoesPastAPageWithoutANewMessage: Story = {
     );
     await expect(loads.mock.calls.slice(0, 2)).toEqual([
       ["no new row"],
+      ["rows"],
+    ]);
+  },
+};
+
+/**
+ * A Chat reads its history again soon after it opens, which cancels a load that
+ * is on its way. The load starts again after that read.
+ *
+ * @summary a load that another read cancelled starts again
+ */
+export const LoadsAgainAfterACancelledLoad: Story = {
+  tags: ["ai-generated"],
+  render: () => (
+    <PagedChat
+      answers={[
+        "cancelled by a reread",
+        ...Array.from({ length: 12 }, () => "rows" as const),
+      ]}
+    />
+  ),
+  beforeEach: () => void loads.mockClear(),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(overflows(pagedScroller(canvasElement))).toBe(true),
+    );
+    await expect(loads.mock.calls.slice(0, 2)).toEqual([
+      ["cancelled by a reread"],
       ["rows"],
     ]);
   },

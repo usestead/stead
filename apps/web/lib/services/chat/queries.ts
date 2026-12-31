@@ -256,7 +256,6 @@ export function toChatHistory(
 
   return {
     messages: toChatUiMessages({ messages }),
-    loadedPages: data.pages.length,
     compaction: checkpoint ?? null,
     // Every page carries the same latest Run read; the newest window is the
     // one the actions judge (turn-actions D12), and a loaded older page must

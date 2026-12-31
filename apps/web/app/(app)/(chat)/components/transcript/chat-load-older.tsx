@@ -18,7 +18,6 @@ export type OlderHistory = {
   /** The history is being read: an older page, or the loaded ones again. A load
    *  that starts now would be dropped. */
   isFetching: boolean;
-  loadedPages: number;
   /** When a read last succeeded, in epoch milliseconds. */
   loadedAt: number;
   load: () => void;
@@ -325,14 +324,14 @@ function useLoadOlderOnScroll({
 /**
  * Loads older pages while the transcript does not fill its viewport, which
  * leaves nothing to scroll: a page also ends by size, so it can hold one long
- * reply that folds into a few lines. One load for each number of loaded pages, so
- * a failed load does not repeat, and a page that brought no new row does not stop
- * the next one.
+ * reply that folds into a few lines. One load for each successful read, so a
+ * failed load does not repeat. A page that brought no new row does not stop the
+ * next load, and neither does a read of the loaded pages that cancelled this one.
  */
 function useFillViewport({
   contentRef,
   scrollRef,
-  history: { loadedPages, load },
+  history: { loadedAt, load },
   enabled,
 }: {
   contentRef: RefObject<HTMLElement | null>;
@@ -355,8 +354,8 @@ function useFillViewport({
 
       if (clientHeight === 0 || scrollHeight > clientHeight) return;
 
-      if (requestedAtRef.current === loadedPages) return;
-      requestedAtRef.current = loadedPages;
+      if (requestedAtRef.current === loadedAt) return;
+      requestedAtRef.current = loadedAt;
       load();
     });
 
@@ -364,7 +363,7 @@ function useFillViewport({
     observer.observe(scroller);
 
     return () => observer.disconnect();
-  }, [contentRef, scrollRef, enabled, loadedPages, load]);
+  }, [contentRef, scrollRef, enabled, loadedAt, load]);
 }
 
 /**

@@ -52,7 +52,6 @@ import { NewChatGreeting } from "./new-chat-greeting";
 // `useChatHistorySync` (see use-chat-conversation.ts).
 const EMPTY_HISTORY: ChatHistory = {
   messages: [],
-  loadedPages: 0,
   compaction: null,
   latestRun: null,
   droppedMessages: [],
