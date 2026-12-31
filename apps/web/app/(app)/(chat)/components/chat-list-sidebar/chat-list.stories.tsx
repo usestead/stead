@@ -60,6 +60,7 @@ function chat(
     title,
     lastMessage: null,
     runningJobs: 0,
+    unseenRun: null,
     visibility: "private",
     projectId,
     workspace: { root: null, pin: null },

@@ -34,15 +34,17 @@ import { CHAT_WINDOW_SIZE } from "./paginate-messages";
 
 /**
  * Component-facing chat shape, based on the generated list contract. A
- * single-Chat read carries no job count, so `runningJobs` is optional here.
+ * single-Chat read carries no job count and no unseen Run, so both are optional
+ * here; an absent one is unknown, not zero or seen.
  */
 export type ChatResponse = Omit<
   ChatListItemResponse,
-  "lastMessage" | "ownerUserId" | "runningJobs"
+  "lastMessage" | "ownerUserId" | "runningJobs" | "unseenRun"
 > & {
   lastMessage?: string | null;
   ownerUserId?: string;
   runningJobs?: number;
+  unseenRun?: ChatListItemResponse["unseenRun"];
 };
 
 export type ChatWorkspace = ApiChatResponse["workspace"];

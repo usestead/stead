@@ -57,6 +57,7 @@ const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
     modelSelection: null,
     lastMessage: "last message",
     runningJobs: 0,
+    unseenRun: null,
   },
 };
 

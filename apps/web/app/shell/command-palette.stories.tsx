@@ -28,6 +28,7 @@ function recentChat(
     modelSelection: null,
     lastMessage: null,
     runningJobs: 0,
+    unseenRun: null,
     ...overrides,
   };
 }

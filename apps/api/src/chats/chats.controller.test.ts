@@ -106,7 +106,9 @@ describe('ChatsController', () => {
     const chatsService = {
       listChatsWithLastMessage: vi
         .fn<ChatsControllerService['listChatsWithLastMessage']>()
-        .mockResolvedValue([{ chat, lastMessage: chatMessages[1] }]),
+        .mockResolvedValue([
+          { chat, lastMessage: chatMessages[1], unseenRun: undefined },
+        ]),
       searchChats: vi.fn<ChatsControllerService['searchChats']>(),
       getChatById: vi
         .fn<ChatsControllerService['getChatById']>()

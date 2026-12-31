@@ -290,8 +290,12 @@ export function recordJobFor(n: ChangeNotification): RecordJob | undefined {
       };
     case 'run':
       return runJob(n.owner, n.run);
+    // The start and the end of a Run change the Chat's `unseenRun`. The `run`
+    // notification names no Chat; these events are in the same transactions.
     case 'run_event':
-      return undefined;
+      return n.type === 'run.created' || TERMINAL_EVENTS.has(n.type)
+        ? chatJob(n.owner, n.chat)
+        : undefined;
   }
 }
 

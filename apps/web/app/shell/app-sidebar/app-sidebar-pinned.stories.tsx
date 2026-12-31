@@ -56,6 +56,7 @@ const backgroundChat: ChatListItemResponse = {
   modelSelection: null,
   lastMessage: null,
   runningJobs: 1,
+  unseenRun: null,
 };
 
 const projectPin: PinnedItem = {

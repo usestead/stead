@@ -1780,6 +1780,59 @@
         "tags": ["chats"]
       }
     },
+    "/api/v1/chats/{id}/seen": {
+      "put": {
+        "operationId": "markChatSeen",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkChatSeenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The Run is seen, or it is not the ended latest turn Run of the Chat and nothing changed."
+          },
+          "400": {
+            "description": "Malformed chat id or runId"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found, not owned, or it holds no such Run"
+          },
+          "413": {
+            "description": "The request body is larger than the server accepts."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
     "/api/v1/me/runs": {
       "get": {
         "operationId": "listActiveRuns",
@@ -6838,6 +6891,21 @@
         },
         "required": ["selector", "effort"]
       },
+      "ChatUnseenRunResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["completed", "failed"],
+            "description": "How the Run ended; an expired Run reads as `failed`."
+          }
+        },
+        "required": ["id", "outcome"]
+      },
       "ChatListItemResponse": {
         "type": "object",
         "properties": {
@@ -6904,6 +6972,16 @@
           "runningJobs": {
             "type": "number",
             "minimum": 0
+          },
+          "unseenRun": {
+            "nullable": true,
+            "description": "The Chat's latest turn Run when it ended and the owner has not seen it; null otherwise.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChatUnseenRunResponse"
+              }
+            ]
           }
         },
         "required": [
@@ -6919,7 +6997,8 @@
           "workspaceGeneration",
           "modelSelection",
           "lastMessage",
-          "runningJobs"
+          "runningJobs",
+          "unseenRun"
         ]
       },
       "ChatSearchResultResponse": {
@@ -8533,6 +8612,18 @@
           }
         },
         "required": ["status", "reason", "line"]
+      },
+      "MarkChatSeenDto": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The ended Run that the client displayed."
+          }
+        },
+        "required": ["runId"],
+        "additionalProperties": false
       },
       "ActiveRunResponse": {
         "type": "object",

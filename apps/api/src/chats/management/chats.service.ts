@@ -29,6 +29,10 @@ import {
   type ChatReindexDispatcher,
 } from '../../search/search-reindex-dispatch.service';
 import {
+  ChatSeenMarkersRepository,
+  type UnseenRun,
+} from '../chat-seen-markers.repository';
+import {
   ChatsRepository,
   MessagesRepository,
   type ListedChat,
@@ -123,7 +127,11 @@ export class ChatsService {
       archived?: 'only' | 'with';
     } = {},
   ): Promise<
-    Array<{ chat: ListedChat; lastMessage: MessagePreview | undefined }>
+    Array<{
+      chat: ListedChat;
+      lastMessage: MessagePreview | undefined;
+      unseenRun: UnseenRun | undefined;
+    }>
   > {
     return this.tenantDb.runAs(userId, async (tx) => {
       // The preview query is many small indexed lookups; compiling its JSON
@@ -137,16 +145,19 @@ export class ChatsService {
 
       if (chatList.length === 0) return [];
 
-      const latest = await new MessagesRepository(tx).findLatestPerOwnedChat(
-        userId,
-        chatList.map((chat) => chat.id),
-      );
+      const chatIds = chatList.map((chat) => chat.id);
+
+      const [latest, unseenRuns] = await Promise.all([
+        new MessagesRepository(tx).findLatestPerOwnedChat(userId, chatIds),
+        new ChatSeenMarkersRepository(tx).findUnseenRuns(userId, chatIds),
+      ]);
 
       const latestByChat = new Map(latest.map((m) => [m.chatId, m]));
 
       return chatList.map((chat) => ({
         chat,
         lastMessage: latestByChat.get(chat.id),
+        unseenRun: unseenRuns.get(chat.id),
       }));
     });
   }

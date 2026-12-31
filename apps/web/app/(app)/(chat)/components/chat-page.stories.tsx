@@ -2833,6 +2833,7 @@ function chatCard(workspaceRoot: string): ChatListItemResponse {
     modelSelection: null,
     lastMessage: null,
     runningJobs: 0,
+    unseenRun: null,
   };
 }
 

@@ -31,13 +31,13 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each with
 
 ## 1. `unseen-chat-outcomes/api`
 
-- [ ] 1.1 Add `chat_seen_markers` to `apps/api/src/db/schema/` with forced RLS and its policies (design D3), and generate the migration with the baseline insert (D4) and the notify trigger (D5). Verify that `pnpm db:generate` then reports no change, that `db:check` passes, and that a migration test shows "The first start after the upgrade".
-- [ ] 1.2 Derive the unseen outcome for a set of Chats (D1) and add `unseenRun` to the Chat list item. Verify with integration tests for each scenario of "The Chat list item names the unseen outcome", and record the query plan and time of R2 in the PR body.
-- [ ] 1.3 Add `PUT /api/v1/chats/:id/seen` with the conditional marker write (D2). Verify with integration tests for each scenario of "The owner moves the seen marker to a named Run" and "A visit does not change the order of the Chat list".
-- [ ] 1.4 Negative isolation: verify each scenario of "The seen marker follows the owner scope of its Chat" with integration tests at the route and at the database.
-- [ ] 1.5 Send the Chat record when a Run starts or ends and when the marker moves (D5). Verify with unit tests of the record job and an integration test for each scenario of "Each open device receives a change of the unseen outcome".
-- [ ] 1.6 Regenerate OpenAPI, the live protocol, and the web client. Verify OpenAPI and AsyncAPI lint and a clean second regeneration.
-- [ ] 1.7 Add **Seen marker** and **Unseen outcome** to `docs/product/glossary.md` and create the changeset. Verify `pnpm lint:markdown`.
+- [x] 1.1 Add `chat_seen_markers` to `apps/api/src/db/schema/` with forced RLS and its policies (design D3), and generate the migration with the baseline insert (D4) and the notify trigger (D5). Verify that `pnpm db:generate` then reports no change, that `db:check` passes, and that a migration test shows "The first start after the upgrade".
+- [x] 1.2 Derive the unseen outcome for a set of Chats (D1) and add `unseenRun` to the Chat list item. Verify with integration tests for each scenario of "The Chat list item names the unseen outcome", and record the query plan and time of R2 in the PR body.
+- [x] 1.3 Add `PUT /api/v1/chats/:id/seen` with the conditional marker write (D2). Verify with integration tests for each scenario of "The owner moves the seen marker to a named Run" and "A visit does not change the order of the Chat list".
+- [x] 1.4 Negative isolation: verify each scenario of "The seen marker follows the owner scope of its Chat" with integration tests at the route and at the database.
+- [x] 1.5 Send the Chat record when a Run starts or ends and when the marker moves (D5). Verify with unit tests of the record job and an integration test for each scenario of "Each open device receives a change of the unseen outcome".
+- [x] 1.6 Regenerate OpenAPI, the live protocol, and the web client. Verify OpenAPI and AsyncAPI lint and a clean second regeneration.
+- [x] 1.7 Add **Seen marker** and **Unseen outcome** to `docs/product/glossary.md` and create the changeset. Verify `pnpm lint:markdown`.
 
 ## 2. `unseen-chat-outcomes/marks`
 

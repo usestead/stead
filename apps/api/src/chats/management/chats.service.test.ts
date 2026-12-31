@@ -25,6 +25,7 @@ import { noopReindexDispatch } from '../../testing/search-reindex-dispatch.stub'
 import { WorkspaceBindingRepository } from '../workspace-binding.repository';
 import { RunsRepository } from '../../runs/runs-repository';
 import { WriteChainsRepository } from '../../runs/write-chains-repository';
+import { ChatSeenMarkersRepository } from '../chat-seen-markers.repository';
 import { ChatsRepository, MessagesRepository } from '../chats-repository';
 import { ChatsService } from './chats.service';
 import { DroppedChatMessagesRepository } from './dropped-chat-messages.repository';
@@ -171,11 +172,17 @@ describe('ChatsService.listChatsWithLastMessage', () => {
       .spyOn(MessagesRepository.prototype, 'findLatestPerOwnedChat')
       .mockResolvedValue([preview]);
 
+    const unseenRun = { id: 'run-1', outcome: 'completed' } as const;
+
+    const findUnseen = vi
+      .spyOn(ChatSeenMarkersRepository.prototype, 'findUnseenRuns')
+      .mockResolvedValue(new Map([[chat.id, unseenRun]]));
+
     await expect(
       makeService(db).listChatsWithLastMessage(ownerUserId, {
         pinned: 'only',
       }),
-    ).resolves.toEqual([{ chat, lastMessage: preview }]);
+    ).resolves.toEqual([{ chat, lastMessage: preview, unseenRun }]);
 
     const statement = execute.mock.calls[0]?.[0];
 
@@ -186,6 +193,7 @@ describe('ChatsService.listChatsWithLastMessage', () => {
     );
     expect(findByOwner).toHaveBeenCalledWith(ownerUserId, { pinned: 'only' });
     expect(findLatest).toHaveBeenCalledWith(ownerUserId, [chat.id]);
+    expect(findUnseen).toHaveBeenCalledWith(ownerUserId, [chat.id]);
   });
 
   it('does not query previews when the filter returns no chats', async () => {

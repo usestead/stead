@@ -9,6 +9,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import { PendingChatDeliveries } from '../../chats/pending-chat-deliveries';
+import { ChatSeenMarkersRepository } from '../../chats/chat-seen-markers.repository';
 import { ChatsRepository } from '../../chats/chats-repository';
 import {
   toChatDeliveryResponse,
@@ -77,17 +78,23 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
 
   chat(owner: string, chatId: string) {
     return this.tenantDb.runAs(owner, async (tx) => {
-      const [[chat], [lastMessage], running] = await Promise.all([
+      const [[chat], [lastMessage], running, unseenRuns] = await Promise.all([
         new ChatsRepository(tx).findByOwner(owner, {
           ids: [chatId],
           archived: 'with',
         }),
         new MessagesRepository(tx).findLatestPerOwnedChat(owner, [chatId]),
         new ChatJobsRepository(tx).countRunning(owner),
+        new ChatSeenMarkersRepository(tx).findUnseenRuns(owner, [chatId]),
       ]);
 
       return chat
-        ? toChatListItemResponse(chat, lastMessage, running.get(chatId) ?? 0)
+        ? toChatListItemResponse(
+            chat,
+            lastMessage,
+            running.get(chatId) ?? 0,
+            unseenRuns.get(chatId),
+          )
         : undefined;
     });
   }

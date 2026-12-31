@@ -119,6 +119,7 @@ describe('ChangeHubService', () => {
         modelSelection: null,
         lastMessage: 'hello',
         runningJobs: 0,
+        unseenRun: null,
       },
     });
   });

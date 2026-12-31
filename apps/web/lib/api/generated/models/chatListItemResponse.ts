@@ -7,6 +7,7 @@
  */
 import type { ChatListItemResponseVisibility } from "./chatListItemResponseVisibility";
 import type { ChatModelSelectionResponse } from "./chatModelSelectionResponse";
+import type { ChatUnseenRunResponse } from "./chatUnseenRunResponse";
 import type { ChatWorkspaceResponse } from "./chatWorkspaceResponse";
 
 export interface ChatListItemResponse {
@@ -37,4 +38,9 @@ export interface ChatListItemResponse {
   lastMessage: string | null;
   /** @minimum 0 */
   runningJobs: number;
+  /**
+   * The Chat's latest turn Run when it ended and the owner has not seen it; null otherwise.
+   * @nullable
+   */
+  unseenRun: ChatUnseenRunResponse | null;
 }

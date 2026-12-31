@@ -51,6 +51,7 @@ function chatRow(
     modelSelection: null,
     lastMessage: null,
     runningJobs: 0,
+    unseenRun: null,
     ...overrides,
   };
 }

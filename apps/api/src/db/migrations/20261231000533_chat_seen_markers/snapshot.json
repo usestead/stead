@@ -1,0 +1,234 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "48bd9fef-4f44-4f54-a807-bfaead9eb0a3",
+  "prevIds": ["6e2e85b1-b6bc-46f9-8926-aa06e2a938a0"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "chat_seen_markers"],
+      "writes": [
+        "s|tbl|public.chat_seen_markers",
+        "n|tbl|public.chat_seen_markers",
+        "e|tbl|public.chat_seen_markers",
+        "n|rel|public.chat_seen_markers",
+        "n|type|public.chat_seen_markers",
+        "n|rel|public.chat_seen_markers_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_seen_markers",
+        "chat_seen_markers_chat_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_seen_markers_chat_id_idx",
+        "n|idx|public.chat_seen_markers_chat_id_idx",
+        "e|idx|public.chat_seen_markers_chat_id_idx",
+        "n|rel|public.chat_seen_markers_chat_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_seen_markers",
+        "n|sch|public",
+        "n|col|public.chat_seen_markers.chat_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "chat_seen_markers"],
+      "writes": [
+        "s|fk|public.chat_seen_markers.chat_seen_markers_user_id_users_id_fkey",
+        "n|fk|public.chat_seen_markers.chat_seen_markers_user_id_users_id_fkey",
+        "e|fk|public.chat_seen_markers.chat_seen_markers_user_id_users_id_fkey",
+        "n|con|public.chat_seen_markers.chat_seen_markers_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_seen_markers",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.chat_seen_markers.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "chat_seen_markers"],
+      "writes": [
+        "s|fk|public.chat_seen_markers.chat_seen_markers_chat_id_chats_id_fkey",
+        "n|fk|public.chat_seen_markers.chat_seen_markers_chat_id_chats_id_fkey",
+        "e|fk|public.chat_seen_markers.chat_seen_markers_chat_id_chats_id_fkey",
+        "n|con|public.chat_seen_markers.chat_seen_markers_chat_id_chats_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_seen_markers",
+        "n|sch|public",
+        "n|tbl|public.chats",
+        "n|sch|public",
+        "n|col|public.chat_seen_markers.chat_id",
+        "n|col|public.chats.id",
+        "e|uniqueness|public.chats.id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "chat_seen_markers"],
+      "writes": [
+        "s|pol|public.chat_seen_markers.chat_seen_markers_owner",
+        "n|pol|public.chat_seen_markers.chat_seen_markers_owner",
+        "e|pol|public.chat_seen_markers.chat_seen_markers_owner"
+      ],
+      "reads": [
+        "n|tbl|public.chat_seen_markers",
+        "n|sch|public",
+        "e|rls|public.chat_seen_markers"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "chat_seen_markers",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "seen_run_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "chat_seen_markers_chat_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "chat_seen_markers_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "chat_seen_markers_chat_id_chats_id_fkey",
+        "nameExplicit": false,
+        "columns": ["chat_id"],
+        "schemaTo": "public",
+        "tableTo": "chats",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "chat_seen_markers_pkey",
+        "columns": ["user_id", "chat_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_seen_markers",
+        "name": "chat_seen_markers_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "user_id = current_setting('app.current_user_id', true)",
+        "withCheck": "user_id = current_setting('app.current_user_id', true) AND chat_id IN (SELECT id FROM chats WHERE owner_user_id = current_setting('app.current_user_id', true))",
+        "entityType": "policies"
+      }
+    }
+  ]
+}

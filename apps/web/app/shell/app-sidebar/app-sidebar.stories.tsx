@@ -46,6 +46,7 @@ const PINNED_CHATS: Array<ChatListItemResponse> = PINS.map((pin, index) => ({
   modelSelection: null,
   lastMessage: null,
   runningJobs: 0,
+  unseenRun: null,
 }));
 
 // The real user, pin, and pinned-chat queries run against a stubbed fetch.

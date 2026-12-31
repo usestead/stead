@@ -236,8 +236,13 @@ export class ChatsController {
       this.chatJobs.runningCounts(userId),
     ]);
 
-    return chats.map(({ chat, lastMessage }) =>
-      toChatListItemResponse(chat, lastMessage, running.get(chat.id) ?? 0),
+    return chats.map(({ chat, lastMessage, unseenRun }) =>
+      toChatListItemResponse(
+        chat,
+        lastMessage,
+        running.get(chat.id) ?? 0,
+        unseenRun,
+      ),
     );
   }
 
