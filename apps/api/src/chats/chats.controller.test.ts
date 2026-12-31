@@ -119,6 +119,7 @@ describe('ChatsController', () => {
         .fn<ChatsControllerService['getChatMessages']>()
         .mockResolvedValue({
           messages: chatMessages,
+          hasOlder: false,
           latestRun: undefined,
           droppedMessages: [],
         }),
@@ -326,6 +327,7 @@ describe('ChatsController', () => {
     const { controller } = makeController({
       getChatMessages: vi.fn().mockResolvedValue({
         messages: [],
+        hasOlder: false,
         latestRun: undefined,
         droppedMessages: [dropped],
       }),
@@ -335,6 +337,7 @@ describe('ChatsController', () => {
       controller.getChatMessages('verified-user', chat.id, { limit: 100 }),
     ).resolves.toEqual({
       messages: [],
+      hasOlder: false,
       latestRun: null,
       droppedMessages: [dropped],
     });
@@ -1082,6 +1085,7 @@ describe('ChatsController response plumbing', () => {
     const { controller, chatsService } = makeController();
     chatsService.getChatMessages.mockResolvedValue({
       messages: [],
+      hasOlder: false,
       latestRun: undefined,
       droppedMessages: [],
     });
