@@ -158,7 +158,8 @@ crash after a send and before the job completes sends that part again. The job c
 messages name their Chat, and the division leaves room for the longest title. So `/new` or a new title
 between two parts moves no cut. A 429 enqueues the same part for
 the time that Telegram names, under the next count. The replies of two Chats can alternate. A 403 means that the owner blocked the bot, and it ends the
-reply. Each job reads the link again, so an unlink stops the parts that remain.
+reply. Each job reads the link again, so an unlink stops the parts that remain. It does not read the surface again:
+the end of the Run decided it, and a send in the web client then leaves no half of a reply on the phone.
 
 ### D8. The token stays out of text and traces
 
