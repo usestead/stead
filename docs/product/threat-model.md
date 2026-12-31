@@ -207,6 +207,12 @@ tool execution crosses to a Machine.
   confine what a process can reach.
 - The host Machine daemon gets only a base environment, so a Workspace
   declaration cannot read a worker-only variable by name.
+- `GET /api/v1/skills/mentions` reads a Machine for the owner without a Run. It
+  loads the Chat in the owner's scope first, so the Chat of another owner gives
+  404 and no Machine gets a request. It then makes the checks that a Run makes
+  for the Workspace root. The answer has no field for a path or a diagnostic.
+  The descriptions of Workspace skills are repository text, and a client must
+  show them as plain text.
 
 Owned by [Machines](operator/machines.md#threats) and the
 [`remote-machines`](../../openspec/specs/remote-machines/spec.md) and
