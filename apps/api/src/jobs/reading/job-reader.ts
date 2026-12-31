@@ -40,6 +40,7 @@ import {
   parseJobLocatorText,
   type JobLocator,
 } from '../job-locator';
+import { lostJobOutcome } from '../lost-cause';
 
 type JobsClient = Client<typeof JobService>;
 
@@ -360,18 +361,7 @@ function appendJobOutcome(lines: Array<string>, job: ChatJob): void {
 
   if (result?.outcomeUnknown !== true) return;
 
-  const causeText =
-    result.cause === 'daemon_restarted'
-      ? 'the Machine daemon restarted'
-      : result.cause === 'machine_rebooted'
-        ? 'the Machine rebooted'
-        : result.cause === 'stop_unproved'
-          ? 'the stop was not proved'
-          : 'the job ended without a result, for an unknown reason';
-
-  lines.push(
-    `outcome: unknown (${causeText}). Check the environment before you run the command again.`,
-  );
+  lines.push(lostJobOutcome(result.cause));
 }
 
 /** The intent on one line, so it cannot break a listing or record line. */
