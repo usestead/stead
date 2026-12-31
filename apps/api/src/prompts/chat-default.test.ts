@@ -13,6 +13,7 @@ import type { PromptUserInput } from '../models/model-catalog';
 import { resolveJsonSchema, safeParseArgs } from '../tools/schema-utils';
 import { searchInputSchema } from '../tools/search-tool';
 import { splitToolIntent, withToolIntent } from '../tools/tool-intent';
+import { waitTool } from '../tools/wait';
 
 /**
  * The packaged default prompt is the surface that makes personalization work
@@ -85,6 +86,48 @@ describe('packaged search tool description', () => {
       const { input } = splitToolIntent('search', args);
       expect(searchInputSchema.safeParse(input).success).toBe(true);
     }
+  });
+});
+
+describe('packaged tool recovery', () => {
+  const description = (tool: 'wait' | 'edit', withRead = false) =>
+    renderSystemPromptTemplate({
+      template: loadPackagedToolDescription(tool),
+      model: MODEL,
+      anchor: TEST_ANCHOR,
+      admittedToolIds: withRead ? [tool, 'read'] : [tool],
+    }).text;
+
+  it('shows a complete wait with its own intent and a job record, not an output', async () => {
+    const wait = description('wait');
+    const examples = [...wait.matchAll(/```json\n(.*?)\n```/gsu)];
+    const executor = waitTool.inputSchema;
+    const schema = withToolIntent('wait', await resolveJsonSchema(executor));
+
+    expect(wait).toContain(
+      'If `i` was missing, add it and repeat the wait, not the command.',
+    );
+    expect(examples).toHaveLength(1);
+
+    for (const [, json] of examples) {
+      const args: unknown = JSON.parse(json);
+      expect(safeParseArgs(schema, args).success).toBe(true);
+      const { input, intent } = splitToolIntent('wait', args);
+      expect(intent).toBe('Waiting for tests');
+      expect(safeParseArgs(schema, input).success).toBe(false);
+      expect(safeParseArgs(executor, input).success).toBe(true);
+      expect(input).toEqual({ jobs: ['job://bash-7'], timeout: 60 });
+    }
+  });
+
+  it('only suggests reading the current file when read is offered', () => {
+    expect(description('edit')).not.toContain('`read`');
+    expect(description('edit', true)).toContain(
+      'use `read` to check the current text',
+    );
+    expect(description('edit')).toContain(
+      'include unique surrounding text in both',
+    );
   });
 });
 

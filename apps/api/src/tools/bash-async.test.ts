@@ -34,7 +34,7 @@ const inputSchema = bashTool.inputSchema;
 if (!(inputSchema instanceof z.ZodType))
   throw new Error('Bash must use its strict Zod input schema');
 
-describe('host-only background fields', () => {
+describe('Bash background fields and Machine routing', () => {
   it('The background fields are accepted', () => {
     expect(
       inputSchema.parse({
@@ -56,24 +56,22 @@ describe('host-only background fields', () => {
       ).toBe(false);
     },
   );
-  it('refuses async on an ssh:// directory without starting a process', async () => {
+  it.each([
+    { async: true },
+    { async: false },
+    { unlimited: true },
+    { unlimited: false },
+  ])('refuses %j on standalone SSH', async (flags) => {
     const result = await bashTool.execute(context, {
       command: 'true',
       cwd: 'ssh://host/tmp',
-      async: true,
+      ...flags,
     });
 
     expect(result).toMatchObject({ status: 'error', type: 'invalid_input' });
     expect(result.status === 'error' ? result.message : '').toContain(
-      'Stead host',
+      'Background jobs require a configured Machine.',
     );
-    expect(
-      await bashTool.execute(context, {
-        command: 'true',
-        cwd: 'ssh://host/tmp',
-        unlimited: false,
-      }),
-    ).toMatchObject({ type: 'invalid_input' });
   });
   it('requires a string command before classifying host bash', () => {
     expect(isHostBashCall({}, context)).toBe(false);

@@ -16,5 +16,5 @@ Replace one exact unique oldText occurrence with newText in a file on the curren
 </output>
 
 <critical>
-- Missing or ambiguous oldText fails without changing the file.
+- Missing or ambiguous oldText fails without changing the file.{{#if tools.read}} Before retrying, use `read` to check the current text.{{/if}} For an ambiguous match, include unique surrounding text in both oldText and newText.
 </critical>
