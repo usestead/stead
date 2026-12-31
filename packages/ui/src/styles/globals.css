@@ -246,6 +246,19 @@
 }
 
 /*
+ * An older page moves every message below it. Containment lets the browser move a
+ * message without a walk through its content, and it keeps the real height, which
+ * the scroll anchors read. It also clips what a message draws outside its box, such
+ * as a focus ring, so it applies only where the clip can leave room for that.
+ */
+@supports (overflow-clip-margin: 1px) {
+  [data-message-key] {
+    contain: content;
+    overflow-clip-margin: 1.25rem;
+  }
+}
+
+/*
  * Streamdown defers each off-screen code block and gives it a height of 200px. A
  * block above the reader takes its real height when it nears the screen, which
  * moves the text being read by the difference: hundreds of pixels for a long one.

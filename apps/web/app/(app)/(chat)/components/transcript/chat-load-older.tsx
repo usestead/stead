@@ -405,10 +405,14 @@ function useFillViewport({
  */
 export const ChatLoadOlder = memo(function ChatLoadOlder({
   history,
+  rowsWaiting,
   streaming,
   oldestMessageKey,
 }: {
   history: OlderHistory;
+  /** Loaded rows are still on their way to the transcript, so it asks for no more
+   *  and keeps its place above them. */
+  rowsWaiting: boolean;
   /** A reply is on its way, so the transcript takes no stored rows yet. */
   streaming: boolean;
   oldestMessageKey: string | null;
@@ -427,14 +431,14 @@ export const ChatLoadOlder = memo(function ChatLoadOlder({
     sentinelRef,
     scrollRef,
     load,
-    enabled: hasOlder && escapedFromLock,
+    enabled: hasOlder && escapedFromLock && !rowsWaiting,
     armedFor: `${streaming ? "streaming" : loadedAt} ${oldestMessageKey}`,
   });
   useFillViewport({
     contentRef,
     scrollRef,
     load,
-    enabled: hasOlder && !streaming,
+    enabled: hasOlder && !streaming && !rowsWaiting,
     loadedAt,
   });
 
@@ -442,7 +446,8 @@ export const ChatLoadOlder = memo(function ChatLoadOlder({
   // first message) this box unmounts and the transcript shifts up by its
   // 32px, uncompensated — a one-time nudge at the very top of history.
   // Reserve the box once loaded-at-least-once if it ever grates.
-  if (!hasOlder) return null;
+  if (!hasOlder && !rowsWaiting) return null;
+  const busy = isLoading || rowsWaiting;
 
-  return <LoadOlderSentinel sentinelRef={sentinelRef} isLoading={isLoading} />;
+  return <LoadOlderSentinel sentinelRef={sentinelRef} isLoading={busy} />;
 });

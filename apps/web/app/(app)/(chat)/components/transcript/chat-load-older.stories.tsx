@@ -118,7 +118,12 @@ const meta = {
   // The whole history is loaded, so the sentinel itself renders nothing: what
   // these stories show is the scroll position it keeps while the transcript's
   // content grows.
-  args: { history: LOADED, streaming: false, oldestMessageKey: "m-1" },
+  args: {
+    history: LOADED,
+    rowsWaiting: false,
+    streaming: false,
+    oldestMessageKey: "m-1",
+  },
   beforeEach: () => () => {
     document.getSelection()?.removeAllRanges();
   },
@@ -275,6 +280,7 @@ const loads = fn<(answer: PageAnswer) => void>();
 /** `PagedChat` owns every prop of the component, so a control would do nothing. */
 const PAGED_ARG_TYPES = {
   history: { control: false },
+  rowsWaiting: { control: false },
   streaming: { control: false },
   oldestMessageKey: { control: false },
 } as const;
@@ -341,6 +347,7 @@ function PagedChat({
           {target ? <StopAtTarget /> : null}
           <ChatLoadOlder
             history={history}
+            rowsWaiting={false}
             streaming={replying}
             oldestMessageKey={`m-${oldest}`}
           />

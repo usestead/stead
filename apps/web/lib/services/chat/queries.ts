@@ -4,6 +4,8 @@ import {
   type QueryClient,
   type QueryFunctionContext,
   type QueryKey,
+  type QueryOptions,
+  replaceEqualDeep,
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
@@ -23,6 +25,7 @@ import type {
 } from "../../api/generated/models";
 import { getApiErrorStatus } from "../../api/errors";
 import { createAuthenticatedBrowserFetch } from "../../api/fetch";
+import { isNonNullObject } from "./context-item-envelope";
 import { groupDroppedMessages } from "./dropped-messages";
 import {
   type ChatHistory,
@@ -268,6 +271,20 @@ export function toChatHistory(
   };
 }
 
+/**
+ * Keeps what a read did not change, for the stored pages only. The library
+ * compares lists by position, so on the flattened history an older page moves
+ * every row and each one comes back as a deep copy. `toChatHistory` keeps the
+ * message of an unchanged row itself.
+ */
+const shareStoredPages: Exclude<
+  QueryOptions["structuralSharing"],
+  boolean | undefined
+> = (previous, next) =>
+  isNonNullObject(next) && "pages" in next
+    ? replaceEqualDeep(previous, next)
+    : next;
+
 export function seedChatMessagesQueryData(
   queryClient: QueryClient,
   chatId: string,
@@ -311,6 +328,7 @@ export function chatMessagesQueryOptions(
       getNextPageParam: (lastPage, _allPages, lastPageParam) =>
         olderPageParam(lastPage, lastPageParam),
       select: toChatHistory,
+      structuralSharing: shareStoredPages,
       // `error: Error` (not `unknown`) matches TanStack's own `DefaultError`
       // generic — the type both branches must agree on so this function's
       // two `infiniteQueryOptions` calls unify into one consistent return
@@ -328,6 +346,7 @@ export function chatMessagesQueryOptions(
     getNextPageParam: (lastPage, _allPages, lastPageParam) =>
       olderPageParam(lastPage, lastPageParam),
     select: toChatHistory,
+    structuralSharing: shareStoredPages,
   });
 }
 
