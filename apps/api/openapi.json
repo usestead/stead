@@ -6494,7 +6494,7 @@
           "401": {
             "description": ""
           },
-          "503": {
+          "409": {
             "description": "No bot is configured, or Stead has not reached Telegram yet."
           }
         },
