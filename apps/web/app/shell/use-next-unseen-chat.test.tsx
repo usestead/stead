@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@workspace/ui/components/sonner";
 
 import type { ChatListItemResponse } from "@/lib/api/generated/models";
+import { invalidateOwnerLists } from "@/lib/services/live/apply-live-message";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 import {
   newTestQueryClient,
@@ -79,11 +80,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function go(from = "/") {
+async function go(from = "/", client = newTestQueryClient()) {
   pathname = from;
 
   const { result } = renderHook(() => useNextUnseenChat(), {
-    wrapper: wrapperWithClient(newTestQueryClient()),
+    wrapper: wrapperWithClient(client),
   });
 
   await act(() => result.current());
@@ -105,6 +106,24 @@ describe("useNextUnseenChat", () => {
 
     await go(from);
     expect(push).toHaveBeenCalledExactlyOnceWith(`/chat/${expected}`);
+  });
+
+  it("reads a loaded list again only after a reconnect made it invalid", async () => {
+    const client = newTestQueryClient();
+    listed = [chat("c1"), chat("c2", seen)];
+    await go("/", client);
+    const reads = fetchMock.mock.calls.length;
+
+    // Live updates keep a loaded list current, so nothing is read.
+    await go("/", client);
+    expect(fetchMock.mock.calls).toHaveLength(reads);
+
+    // What ended while the client was offline is not in the loaded list.
+    listed = [chat("c1", seen), chat("c2")];
+    invalidateOwnerLists(client);
+    push.mockClear();
+    await go("/", client);
+    expect(push).toHaveBeenCalledExactlyOnceWith("/chat/c2");
   });
 
   it("stays on the page and says so when no other chat is unseen", async () => {
