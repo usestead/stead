@@ -38,17 +38,17 @@ An input preview MUST keep the shape of the input. It MUST cut each string to 20
 
 ### Requirement: The previews of a label have a limit
 
-The previews of one label together MUST be at most 4 KiB. If they exceed it, the label MUST omit first the input preview, then the strings of the output preview, and then the full output preview.
+The previews of one label together MUST be at most 4 KiB. If they exceed it, the label MUST omit content until they fit. It MUST omit first the nested values of the input, and then the strings of the output. It MUST then omit the input preview, and last the output preview.
 
 #### Scenario: A label has a limit
 
 - **WHEN** a failed `bash` call has 6 KiB of short environment values
-- **THEN** its label has no input preview
-- **AND** the closed row still shows the failure from `exitCode`
+- **THEN** its label has the command and no environment values
+- **AND** the closed row shows the command, and the failure from `exitCode`
 
 ### Requirement: The owner reads one tool body on demand
 
-`GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` MUST return the full input, output, and error text of one stored tool part. It MUST NOT return retained bytes, provider metadata, or SDK refusal fields. An unknown Chat, message, or tool call MUST give one closed not-found response. The request MUST name the Run that wrote the reply, as the history gives it. If another Run wrote the stored reply, or the reply is still running, the response MUST be the same.
+`GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` MUST return the full input, output, and error text of one stored tool part. It MUST NOT return retained bytes, provider metadata, or SDK refusal fields. An unknown Chat, message, or tool call MUST give one closed not-found response. The request MUST name the Run that the history gives for the reply, or no Run if the history gives none. If the stored reply names another Run, or is still running, the response MUST be the same.
 
 #### Scenario: The full body is returned
 
@@ -69,6 +69,11 @@ The previews of one label together MUST be at most 4 KiB. If they exceed it, the
 
 - **WHEN** a Regenerate wrote a new call with the same `toolCallId`, and a client asks for the old one
 - **THEN** the response is not found, and the old row does not show the new body
+
+#### Scenario: An old reply names no Run
+
+- **WHEN** the history gives no Run for a reply, and the owner reads one of its bodies without a Run
+- **THEN** the response has the full body
 
 #### Scenario: A running reply gives no body
 
@@ -217,7 +222,7 @@ The web MUST load older messages when the owner scrolls near the start of the lo
 
 ### Requirement: A page does not separate a reply from its message
 
-When the message that reaches the budget is a reply, the page MUST also have the message that the reply answers. This rule MUST NOT make a page larger than `limit` messages.
+When the message that reaches the budget is a reply, the page MUST also have the message that the reply answers. If the page already has `limit` messages, it MUST NOT have that message.
 
 #### Scenario: The newest reply fills the page
 
@@ -229,6 +234,11 @@ When the message that reaches the budget is a reply, the page MUST also have the
 
 - **WHEN** the first page has only the latest turn, and the owner selects Regenerate
 - **THEN** the follow-up Run starts for the message of that turn
+
+#### Scenario: The limit has priority
+
+- **WHEN** the owner requests one message, and the newest reply is larger than the budget
+- **THEN** the page has only that reply, and `hasOlder` is `true`
 
 #### Scenario: A steered reply keeps its own message
 

@@ -71,8 +71,7 @@ but it copies the header rules of about 16 renderers into the API, and each new
 tool then changes two places. Rejected on DRY.
 
 The 4 KiB limit covers the previews only, because other stored fields, such as a
-list of derived permission decisions, stay as they are. The input preview goes
-first, so `exitCode` survives and a failed command never looks successful.
+list of derived permission decisions, stay as they are. Nested input values go first, so the command and `exitCode` survive: the closed row keeps its summary, and a failed command never looks successful.
 
 A preview must never look like a result. The tool row shows a body only when
 `bodyDeferred` is absent or the body is loaded. Tool rows get an explicit
@@ -104,7 +103,7 @@ body leaves the cache after five minutes.
 
 The server reads rows newest first in small batches, projects them, and stops
 when the page holds the budget. Batches also keep the API from loading rows that
-the page does not use. A page is under 256 KiB plus one message.
+the page does not use. A page is under 256 KiB plus the message that reaches the budget and, for a reply, the message that it answers (D4).
 
 `beforeSeq` stays the cursor. The response adds `hasOlder`, from one more row than
 the page needs. Before the first production deployment the API and the web change
@@ -119,7 +118,7 @@ export, and the Regenerate warning. #2515 keeps those findings.
 
 When a reply reaches the budget, the server adds the message in its `inReplyTo`,
 which is the row before it. A steer makes the delivered message the message of the
-Run, so this holds for each segment. Every rule in the web that reads the user row
+Run, so this holds for each segment. `limit` has priority: a page that is already full by count ends with the reply. The web asks for 40 messages, so its newest page always has room. Every rule in the web that reads the user row
 then works unchanged.
 
 Alternative: match by `inReplyTo` in the web, with no user row. It touches five
@@ -149,8 +148,7 @@ Byte-bounded pages end the assumption of `chat-load-older.tsx` that a page with
 older history is taller than the screen.
 
 - The loader also runs while the content does not overflow. It waits while a reply
-  streams, because adoption then ignores stored rows, and it allows one automatic
-  load for each displayed oldest row, so a failed load cannot loop.
+  streams, because adoption then ignores stored rows, and it allows one automatic load for each number of loaded pages. A page that adds no row raises that number, so the next load can run; a failed load does not, so it cannot loop.
 - The correction after a prepend reads the real bottom lock of the scroll library,
   not its "near the bottom" value. Content that fits the screen always counts as
   near, and a linked message would leave the view.
