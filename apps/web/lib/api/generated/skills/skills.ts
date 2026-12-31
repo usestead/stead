@@ -6,9 +6,65 @@
  * OpenAPI spec version: 0.1
  */
 import type {
+  ListSkillMentionsParams,
   ListSkillsParams,
   SkillCatalogCollectionResponse,
+  SkillMentionCollectionResponse,
 } from "../models";
+
+export type listSkillMentionsError = void | void | void | void;
+
+export const getListSkillMentionsUrl = (params?: ListSkillMentionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/skills/mentions?${stringifiedParams}`
+    : `/api/v1/skills/mentions`;
+};
+
+/**
+ * @summary List the skills that a mention can load
+ */
+export const listSkillMentions = async (
+  params: ListSkillMentionsParams | undefined = undefined,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<SkillMentionCollectionResponse> => {
+  const res = await fetchFn(getListSkillMentionsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listSkillMentionsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListSkillMentionsUrl(params)} failed (${res.status})`,
+    );
+    const data: listSkillMentionsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: SkillMentionCollectionResponse = body ? JSON.parse(body) : {};
+  return data;
+};
 
 export type listSkillsError = void | void;
 
