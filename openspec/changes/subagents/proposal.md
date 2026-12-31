@@ -23,9 +23,12 @@ Chat.
 - The permission mode of the spawning Run is the ceiling of the subagent until the owner sends there.
   A subagent never gets more authority than the Run that created it.
 - Three bounds: a subagent cannot spawn, a Chat has at most `runs.maxLiveSubagents` subagents with a
-  live Run, and each spawn is charged to the shipped write chain.
-- `stop` accepts the locator of a subagent of the current Chat and stops its live Run.
-- Subagents stay out of the Chat list, the recency digest, and default Chat search. A **Subagents**
+  live Run, and each spawn is charged to the shipped write chain, which must keep a place for its
+  answer.
+- `stop` accepts the locator of a subagent of the current Chat and stops its live Run, unless the owner
+  started that Run.
+- Subagents stay out of the Chat list, the assistant's Chat listings, the recency digest, and default
+  Chat search. A **Subagents**
   section in Session details lists them with their state. A subagent's page names the Chat that
   spawned it.
 - An optional `defaults.subagentSelector` gives subagents a model or model role of their own.
@@ -67,10 +70,14 @@ Chat.
 
 - `chat-messaging`: a subagent without an owner-started Run accepts Chat-to-Chat messages under the
   mode of its spawning Run.
+- `resource-monitoring`: a monitor of such a subagent uses the same mode.
+- `background-jobs`: `stop` accepts the locator of a subagent.
+- `conversation-reads`, `chat-recency-digest`, `chat-search`: lists and a search of all Chats omit
+  subagents.
 
 ## Impact
 
-- `apps/api`: three nullable columns on `chats` with a migration, the `task` tool and its packaged
+- `apps/api`: four nullable columns on `chats` with a migration, the `task` tool and its packaged
   description, `stop` for a Chat locator, a spawn service beside the Chat writer, the first-message
   template, list and search filters, one owner route, two configuration keys, and the regenerated
   clients.

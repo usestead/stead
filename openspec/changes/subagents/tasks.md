@@ -29,20 +29,20 @@ are in layer 1, because without them each spawn would add a row to the Chat list
 
 ## 1. `subagents/spawn`
 
-- [ ] 1.1 Add the spawn columns, the composite key, the check, and the index (design D1), and generate the migration. Verify that `pnpm db:generate` then reports no change, that `db:check` passes, and "The datastore refuses a foreign spawn record" with an integration test.
+- [ ] 1.1 Add the four spawn columns, the composite key, the check, and the index (design D1), generate the migration, and write its two manual steps: the column list of `SET NULL` and the trigger column (D6). Verify that the deletion of a source Chat keeps the owner of its subagents. Verify that `pnpm db:generate` then reports no change, that `db:check` passes, and "The datastore refuses a foreign spawn record" with an integration test.
 - [ ] 1.2 Add `runs.maxLiveSubagents` and `defaults.subagentSelector` to the configuration, the loader, and the published JSON Schema. Verify with loader tests for the default, `null`, a bad value, and an unknown selector.
 - [ ] 1.3 Extend the owner-accepted mode with the mode of the spawning Run (D3). Verify each scenario of "A subagent has no more authority than its creator" and the modified `chat-messaging` scenarios with integration tests.
-- [ ] 1.4 Add the spawn to the Chat writer's transaction and the `task` tool with its packaged description (D2, D4). Verify with integration tests for "Task creates a subagent", "A subagent starts in the place of its creator", "A subagent cannot create a subagent", "The live subagents of a Chat are limited" with two concurrent calls, "A spawn is charged to the write chain", and "A spawn is not repeated after a worker failure".
+- [ ] 1.4 Add the spawn to the Chat writer's transaction and the `task` tool with its packaged description (D2, D4). Take the locks in the order of a `bash` call. Verify with integration tests for that order, for "Task creates a subagent", "A subagent starts in the place of its creator", "A subagent cannot create a subagent", "A Chat with many live subagents gets no more" with two concurrent calls, "A spawn is charged to the write chain with its answer", and "A spawn is not repeated after a worker failure".
 - [ ] 1.5 Add the subagent statement to the first message (D5). Verify the exact rendered text and both scenarios of "A subagent knows that it is one" with unit tests.
 - [ ] 1.6 Prove "The final reply returns to the creator" with integration tests that run both Chats through the worker with the scripted model.
-- [ ] 1.7 Exclude subagents from the Chat list, the recency digest, and a search of all Chats (D6). Verify each scenario of "Subagents stay out of the lists of Chats", and "Forks and public shares carry no subagents", with integration tests.
+- [ ] 1.7 Exclude subagents from the Chat list, `chat://`, a date listing, the recency digest, and a search of all Chats (D6). Verify each scenario of "Subagents stay out of the lists of Chats", and "Forks and public shares carry no subagents", with integration tests.
 - [ ] 1.8 Document `task`: a tool reference, the operator page, the example permission group, the threat model, the glossary terms, and the changeset. Verify `pnpm lint:markdown`.
 
 ## 2. `subagents/control`
 
-- [ ] 2.1 Accept a subagent's locator in `stop` (D8). Verify each scenario of "Stop ends the Run of a subagent" with integration tests.
+- [ ] 2.1 Accept a subagent's locator in `stop` without a Machine, and offer `stop` with `task` (D8). Verify each scenario of "Stop ends the Run of a subagent" with integration tests.
 - [ ] 2.2 Add `GET /chats/:chatId/subagents` and `spawnedBy` on the Chat response. Verify "The owner lists the subagents of a Chat" with integration tests, and a clean second regeneration of the clients.
-- [ ] 2.3 Send the source Chat's devices a live record when a subagent's Run changes state. Verify with a gateway integration test, including that another owner receives nothing.
+- [ ] 2.3 Send the live record of a subagent with its source Chat, and keep it out of each cached list and out of the "Reply ready" notices. Verify "Open clients follow a subagent and keep it out of the list" with a gateway integration test, including that another owner receives nothing, and with web unit tests. Verify that the deletion of the source Chat sends the released subagents.
 
 ## 3. `subagents/surfaces`
 
@@ -54,7 +54,7 @@ are in layer 1, because without them each spawn would add a row to the Chat list
 
 Create `subagents/finalize` on top of `surfaces` with `$gh-stack` before `$openspec-sync-specs` writes.
 
-- [ ] 4.1 Run `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [ ] 4.1 Run `$openspec-sync-specs`. Name the new `subagents` specification in the `spec` field of `docs/product/reference/tools/task.md`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
 - [ ] 4.2 Confirm archive readiness: every task above is checked and `openspec status --change subagents` reports all artifacts done.
 
 Archive movement follows. Then publish the finalize draft, self-review its diff, mark it ready, and

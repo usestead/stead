@@ -39,29 +39,33 @@ delivery mechanism; never raise authority.
 
 ### D1. A subagent is a Chat with a spawn record
 
-Three nullable columns on `chats` hold it: `spawned_by_chat_id`, `spawned_by_run_id`, and
-`spawned_by_tool_call_id`. A check constraint keeps the last two together. The record names the Run
+Four nullable columns on `chats` hold it: `spawned_by_chat_id`, `spawned_by_run_id`,
+`spawned_by_tool_call_id`, and `spawn_permission_mode`. A check constraint keeps the last three
+together and requires them beside the first. The record names the Run
 and the call and not only the Chat, because a Chat has many Runs
 ([map L1](https://github.com/usestead/stead/issues/1754)). A composite foreign key on
 `(spawned_by_chat_id, owner_user_id)` makes a cross-owner record impossible in the datastore (map L2).
 
-`spawned_by_chat_id` is set to null when the spawning Chat is deleted. The subagent then appears in
+`spawned_by_chat_id` is set to null when the spawning Chat is deleted. Drizzle cannot express
+`ON DELETE SET NULL (column)`, and the plain form would clear `owner_user_id` too, so the generated
+migration gets that column list by hand (Postgres 15 or later). The subagent then appears in
 the ordinary Chat list. A cascade was the alternative. It deletes work that the owner has never seen
 listed, and it has to stop live Runs of other Chats inside one deletion.
 
 `spawned_by_run_id` has no foreign key: it is provenance, and the Run leaves with its Chat. The mode
-ceiling (D3) must outlive that Run, so it is a fourth column, `spawn_permission_mode`.
+ceiling (D3) must outlive that Run, so the record stores it.
 
 A separate table was considered. A Chat has at most one spawn, every list read filters on it, and the
 row lives as long as the Chat, so columns are the plain form.
 
 ### D2. `task` is the Chat writer with a new recipient
 
-The spawn runs in the writer's transaction, in this order: admit the effect on the source Run, check
-the bounds, insert the child Chat, then call the shipped `sendChatMessage` with the prompt as a
+The spawn runs in one transaction, in this order: lock the source Chat, admit the effect on the source
+Run, check the bounds, insert the child Chat, then call the shipped `sendChatMessage` with the prompt as a
 written message. The new row needs no lock. A refusal, a full write chain, or a crash before commit
-leaves no Chat. The result is recorded in the same transaction, so recovery returns the real
-locator and never spawns twice.
+leaves no Chat. The result is recorded in the same transaction. Recovery never spawns twice: a Run
+whose worker stopped after the commit settles `outcome_unknown`, as after any native effect, and the
+answer of the subagent still arrives and starts the next Run.
 
 The child row copies the Project, the Workspace root, executor, and pin of the source Chat. It starts
 with no told state, so its first turn narrates the Workspace as any new Chat does. Its title is the
@@ -90,31 +94,47 @@ the owner's explicit act.
   terminal, under a lock on the source Chat, and refuses at `runs.maxLiveSubagents` (8 by default,
   `null` for none). Two calls of one step run at the same time, so the count needs that lock.
 - **Total.** Each spawn charges the source Run's write chain, so one owner action cannot create an
-  unbounded number.
+  unbounded number. The chain is also charged for each answer, and an answer at the limit is dropped
+  without a word to the model. A spawn therefore needs a free place for the answer of each live
+  subagent of the Chat too. Other writes on the chain can still take those places.
 
-The lock order is the source Run, the source Chat, and the write chain. A written message takes the
-source Run, the _recipient_ Chat, and the write chain. A write from Chat B to Chat A while A spawns
-waits on A's Chat row and holds only B's Run, so there is no cycle.
+The live count bounds spawns and not writes: a parent can give more work to an idle subagent at the
+limit. A Run that waits on a usage limit counts, since it holds its place until it ends.
+
+The lock order is the source Chat, the source Run, and the write chain. A Machine `bash` call takes the
+same two rows in that order, and its transaction has no retry, so a spawn in the same step must not
+hold the Run while it waits for the Chat. A written message takes its source Run, the _recipient_ Chat,
+and the write chain. A write from Chat B to Chat A while A spawns holds only B's Run, so there is no
+cycle.
 
 ### D5. What the subagent is told
 
 The first message is a `chat-message` context item with one more fact: the recipient is a subagent of
 the sender. The packaged template then says that this Chat was created for the task below, that the
 owner may not be watching it, that its final reply is returned to the sender, and that the reply must
-stand alone. It states no permission mode and grants nothing
+stand alone. A Run that a later job notice starts is a new turn and returns nothing, so the item also
+says to wait for background jobs before the final reply. Holding the relay back while a job runs was
+the alternative. It changes the relay for every Chat-to-Chat message. It states no permission mode and grants nothing
 ([`permission-modes`](../../specs/permission-modes/spec.md)). The body keeps the shipped boundary.
 
 Later messages between the two Chats use the shipped items unchanged.
 
 ### D6. Visibility
 
-The owner Chat list, the recency digest, and default Chat search exclude rows with a non-null
-`spawned_by_chat_id`. An exact `chat://` locator still reads a subagent, and a search scoped to it
+The owner Chat list, `chat://`, a date listing, the recency digest, and default Chat search exclude
+rows with a non-null `spawned_by_chat_id`. A pin is an explicit act of the owner, so the list of pins
+shows a pinned subagent. An exact `chat://` locator still reads a subagent, and a search scoped to it
 still searches it. `GET /api/v1/chats/:chatId/subagents` lists the subagents of a Chat, newest first,
 with the state of the latest Run and the unseen outcome when that field ships. It has no page: the
 write chain bounds one action, and the list shows the newest 100.
 
 The Chat response holds `spawnedBy: { chatId, title } | null`, so a subagent's page can link back.
+
+The live record loader reads through the list query. It skips the filter, so an open page of a subagent
+stays live, and the record names the source Chat. The client drops such a record from each cached list
+and raises no "Reply ready" notice for its Runs. The notify trigger watches `spawned_by_chat_id`, so
+the deletion of the source moves its subagents into each open list. Until the control layer ships, the
+loader sends nothing for a subagent.
 
 Archive does not cascade. An archived parent refuses a relay, which `chat-messaging` already records
 as dropped.
@@ -122,7 +142,8 @@ as dropped.
 ### D7. Forks and shares
 
 An owner fork copies messages, and so the locators of the original's subagents. It copies no spawn
-record: the subagents stay with the original, and the fork of a subagent is an ordinary Chat. A
+record: the subagents stay with the original, and the fork of a subagent is an ordinary Chat. Its copied first
+item still says that it is a subagent, as history keeps each stored item unchanged. A
 public share shows none of this, because a tool result and a context item are not public.
 
 ### D8. Stop
@@ -130,7 +151,9 @@ public share shows none of this, because a tool result and a context item are no
 `stop` takes `chat://<id>` beside `job://` locators. It resolves the id among the subagents of the
 current Chat only, records the shipped cancel request on the live Run, and reports the state it sees
 after the shared wait. A cancelled Run sends no relay, and the tool result tells the model so. A
-subagent with no live Run is reported as such.
+subagent with no live Run is reported as such. A Run that the owner started there is the owner's work,
+so `stop` leaves it and says so. The check for a local Machine applies to the job locators only, and
+`stop` is offered when `bash` or `task` is.
 
 ## Threats
 
@@ -158,7 +181,8 @@ subagent with no live Run is reported as such.
 
 ## Migration Plan
 
-One migration adds nullable columns, their constraints, and a partial index on the spawning Chat. No
-data step. An older worker that takes a subagent's Run ignores the columns. It refuses a message to a
+One migration adds nullable columns, their constraints, a partial index on the spawning Chat, and one
+column to the notify trigger. No data step. `unseen-chat-outcomes` adds a migration from the same
+parent: the change that merges second regenerates its snapshot. An older worker that takes a subagent's Run ignores the columns. It refuses a message to a
 subagent without an owner-started Run, so deploy workers before the API offers the tool. A rollback
 leaves the columns unused and shows subagents in the Chat list.

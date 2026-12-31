@@ -41,8 +41,10 @@ use the model selection of the source Chat.
 
 ### Requirement: The final reply returns to the creator
 
-The end of the first turn of a subagent MUST send the fallback relay or the failure notice of
-`chat-messaging` to the source Chat. No other result of `task` arrives later.
+The first turn of a subagent is the turn of a first message from the source Chat. Its end MUST follow
+the rules of `chat-messaging` for the fallback relay and the failure notice. Those rules send nothing
+for a stopped Run or for a final reply without text. The description of `task` MUST tell the model
+that a stopped subagent sends nothing.
 
 #### Scenario: The subagent completes
 
@@ -53,6 +55,11 @@ The end of the first turn of a subagent MUST send the fallback relay or the fail
 
 - **WHEN** the Run of a subagent ends `failed`
 - **THEN** the source Chat gets one failure notice
+
+#### Scenario: The owner stops the subagent
+
+- **WHEN** the owner stops the first Run of a subagent
+- **THEN** the source Chat gets no message
 
 ### Requirement: A subagent has no more authority than its creator
 
@@ -84,47 +91,62 @@ Stead MUST NOT offer `task` to a Run of a subagent. It MUST refuse such a call.
 - **WHEN** a Run of a subagent calls `task`
 - **THEN** the call is refused, and no Chat is created
 
-### Requirement: The live subagents of a Chat are limited
+### Requirement: A Chat with many live subagents gets no more
 
-`task` MUST refuse with `rate_limited` when `runs.maxLiveSubagents` subagents of the source Chat have
-a live Run. The default MUST be 8, and `null` MUST mean no limit. The limit MUST also hold for calls
-of one step that run at the same time.
+A subagent is live while it has a Run that is not terminal, a waiting Run included. `task` MUST refuse
+with `rate_limited` when `runs.maxLiveSubagents` subagents of the source Chat are live. The default
+MUST be 8, and `null` MUST mean no limit. The limit MUST also hold for calls of one step that run at
+the same time. A `write` to an idle subagent MUST NOT be refused for this limit.
 
 #### Scenario: The limit is reached
 
-- **WHEN** a Chat has 8 subagents with a live Run, and a Run of the Chat calls `task`
+- **WHEN** a Chat has 8 live subagents, and a Run of the Chat calls `task`
 - **THEN** the call returns `rate_limited` and names the limit
 
 #### Scenario: Two calls at the limit
 
-- **WHEN** a Chat has 7 subagents with a live Run, and one step calls `task` two times
+- **WHEN** a Chat has 7 live subagents, and one step calls `task` two times
 - **THEN** one call succeeds, and the other call returns `rate_limited`
 
-### Requirement: A spawn is charged to the write chain
+#### Scenario: A subagent that waits on a usage limit
 
-Each accepted `task` call MUST add one message to the write chain of the source Run. At the limit of
-the write chain, the call MUST be refused as a written message is.
+- **WHEN** the Run of a subagent is `awaiting_quota`
+- **THEN** the subagent counts as live
+
+### Requirement: A spawn is charged to the write chain with its answer
+
+Each accepted `task` call MUST add one message to the write chain of the source Run. The chain MUST
+then still have a place for the answer of each live subagent of the source Chat, the new one included.
+Without those places, `task` MUST refuse with `rate_limited`, and nothing MUST be created or charged.
 
 #### Scenario: The write chain is full
 
 - **WHEN** the write chain of the source Run holds `runs.maxWritesPerChain` messages, and the Run calls `task`
 - **THEN** the call returns `rate_limited`, and no Chat is created
 
+#### Scenario: No place for the answer
+
+- **WHEN** the limit is 100, the chain holds 99 messages, and a Run without live subagents calls `task`
+- **THEN** the call returns `rate_limited`, and the chain still holds 99 messages
+
 ### Requirement: A spawn is not repeated after a worker failure
 
-A `task` call with a recorded attempt MUST NOT run again. When the recorded attempt has a result, the
-recovered Run MUST get that result.
+A `task` call with a recorded attempt MUST NOT run again. A Run that stopped after such a call MUST
+settle as `durable-runs` specifies for a recorded native effect. The subagent MUST continue, and its
+answer MUST still reach the source Chat.
 
 #### Scenario: The worker stops after the commit
 
 - **WHEN** a worker stops after a `task` call committed, and another worker takes the Run
-- **THEN** the source Chat has one subagent for that call
+- **THEN** the source Chat has one subagent for that call, and the source Run ends `failed` with `outcome_unknown`
+- **AND** the final reply of the subagent still reaches the source Chat
 
 ### Requirement: A subagent knows that it is one
 
 The first message of a subagent MUST state that the Chat is a subagent, name the source Chat by its
-locator, and state that the final reply returns to that Chat. It MUST NOT state a permission mode. The
-prompt MUST have the boundary of a written message body.
+locator, and state that the final reply returns to that Chat. It MUST tell the model to wait for its
+background jobs before that reply, because a later Run returns nothing. It MUST NOT state a permission
+mode. The prompt MUST have the boundary of a written message body.
 
 #### Scenario: The first model request
 
@@ -139,8 +161,9 @@ prompt MUST have the boundary of a written message body.
 ### Requirement: Stop ends the Run of a subagent
 
 `stop` MUST accept the locator of a subagent of the current Chat and MUST request the cancellation of
-its live Run. A locator of any other Chat MUST return `not_found`, and the call MUST stop nothing. A
-stopped subagent sends no fallback relay.
+its live Run. It MUST NOT stop a Run that the owner started there, and MUST say so. A locator of any
+other Chat MUST return `not_found`, and the call MUST stop nothing. The stop of a subagent MUST NOT
+need a Machine. Its result MUST say that a stopped subagent sends no reply.
 
 #### Scenario: A Run stops its subagent
 
@@ -152,11 +175,17 @@ stopped subagent sends no fallback relay.
 - **WHEN** a Run calls `stop` with the locator of a Chat that it did not create
 - **THEN** the call returns `not_found`, and the Run of that Chat continues
 
+#### Scenario: The owner took over
+
+- **WHEN** the owner sent a message in a subagent, and a Run of the source Chat calls `stop` with its locator
+- **THEN** the Run that the owner started continues, and the result says that the owner is at work there
+
 ### Requirement: Subagents stay out of the lists of Chats
 
-The Chat list, the recency digest, and a search of all Chats MUST omit a Chat while the Chat that
-created it exists. An exact locator MUST still read it. When the owner deletes the source Chat, its
-subagents MUST appear in the Chat list.
+These lists MUST omit a Chat while the Chat that created it exists: the Chat list, `chat://`, a date
+listing, the recency digest, and a search of all Chats. An exact locator MUST still read it, and a pin
+that the owner set MUST still show it. When the owner deletes the source Chat, its subagents MUST
+appear in those lists.
 
 #### Scenario: The Chat list
 
@@ -167,6 +196,23 @@ subagents MUST appear in the Chat list.
 
 - **WHEN** the owner deletes the source Chat
 - **THEN** the Chat list holds its subagents, and a live Run of a subagent continues
+
+### Requirement: Open clients follow a subagent and keep it out of the list
+
+The live record of a subagent MUST reach the clients of its owner and MUST name the source Chat. A
+client MUST NOT add such a record to a Chat list. When the source Chat is deleted, the live record MUST
+no longer name it. The end of a Run of a subagent MUST raise no "Reply ready" notice, because the
+source Chat gets the result.
+
+#### Scenario: A subagent changes while two devices are open
+
+- **WHEN** the title of a subagent changes, one device shows its page, and another device shows the Chat list
+- **THEN** the page shows the new title, and the list gets no row
+
+#### Scenario: Eight subagents complete
+
+- **WHEN** eight subagents of a Chat complete while the owner looks at another Chat
+- **THEN** the owner gets no notice for a subagent
 
 ### Requirement: The owner lists the subagents of a Chat
 
