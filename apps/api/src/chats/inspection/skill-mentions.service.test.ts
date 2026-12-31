@@ -367,6 +367,17 @@ describe('SkillMentionsService with a source it could not read', () => {
     });
   });
 
+  it('reads no source after the root check got no answer', async () => {
+    const connector = remoteMachine({
+      openFailure: () => 'connection refused',
+    });
+
+    const request = vi.spyOn(connector, 'request');
+    const { service } = serviceFor({ connector });
+    await service.list(OWNER, CHAT_ID);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
   it('includes the connect in the deadline', async () => {
     const deadline = new AbortController();
 

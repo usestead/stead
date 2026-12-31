@@ -59,8 +59,8 @@ function workspaceEntryCall(path: string) {
  * The operator gates of a bound root: `enter_workspace` must be allowlisted,
  * and the saved policy must allow the root (design D7). Both re-checks decide
  * on the canonical locator and keep a reject's effect in every spelling of the
- * same path: the root's decoded absolute path, and the stored text when it
- * differs (a bare legacy root, another percent spelling).
+ * same path: the root's decoded absolute path, and the stored text, which can
+ * be a bare legacy root or have another percent spelling.
  */
 export function rootDetachReason(
   params: {
@@ -75,18 +75,16 @@ export function rootDetachReason(
   if (!params.toolAllowlist.includes('enter_workspace'))
     return 'tool_not_allowed';
 
-  const rejectTexts = [workspaceEntryCall(bound.path)];
-
-  if (params.root !== bound.path && params.root !== bound.locator)
-    rejectTexts.push(workspaceEntryCall(params.root));
-
   const decision = decidePermission(
     params.permissionPolicy,
     params.mode,
     (evaluate) =>
       evaluateCanonicalWithRejectTexts(evaluate, {
         canonical: workspaceEntryCall(bound.locator),
-        rejectTexts,
+        rejectTexts: [
+          workspaceEntryCall(bound.path),
+          workspaceEntryCall(params.root),
+        ],
       }),
   );
 
