@@ -42,7 +42,7 @@ The scenarios of `composer-completion` are the acceptance of #1671 and #1672, an
 ## 4. `composer-completion/paths`
 
 - [ ] 4.1 Move the marker parser to `@workspace/runtime-safety` with its tests, and add the marker at the caret. Verify that the API tests of the imports pass without a change of their cases, with the property test of 1.1 for markers.
-- [ ] 4.2 Add the path route with its checks, bounds, and rate limit (D9). Verify each scenario of "An owner can search the paths of the Workspace of a Chat" over HTTP, with another owner and an offline Machine.
+- [ ] 4.2 Add the path route with its fuzzy match, checks, bounds, and rate limit (D9). Verify each scenario of "An owner can search the paths of the Workspace of a Chat" over HTTP, with another owner and an offline Machine.
 - [ ] 4.3 Add the list after `@`. Verify each scenario of "An at sign offers the paths of the Workspace" with stories, and with a browser test that a chosen file is imported by the send.
 - [ ] 4.4 Update the reference pages, the threat model, and the changeset. Verify `pnpm lint:markdown`.
 
