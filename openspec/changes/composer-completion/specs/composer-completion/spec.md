@@ -101,6 +101,11 @@ a marker that the API reads as that file. A choice of a directory MUST keep the 
 relative to that root. It MUST ignore the letter case. It MUST leave out what the walk policy skips and what the
 `read` rules reject. It MUST say when the result is not complete.
 
+#### Scenario: Letters of a name in order
+
+- **WHEN** the query is `chattr` and the Workspace holds `docs/chat-transcript.md`
+- **THEN** the result holds `docs/chat-transcript.md`
+
 #### Scenario: The letter case
 
 - **WHEN** the query is `readme` and the root holds `README.md`
