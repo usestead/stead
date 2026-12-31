@@ -282,6 +282,8 @@ describe('interrupt fate (run-steering D7)', () => {
   it('Chat link writes finish although they are read-only', () => {
     expect(fateOfId('link')).toBe('finish');
     expect(fateOfId('unlink')).toBe('finish');
+    expect(fateOfId('schedule')).toBe('finish');
+    expect(fateOfId('unschedule')).toBe('finish');
   });
 
   it('A report finishes although it is read-only', () => {

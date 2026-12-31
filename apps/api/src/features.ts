@@ -5,6 +5,7 @@ import { jobsFeature } from './jobs/jobs.feature';
 import { knowledgeFeature } from './knowledge/knowledge.feature';
 import { mediaFeature } from './media/media.feature';
 import { projectsFeature } from './projects/projects.feature';
+import { schedulesFeature } from './schedules/schedules.feature';
 import { skillsFeature } from './skills/skills.feature';
 import { sshFeature } from './ssh/ssh.feature';
 import { globFeature } from './tools/glob.feature';
@@ -25,6 +26,7 @@ export const BUILT_IN_FEATURES: ReadonlyArray<Feature> = [
   webSearchFeature,
   chatsFeature,
   jobsFeature,
+  schedulesFeature,
   mediaFeature,
   projectsFeature,
   skillsFeature,

@@ -41,6 +41,13 @@ import {
 
 type ChatOwner = Pick<ChatJob, 'chatId' | 'ownerUserId'>;
 
+type HostRunStart = {
+  readonly origin: Run['origin'];
+  readonly writeChainId?: string | undefined;
+  /** What the host message holds from its creation, by the id of its Run. */
+  readonly parts?: (runId: string) => Array<unknown>;
+};
+
 @Injectable()
 export class JobNoticeRunService {
   constructor(
@@ -264,7 +271,7 @@ export class JobNoticeRunService {
     tx: Db,
     owner: ChatOwner,
     resolved: ResolvedSendSettings,
-    start: { origin: Run['origin']; writeChainId?: string | undefined },
+    { parts, ...start }: HostRunStart,
   ): Promise<RunJob & { userMessage: RunUserMessage }> {
     // Both derived starters keep the Owner's choice and clear any dropped hold.
     await storeSelectionUpdate(
@@ -273,12 +280,14 @@ export class JobNoticeRunService {
       resolved,
     );
 
+    const targetRunId = randomUUID();
+
     const message = await new MessagesRepository(tx).create({
       id: randomUUID(),
       chatId: owner.chatId,
       role: 'user',
       senderUserId: null,
-      parts: [],
+      parts: parts?.(targetRunId) ?? [],
     });
 
     const { run } = await createRunForMessage(
@@ -288,7 +297,7 @@ export class JobNoticeRunService {
         chatId: owner.chatId,
         ...runSelectionFields(resolved),
         ...start,
-        targetRunId: randomUUID(),
+        targetRunId,
       },
       message,
     );

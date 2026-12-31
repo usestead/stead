@@ -21,6 +21,8 @@ describe('BUILT_IN_FEATURES', () => {
       'exit_workspace',
       'glob',
       'web_search',
+      'schedule',
+      'unschedule',
     ]);
   });
 

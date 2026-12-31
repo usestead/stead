@@ -308,7 +308,16 @@ describe('loadInstanceConfig — file presence', () => {
       ...BUILT_IN_DEFAULTS,
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['search', 'wait', 'monitor', 'link', 'unlink', 'report'],
+        allowed: [
+          'search',
+          'wait',
+          'monitor',
+          'link',
+          'unlink',
+          'report',
+          'schedule',
+          'unschedule',
+        ],
         // The built-in defaults hold no adapters: the loader resolves them
         // from the installed point.
         webAdapters: resolveBuiltInWebAdapters(),

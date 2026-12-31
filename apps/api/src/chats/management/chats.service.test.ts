@@ -835,7 +835,6 @@ describe('ChatsService message windows, updates and forks', () => {
       workspaceGeneration: 0,
       workspacePin: null,
       artifactSeq: 0,
-      scheduleSeq: 0,
     };
 
     it('copies the whole chat, renumbering seq from 1 and remapping in-reply-to edges', async () => {

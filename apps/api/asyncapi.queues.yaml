@@ -129,6 +129,20 @@ channels:
     messages:
       cronTick:
         $ref: '#/components/messages/cronTick'
+  schedulesLook:
+    address: schedules.look
+    title: Look for due schedules
+    description: |
+      A pg-boss cron tick every minute that starts a Run for each schedule that
+      is due in an idle Chat. The schedules hold their own state, so a lost tick
+      or an empty queue loses nothing: the next tick finds the same rows. A
+      process whose worker profile has no `runs` group registers nothing for it.
+    x-stead-queue:
+      retryLimit: 0
+      deadLetter: false
+    messages:
+      cronTick:
+        $ref: '#/components/messages/cronTick'
   machinesProbe:
     address: machines.probe
     title: Machine status probe
@@ -274,6 +288,16 @@ operations:
     channel:
       $ref: '#/channels/sessionsCleanup'
     summary: A worker deletes expired sessions.
+  scheduleSchedulesLook:
+    action: send
+    channel:
+      $ref: '#/channels/schedulesLook'
+    summary: pg-boss's scheduler sends the cron tick; Stead code only registers the schedule.
+  consumeSchedulesLook:
+    action: receive
+    channel:
+      $ref: '#/channels/schedulesLook'
+    summary: A runs worker starts the Runs of due schedules.
   scheduleMachinesProbe:
     action: send
     channel:

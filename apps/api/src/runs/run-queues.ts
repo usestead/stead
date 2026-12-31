@@ -10,6 +10,7 @@
 import { type SteadConfig } from '../instance-config/stead-config';
 import {
   chatMessageRepliesChannel,
+  schedulesLookChannel,
   runsChannel,
   type ChatMessageReplyJob,
   type RunJob,
@@ -32,6 +33,12 @@ export const CHAT_MESSAGE_REPLIES_QUEUE = defineQueue<ChatMessageReplyJob>({
   name: chatMessageRepliesChannel.address,
   options: chatMessageRepliesChannel.options,
   parse: (data) => chatMessageRepliesChannel.payload.parse(data),
+});
+
+/** The minute tick of the look for due schedules; it carries nothing. */
+export const SCHEDULES_LOOK_QUEUE = defineQueue({
+  name: schedulesLookChannel.address,
+  options: schedulesLookChannel.options,
 });
 
 /**

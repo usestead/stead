@@ -19,7 +19,9 @@ describe('an instant', () => {
     expect(at('2027-07-08T15:00')).toMatchObject({
       nextAt: new Date('2027-07-08T13:00:00Z'),
     });
-    expect(at('2027-01-01T00:30', 'Pacific/Kiritimati')).toBe('invalid_time');
+    expect(at('2027-01-01T00:30', 'Pacific/Kiritimati')).toEqual({
+      refusal: 'invalid_time',
+    });
     expect(at('2027-01-02T00:30', 'Pacific/Kiritimati')).toMatchObject({
       nextAt: new Date('2027-01-01T10:30:00Z'),
     });
@@ -33,14 +35,14 @@ describe('an instant', () => {
   });
 
   it('is after now and at most 366 days away', () => {
-    expect(at('2027-01-01T10:00')).toBe('invalid_time');
+    expect(at('2027-01-01T10:00')).toEqual({ refusal: 'invalid_time' });
     expect(at('2027-01-01T10:01')).toMatchObject({
       nextAt: new Date('2027-01-01T09:01:00Z'),
     });
     expect(at('2028-01-02T10:00')).toMatchObject({
       nextAt: new Date('2028-01-02T09:00:00Z'),
     });
-    expect(at('2028-01-02T10:01')).toBe('invalid_time');
+    expect(at('2028-01-02T10:01')).toEqual({ refusal: 'invalid_time' });
   });
 
   it.each([
@@ -54,11 +56,11 @@ describe('an instant', () => {
     'tomorrow',
     '',
   ])('refuses %j', (time) => {
-    expect(at(time)).toBe('invalid_time');
+    expect(at(time)).toEqual({ refusal: 'invalid_time' });
   });
 
   it('refuses a time that a clock change skips, and takes the first of two', () => {
-    expect(at('2027-03-28T02:30', BERLIN)).toBe('invalid_time');
+    expect(at('2027-03-28T02:30', BERLIN)).toEqual({ refusal: 'invalid_time' });
     expect(at('2027-03-28T03:00', BERLIN)).toMatchObject({
       nextAt: new Date('2027-03-28T01:00:00Z'),
     });
@@ -95,7 +97,7 @@ describe('a cron expression', () => {
     '0 8 30 2 *',
     '0 8 ? * *',
   ])('refuses %j', (expression) => {
-    expect(cron(expression)).toBe('invalid_time');
+    expect(cron(expression)).toEqual({ refusal: 'invalid_time' });
   });
 
   it.each([
@@ -109,7 +111,10 @@ describe('a cron expression', () => {
     ['10,55 * * * *', false],
     ['7 * * * *', false],
   ])('judges the gap of %s', (expression, refused) => {
-    expect(cron(expression) === 'too_frequent').toBe(refused);
+    const outcome = cron(expression);
+    expect('refusal' in outcome ? outcome.refusal : undefined).toBe(
+      refused ? 'too_frequent' : undefined,
+    );
   });
 
   it('lets no expression through whose real times are close', () => {
@@ -129,7 +134,7 @@ describe('a cron expression', () => {
       const step = 1 + next(12);
       const expression = `${minutes.join(',')} */${step} * * ${next(2) ? '*' : '1-5'}`;
 
-      if (cron(expression, BERLIN) === 'too_frequent') continue;
+      if ('refusal' in cron(expression, BERLIN)) continue;
 
       accepted += 1;
       let last = new Date('2027-03-27T20:00:00Z');
@@ -204,9 +209,11 @@ describe('a cron expression', () => {
 
 it('takes exactly one rule, and a zone that exists', () => {
   const both = { at: '2027-01-08T15:00', cron: '0 8 * * *', timeZone: MADRID };
-  expect(resolveTimeRule(both, NOW)).toBe('invalid_time');
-  expect(resolveTimeRule({ timeZone: MADRID }, NOW)).toBe('invalid_time');
+  expect(resolveTimeRule(both, NOW)).toEqual({ refusal: 'invalid_time' });
+  expect(resolveTimeRule({ timeZone: MADRID }, NOW)).toEqual({
+    refusal: 'invalid_time',
+  });
 
   for (const zone of ['Europe/Atlantis', '+02:00', ''])
-    expect(cron('0 8 * * *', zone)).toBe('invalid_time_zone');
+    expect(cron('0 8 * * *', zone)).toEqual({ refusal: 'invalid_time_zone' });
 });

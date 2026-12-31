@@ -36,8 +36,8 @@ type TimeInput = {
 export function resolveTimeRule(
   { at, cron, timeZone }: TimeInput,
   now: Date,
-): { rule: TimeRule; nextAt: Date } | TimeRefusal {
-  if (!isKnownZone(timeZone)) return 'invalid_time_zone';
+): { rule: TimeRule; nextAt: Date } | { refusal: TimeRefusal } {
+  if (!isKnownZone(timeZone)) return { refusal: 'invalid_time_zone' };
 
   if (at !== undefined && cron === undefined) {
     const nextAt = instantOf(at, timeZone);
@@ -46,18 +46,19 @@ export function resolveTimeRule(
       nextAt > now &&
       nextAt.getTime() - now.getTime() <= MAX_AHEAD_MS
       ? { rule: { at: at.replace(' ', 'T'), cron: null }, nextAt }
-      : 'invalid_time';
+      : { refusal: 'invalid_time' };
   }
 
-  if (cron === undefined || at !== undefined) return 'invalid_time';
+  if (cron === undefined || at !== undefined)
+    return { refusal: 'invalid_time' };
 
   const expression = cron.trim().replaceAll(/\s+/gu, ' ');
   const nextAt = nextCronTime(expression, timeZone, now, now);
 
-  if (nextAt === undefined) return 'invalid_time';
+  if (nextAt === undefined) return { refusal: 'invalid_time' };
 
   return hasCloseMinutes(expression)
-    ? 'too_frequent'
+    ? { refusal: 'too_frequent' }
     : { rule: { at: null, cron: expression }, nextAt };
 }
 

@@ -16,6 +16,8 @@ export const TOOL_PROMPT_IDS = [
   'monitor',
   'link',
   'unlink',
+  'schedule',
+  'unschedule',
   'report',
   'glob',
 ] as const;

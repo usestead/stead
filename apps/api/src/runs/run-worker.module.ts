@@ -79,6 +79,8 @@ import { ChatMessageReplyWorker } from './chat-messages/chat-message-reply.worke
 import { ChatMessageWriter } from './chat-messages/chat-message-writer.service';
 import { MessageRunService } from './chat-messages/message-run.service';
 import { MonitorRunService } from './monitor-run.service';
+import { ScheduleLookWorker } from './schedules/schedule-look.worker';
+import { ScheduleRunService } from './schedules/schedule-run.service';
 import { MonitorRegistry, createMonitorSources } from './monitor-registry';
 import { MonitorService } from './monitor.service';
 import { MONITOR_SOURCES } from './monitor-source';
@@ -205,6 +207,8 @@ export const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
     ChatMessageWriter,
     ChatMessageReplyService,
     ChatMessageReplyWorker,
+    ScheduleRunService,
+    ScheduleLookWorker,
     MonitorRunService,
     BashMonitorService,
     {
