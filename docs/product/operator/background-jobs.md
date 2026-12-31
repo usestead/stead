@@ -128,7 +128,8 @@ Each winning job settlement creates one pending notice in the same transaction,
 including a `lost` settlement found on touch. A notice joins pending `steer` and
 `interrupt` items at the next ordered boundary of the currently executing Run;
 only that Run receives the signal. A notice-only boundary delivery creates a
-host trigger with user role, no sender, and no stored content. Its job context
+host trigger with user role, no sender, and no stored content. (The trigger of a
+[schedule](../reference/tools/schedule.md) stores its instruction.) Its job context
 is authored at dispatch, not saved in the trigger row. See the
 [job locator](../reference/locators/job.md#pending-notices) and
 [stop tool](../reference/tools/stop.md#behavior) for the reference contract.

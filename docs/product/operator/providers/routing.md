@@ -265,7 +265,8 @@ candidate of its model role. The switch writes a fallback hold, and the next
 model answers after a boundary that names the failure.
 
 Automatic failover is controlled by `failover`, whose default cells are off.
-The matrix has two Run origins, `owner` and `agent`, and three failure groups:
+The matrix has three Run origins, `owner`, `agent`, and `schedule`, and three
+failure groups:
 `availability` (`overloaded`, `server_error`, `unreachable`,
 `first_token_timeout`, `stream_broken`), `access` (`auth`, `billing`,
 `model_not_found`), and `quota` (`quota_exhausted`, or `rate_limited` with a

@@ -80,7 +80,7 @@ _Avoid_: system message
 
 **Host trigger**:
 The host message that starts a Run with no owner message, such as one for a
-background job's result or a Chat-to-Chat message.
+background job's result, a Chat-to-Chat message, or a due schedule.
 
 **Chat-to-Chat message**:
 Something that Stead delivers from one Chat to another Chat of the same owner:
@@ -182,8 +182,9 @@ A terminal status never changes.
 
 **Run origin**:
 What started a Run: the owner (`owner`, for a send, Continue, Regenerate, or
-queued item), a Chat-to-Chat message of another Run (`agent`), or, once automations ship, a schedule or
-an event. A job-notice Run takes the origin of the Run that started the job.
+queued item), a Chat-to-Chat message of another Run (`agent`), or a due
+schedule (`schedule`). A job-notice Run takes the origin of the Run that started
+the job.
 _Avoid_: trigger, initiator
 
 **Source Run**:
@@ -298,6 +299,12 @@ output and is separate from the Job notice.
 The record a background job's settlement creates for its Chat, delivered to
 the live Run or, for a `succeeded`, `failed`, or `timed_out` job on an idle
 Chat, to a new one.
+
+**Schedule**:
+An instruction with a time rule, owned by one Chat. When it is due and the Chat
+is idle, Stead starts a Run there that receives the instruction. The assistant
+makes it when the owner asks, and the owner can pause or delete it.
+_Avoid_: automation, cron job, reminder, routine, task
 
 **Backgrounding**:
 Moving a running host `bash` command into a background job, on request or
@@ -884,8 +891,8 @@ _Avoid_: fallback (for the act), reroute
 
 **Failover policy**:
 The instance matrix and per-role cell overrides that control automatic
-switches by Run origin (`owner` or `agent`) and failure group (`availability`,
-`access`, or `quota`). Cells default to off. A threshold quota cell can wait for
+switches by Run origin (`owner`, `agent`, or `schedule`) and failure group
+(`availability`, `access`, or `quota`). Cells default to off. A threshold quota cell can wait for
 nearby resets; a role can allow paid fallback candidates.
 
 **Fallback hold**:

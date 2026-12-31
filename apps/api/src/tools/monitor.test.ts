@@ -110,10 +110,6 @@ describe('monitor tool admission', () => {
     ['unavailable', 'A live capture baseline is unavailable.'],
     ['permission_denied', 'The monitor or its source is not permitted.'],
     ['source_changed', 'The source changed while Stead took a baseline.'],
-    [
-      'not_allowed',
-      'A Run that a schedule started cannot watch anything. State in your reply what the owner can watch.',
-    ],
   ] as const)('reports %s without watch metadata', async (state, message) => {
     const { value, admission } = context(true);
 
@@ -122,6 +118,25 @@ describe('monitor tool admission', () => {
       status: 'error',
       type: state,
       message,
+    });
+  });
+
+  it('tells a Run that a schedule started what to do instead', async () => {
+    const { value } = context(true);
+    await expect(
+      monitorTool.execute(
+        {
+          ...value,
+          attachMonitor: () =>
+            Promise.resolve({ status: 'error', type: 'not_allowed' }),
+        },
+        input,
+      ),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'not_allowed',
+      message:
+        'A Run that a schedule started cannot watch anything. State in your reply what the owner can watch.',
     });
   });
 
