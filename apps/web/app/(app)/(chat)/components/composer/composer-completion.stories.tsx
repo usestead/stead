@@ -306,6 +306,7 @@ export const SlashListsCommands: Story = {
     ).toBeVisible();
     await expect(canvas.getByText("2 commands.")).toBeInTheDocument();
     await expect(canvas.getByRole("textbox")).toBe(input);
+    await expect(screen.queryByRole("dialog")).toBeNull();
     await expect(input).toHaveFocus();
     await expect(input).toHaveAttribute("aria-autocomplete", "list");
     await expect(input).toHaveAttribute("aria-controls", list.id);
@@ -668,7 +669,7 @@ export const NoSkillsNoList: Story = {
     );
     await expect(requests()).toHaveLength(1);
     await expect(input).not.toHaveAttribute("aria-activedescendant");
-    await noList();
+    await expect(screen.queryByRole("group", { name: "Skills" })).toBeNull();
   },
 };
 
@@ -886,7 +887,7 @@ export const CompositionKeepsItsKeys: Story = {
       ]).toEqual([key, true]);
     }
 
-    await expect(fireEvent.keyDown(input, { key: "Tab", keyCode: 229 })).toBe(
+    await expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBe(
       true,
     );
     await expect(highlighted().id).toBe(first);
@@ -1081,7 +1082,7 @@ export const DescriptionIsPlainText: Story = {
 
 /**
  * A locked composer, as in an archived Chat, takes no text and so opens no
- * list; one that is open closes for good.
+ * list.
  *
  * @summary a locked composer has no list
  */
@@ -1093,5 +1094,48 @@ export const LockedComposerHasNoList: Story = {
     await userEvent.type(input, "/");
     await expect(input).toHaveValue("");
     await noList();
+  },
+};
+
+/** Locks the composer at the submit, as a create does, until it fails. */
+let failCreate: () => void = () => {};
+
+function CreatingComposer(args: ComponentProps<typeof ChatComposer>) {
+  const [creating, setCreating] = useState(false);
+
+  return (
+    <DraftingComposer
+      {...args}
+      disabled={creating}
+      onSubmit={(event) => {
+        event.preventDefault();
+        failCreate = () => setCreating(false);
+        setCreating(true);
+      }}
+    />
+  );
+}
+
+/**
+ * A failed create unlocks the composer with the same draft. That is no change
+ * of the text by the owner, so the list stays closed.
+ *
+ * @summary a failed create does not open the list again
+ */
+export const FailedCreateKeepsTheListClosed: Story = {
+  tags: ["ai-generated"],
+  args: { chatStored: false, location: IN_DIRECTORY },
+  render: (args) => <CreatingComposer {...args} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(field(canvas), "$review");
+    await openList("Skills");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(field(canvas)).toBeDisabled());
+    await noList();
+
+    failCreate();
+    await waitFor(() => expect(field(canvas)).toBeEnabled());
+    await expect(field(canvas)).toHaveValue("$review");
+    await expect(screen.queryByRole("listbox")).toBeNull();
   },
 };

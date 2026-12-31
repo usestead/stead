@@ -86,7 +86,10 @@ function promptKeyDown({
     if (e.defaultPrevented) return;
 
     // Alt+Enter chords are never the composer's: a recorded shortcut may own one.
-    if (e.key !== "Enter" || e.altKey || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || e.altKey) return;
+
+    // Safari reports the Enter that confirms a composition only by its code.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
 
     // Exactly Mod+Enter, the fixed chord it is declared as: with Shift or
     // Alt added the keys may be a recorded shortcut, which the dispatcher
