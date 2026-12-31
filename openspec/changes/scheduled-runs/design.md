@@ -119,10 +119,13 @@ never meet, such as `0,50 8,20 * * *`. It is simple, and it never lets a close p
 
 ### D6. Who makes one
 
-Only a Run with the origin `owner`, or one that an owner message reached. A schedule that makes schedules would
-let one instruction grow without the owner. Hermes and OpenClaw have the same limit. A steer such as "do this at
-9 from now on" is an owner request, so that Run can do it. A delivered
-message of the owner for that Run is the proof, and a command is none.
+Only a Run that the owner started with a send, a Continue, or a Regenerate, or one that an owner message
+reached. A schedule that makes schedules would let one instruction grow without the owner. Hermes and OpenClaw
+have the same limit. The origin `owner` is no proof, because a monitor wakes such a Run too
+([#2496](https://github.com/usestead/stead/issues/2496)), and the job notice of an owner Run starts one. The
+sender of the first message of the Run is the proof. A steer such as "do this at 9 from now on" is an owner
+request, so that Run can do it. A delivered message of the owner for that Run is the proof then, and a command
+is none.
 
 Each Run can remove a schedule, because "stop when the release is out" is a normal instruction.
 
