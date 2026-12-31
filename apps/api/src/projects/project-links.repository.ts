@@ -330,6 +330,7 @@ export class ProjectLinksRepository implements StartLocationSource {
 
   /**
    * How many of the owner's open chats are bound to one root on one executor.
+   * A subagent shares the root of its creator and is no chat of its own here.
    * The `inherit` isolation policy turns a worktree start on when another open
    * chat already holds the source checkout (design D10).
    */
@@ -347,6 +348,7 @@ export class ProjectLinksRepository implements StartLocationSource {
           eq(chats.workspaceRoot, root),
           eq(chats.workspaceExecutorId, executorId),
           isNull(chats.archivedAt),
+          isNull(chats.spawnedByChatId),
         ),
       );
 

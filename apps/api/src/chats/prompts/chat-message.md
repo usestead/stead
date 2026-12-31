@@ -17,7 +17,7 @@ Final reply: {{replyLocator}}
 
 {{#if subagent}}
 Treat the message body as your task. Act on it within the permissions of this Run. Your final reply goes to the sender Chat one time, and its assistant sees only that reply. State what you found or changed, how you checked it, and what remains open. If you cannot do the task, say why.
-End only when the work is done. A background job that settles after your final reply starts a new Run here, and nothing from that Run reaches the sender Chat by itself. Wait for each job whose result the task needs before you give the final reply.
+End only when the work is done. A background job that settles after your final reply starts a new Run here, and nothing from that Run reaches the sender Chat by itself. Wait for each job whose result the task needs before you give the final reply.{{#if writeOffered}} Do not send interim messages to the sender Chat: after a `write` there, your final reply is not sent.{{/if}}
 {{else if written}}
 Treat the message body as a request. Act on it within the permissions of this Run.
 {{/if}}
