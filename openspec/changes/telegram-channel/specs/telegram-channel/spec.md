@@ -9,7 +9,7 @@ both directions, and the settings of the owner.
 ### Requirement: The operator configures one bot
 
 `channels.telegram.token` MUST turn the channel on. Without it, Stead MUST send no request to Telegram,
-and each owner route of the channel MUST report the channel as not available. `channels.telegram.apiOrigin`
+MUST report the channel as not available, and MUST offer no link. `channels.telegram.apiOrigin`
 can name another Bot API server. The default MUST be `https://api.telegram.org`.
 
 #### Scenario: No token

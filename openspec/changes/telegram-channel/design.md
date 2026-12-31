@@ -93,13 +93,13 @@ another owner is refused, and `/unlink` frees it.
 
 ### D4. Tables and policies
 
-| Table                     | Key and constraints                                                                                                  | Policies                                                        |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `telegram_bots`           | bot id; username, `next_offset`, revision, failure count                                                             | all commands with the marker                                    |
-| `telegram_links`          | owner; unique identity with a cascading foreign key on identity and owner; current Chat, set null when it is deleted | all commands for the owner                                      |
-| `telegram_link_codes`     | owner, so a new code replaces the last; unique hash; expiry                                                          | all commands for the owner, and `SELECT` with the marker        |
-| `external_identities`     | as shipped                                                                                                           | as shipped, and `SELECT` of the provider `telegram` with marker |
-| `chats` (`owner_surface`) | `web` or `telegram`, default `web`                                                                                   | as shipped                                                      |
+| Table                     | Key and constraints                                                                                           | Policies                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `telegram_bots`           | bot id; username, `next_offset`, revision, failure count                                                      | all commands with the marker                                    |
+| `telegram_links`          | owner; unique identity with a cascading foreign key on identity and owner; current Chat without a foreign key | all commands for the owner                                      |
+| `telegram_link_codes`     | owner, so a new code replaces the last; unique hash; expiry                                                   | all commands for the owner, and `SELECT` with the marker        |
+| `external_identities`     | as shipped                                                                                                    | as shipped, and `SELECT` of the provider `telegram` with marker |
+| `chats` (`owner_surface`) | `web` or `telegram`, default `web`                                                                            | as shipped                                                      |
 
 The marker is the transaction setting `app.channel_ingress = 'telegram'`, set in one module, as the
 GitHub poll sets its own. A short transaction with the marker resolves the sender to an owner. The effect
@@ -107,9 +107,9 @@ then runs under `runAs` for that owner and reads the link again. The same transa
 only to move the offset, as its last statement, because the marker and the owner together would admit
 the rows of each owner.
 
-The transaction reads the link without a lock, then admission locks the Chat, and then the link is
-written. A lock of the link before the Chat would deadlock with the deletion of a Chat. When that write
-finds no link, the owner removed it meanwhile, and the whole transaction rolls back.
+The current Chat has no foreign key, so the deletion of a Chat locks no link, and a Chat that is gone
+counts as none. Admission locks the Chat, and then the link is written. When that write finds no link,
+the owner removed it meanwhile, and the whole transaction rolls back.
 
 ### D5. One current Chat per link
 
