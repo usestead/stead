@@ -4,7 +4,10 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 
-import type { ChatDeliveriesResponse } from "../../api/generated/models";
+import type {
+  ChatDeliveriesResponse,
+  SubagentsResponse,
+} from "../../api/generated/models";
 import { activeRunsQueryKeys } from "../chat/active-runs";
 import {
   chatListFiltersFromKey,
@@ -22,6 +25,7 @@ import {
   projectQueryKeys,
 } from "../project/queries";
 import type { ProjectResponse } from "../project/types";
+import { subagentsQueryKeys } from "../subagents/queries";
 import type {
   ChatListItemResponse,
   LiveMessage,
@@ -94,6 +98,13 @@ function applyChatUpserted(
   chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
 ): void {
   applyChat(queryClient, chat);
+
+  if (chat.spawnedByChatId !== null) {
+    void cancelAndRefetch(queryClient, {
+      queryKey: subagentsQueryKeys.chat(chat.spawnedByChatId),
+    });
+  }
+
   void queryClient.invalidateQueries({
     queryKey: chatJobsQueryKeys.chat(chat.id),
     exact: true,
@@ -139,6 +150,20 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
 
   void cancelAndRefetch(queryClient, { queryKey: chatMonitorsQueryKeys.all });
   void cancelAndRefetch(queryClient, { queryKey: chatLinksQueryKeys.all });
+  void cancelAndRefetch(queryClient, { queryKey: subagentsQueryKeys.all });
+}
+
+/** A Run of a subagent changes what the list of its creator says of it. */
+export function refreshSubagentLists(
+  queryClient: QueryClient,
+  chatId: string,
+): void {
+  for (const [queryKey, data] of queryClient.getQueriesData<SubagentsResponse>({
+    queryKey: subagentsQueryKeys.all,
+  })) {
+    if (data?.items.some((subagent) => subagent.chatId === chatId))
+      void cancelAndRefetch(queryClient, { queryKey, exact: true });
+  }
 }
 
 type PinFilter = "only" | "exclude" | "with" | undefined;

@@ -16,6 +16,7 @@ import { useOpenChat } from "@/lib/services/chat/queries";
 
 import { SessionDetailsTrigger } from "../session-details";
 import { useOpenChatId } from "../session-details/details-state";
+import { CreatorLink } from "./creator-link";
 
 export interface ChatHeaderProps {
   className?: string;
@@ -37,14 +38,17 @@ function isResolvedTitle(title: string | null | undefined): title is string {
  * fetch for chats those caches drop (see `useOpenChat`). */
 function useResolvedChat(
   chatId: string | undefined,
-): { title: string } | null | undefined {
+): { title: string; creatorId: string | null } | null | undefined {
   const chat = useOpenChat(chatId);
 
   return !chatId
     ? null
     : chat === undefined
       ? undefined
-      : { title: chat.title ?? UNTITLED_CHAT_LABEL };
+      : {
+          title: chat.title ?? UNTITLED_CHAT_LABEL,
+          creatorId: chat.spawnedByChatId,
+        };
 }
 
 /** Keeps the tab title in sync with the resolved chat title, and restores the
@@ -99,6 +103,9 @@ export function ChatHeader({ className }: ChatHeaderProps) {
       {/* Mobile-only: opens the sidebar sheet; the desktop rail has its own toggle. */}
       <MainRailTrigger />
 
+      {resolvedChat?.creatorId ? (
+        <CreatorLink chatId={resolvedChat.creatorId} />
+      ) : null}
       {chatId && resolvedChat ? (
         <ChatHeaderTitle key={chatId} title={resolvedChat.title} />
       ) : null}

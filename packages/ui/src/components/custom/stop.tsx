@@ -22,36 +22,69 @@ const outputSchema = z.looseObject({
       stopped_by: z.string().optional(),
     }),
   ),
+  subagents: z
+    .array(
+      z.looseObject({
+        subagent: z.string(),
+        state: z.string(),
+        owner_at_work: z.boolean().optional(),
+      }),
+    )
+    .optional(),
 });
 
 type StopResult = z.infer<typeof outputSchema>;
 
 export type StopToolProps = ToolPartProps;
 
+function StopTarget({
+  locator,
+  rows,
+}: {
+  locator: string;
+  rows: ReadonlyArray<readonly [string, string | undefined]>;
+}) {
+  return (
+    <li className="rounded-md bg-muted/50 p-3">
+      <p className="break-all font-mono text-xs">{locator}</p>
+      <ToolDetails rows={rows} />
+    </li>
+  );
+}
+
 function StopResultView({ output }: { output: StopResult }) {
   return (
     <ToolSection label="Stop result">
       <ul className="space-y-2">
         {output.jobs.map((job, index) => (
-          <li
-            className="rounded-md bg-muted/50 p-3"
+          <StopTarget
             key={`${job.job}-${index}`}
-          >
-            <p className="break-all font-mono text-xs">{job.job}</p>
-            <ToolDetails
-              rows={[
-                ["State", job.state],
-                ["Stopped by", job.stopped_by],
-              ]}
-            />
-          </li>
+            locator={job.job}
+            rows={[
+              ["State", job.state],
+              ["Stopped by", job.stopped_by],
+            ]}
+          />
+        ))}
+        {output.subagents?.map((row, index) => (
+          <StopTarget
+            key={`${row.subagent}-${index}`}
+            locator={row.subagent}
+            rows={[
+              ["State", row.state],
+              [
+                "Not stopped",
+                row.owner_at_work ? "you are at work there" : undefined,
+              ],
+            ]}
+          />
         ))}
       </ul>
     </ToolSection>
   );
 }
 
-/** Displays the per-job states actually returned by stop. */
+/** Displays the state of each job and subagent that stop returned. */
 export function StopTool({
   input,
   output,

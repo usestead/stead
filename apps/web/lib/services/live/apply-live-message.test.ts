@@ -13,17 +13,22 @@ import type {
 import { activeRunsQueryKeys } from "../chat/active-runs";
 import { chatQueryKeys, type ChatResponse } from "../chat/queries";
 import type { ChatSearchResult } from "../chat/search";
-import type { ChatDeliveriesResponse } from "../../api/generated/models";
+import type {
+  ChatDeliveriesResponse,
+  SubagentsResponse,
+} from "../../api/generated/models";
 import { chatLinksQueryKeys } from "../chat-links/queries";
 import { chatJobsQueryKeys } from "../jobs/queries";
 import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
 import type { PinnedItem } from "../pins/types";
 import { projectQueryKeys } from "../project/queries";
+import { subagentsQueryKeys } from "../subagents/queries";
 import {
   applyLiveMessage,
   matchesListFilters,
   placeRecord,
+  refreshSubagentLists,
 } from "./apply-live-message";
 
 const ID = {
@@ -357,6 +362,49 @@ describe("applyLiveMessage", () => {
       chat: chat(ID.c, at),
     });
     expect(ids(client, chatQueryKeys.infinite())).toEqual([ID.c, ID.b, ID.a]);
+  });
+
+  it("refreshes the subagents of the creator only", async () => {
+    const client = seeded();
+    const creator = subagentsQueryKeys.chat(ID.a);
+    const other = subagentsQueryKeys.chat(ID.b);
+
+    const seed = () => {
+      client.setQueryData<SubagentsResponse>(creator, {
+        items: [
+          {
+            chatId: ID.c,
+            title: "Check hosts",
+            runStatus: "running_model",
+            createdAt: "2026-10-06T00:00:00.000Z",
+          },
+        ],
+      });
+      client.setQueryData<SubagentsResponse>(other, { items: [] });
+    };
+
+    const invalidated = () =>
+      [creator, other].map(
+        (queryKey) => client.getQueryState(queryKey)?.isInvalidated,
+      );
+
+    // A Run of the subagent, then a change of the subagent itself.
+    seed();
+    refreshSubagentLists(client, ID.c);
+    await vi.waitFor(() => expect(invalidated()).toEqual([true, false]));
+
+    seed();
+    applyLiveMessage(client, {
+      type: "chat.upserted",
+      chat: chat(ID.c, "2026-10-06T00:00:00.000Z", { spawnedByChatId: ID.a }),
+    });
+    await vi.waitFor(() => expect(invalidated()).toEqual([true, false]));
+
+    // A Run of any other Chat reads nothing again.
+    seed();
+    refreshSubagentLists(client, ID.b);
+    await Promise.resolve();
+    expect(invalidated()).toEqual([false, false]);
   });
 
   it("moves an archived chat out of the default list and into the archive", () => {

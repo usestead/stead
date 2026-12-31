@@ -62,6 +62,38 @@ export const UnknownOutput: Story = {
 };
 
 /**
+ * A stop of subagents reports each one, and says when the owner's own Run there kept going.
+ *
+ * @summary stopped subagents, one left to its owner
+ */
+export const Subagents: Story = {
+  tags: ["ai-generated"],
+  args: {
+    input: { jobs: ["chat://0190f5e2-7c1a-7b3e-9d4f-2a6b8c0d1e2f"] },
+    output: {
+      status: "success",
+      jobs: [],
+      subagents: [
+        {
+          subagent: "chat://0190f5e2-7c1a-7b3e-9d4f-2a6b8c0d1e2f",
+          state: "cancelled",
+        },
+        {
+          subagent: "chat://0190f5e2-7c1a-7b3e-9d4f-2a6b8c0d1e30",
+          state: "running",
+          owner_at_work: true,
+        },
+      ],
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /stop/iu }));
+    await expect(canvas.getByText("cancelled")).toBeVisible();
+    await expect(canvas.getByText("you are at work there")).toBeVisible();
+  },
+};
+
+/**
  * A stop can return before settlement and report that a job is still running.
  *
  * @summary stop returns while the job is still running

@@ -185,6 +185,29 @@ describe("ChatHeader", () => {
     expect(requestedPaths).not.toContain("/api/v1/chats/chat-1");
   });
 
+  it("leads from a subagent back to the Chat that created it", async () => {
+    usePathnameMock.mockReturnValue("/chat/chat-sub");
+    renderHeader({
+      all: [chatRow({ id: "chat-1", title: "Planner" })],
+      // The Chat list leaves a subagent out, so its page reads it by id.
+      detail: () =>
+        jsonResponse(
+          chatRow({
+            id: "chat-sub",
+            title: "Check hosts",
+            spawnedByChatId: "chat-1",
+          }),
+        ),
+    });
+
+    const link = await screen.findByRole("link", {
+      name: "Subagent of Planner",
+    });
+
+    expect(link.getAttribute("href")).toBe("/chat/chat-1");
+    expect(document.title).toBe("Check hosts");
+  });
+
   it("falls back to GET /chats/:id for a chat absent from both list caches (archived-unpinned)", async () => {
     usePathnameMock.mockReturnValue("/chat/chat-2");
     renderHeader({
