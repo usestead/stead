@@ -1,0 +1,215 @@
+{
+  "date": "2026-12-09",
+  "anonymous_live_attempts": [
+    {
+      "query": "context:global TODO count:2 timeout:10s",
+      "events": [
+        {
+          "event": "filters",
+          "data": [
+            { "value": "archived:yes", "count": 31191 },
+            { "value": "fork:yes", "count": 282 }
+          ]
+        },
+        {
+          "event": "progress",
+          "data": {
+            "done": false,
+            "matchCount": 0,
+            "durationMs": 208,
+            "skipped": [
+              {
+                "reason": "repository-fork",
+                "title": "282 forked",
+                "severity": "info"
+              },
+              {
+                "reason": "excluded-archive",
+                "title": "31k archived",
+                "severity": "info"
+              }
+            ]
+          }
+        },
+        {
+          "event": "progress",
+          "data": {
+            "done": false,
+            "matchCount": 0,
+            "durationMs": 5007,
+            "skipped": [
+              {
+                "reason": "repository-fork",
+                "title": "282 forked",
+                "severity": "info"
+              },
+              {
+                "reason": "excluded-archive",
+                "title": "31k archived",
+                "severity": "info"
+              }
+            ]
+          }
+        },
+        {
+          "event": "filters",
+          "data": [
+            { "value": "type:repo", "label": "Repositories", "count": 2 }
+          ]
+        },
+        {
+          "event": "matches",
+          "data": [
+            { "type": "repo", "repository": "github.com/cococry/todo" },
+            { "type": "repo", "repository": "github.com/quii/todo" }
+          ]
+        },
+        {
+          "event": "filters",
+          "data": [
+            { "value": "type:repo", "label": "Repositories", "count": 2 }
+          ]
+        },
+        {
+          "event": "progress",
+          "data": {
+            "done": true,
+            "repositoriesCount": 2,
+            "matchCount": 2,
+            "durationMs": 5357,
+            "skipped": [
+              {
+                "reason": "shard-match-limit",
+                "title": "result limit hit",
+                "severity": "info"
+              },
+              {
+                "reason": "backend-missing",
+                "title": "1 backend unavailable",
+                "severity": "warn"
+              },
+              {
+                "reason": "repository-fork",
+                "title": "282 forked",
+                "severity": "info"
+              },
+              {
+                "reason": "excluded-archive",
+                "title": "31k archived",
+                "severity": "info"
+              }
+            ]
+          }
+        },
+        { "event": "done", "data": {} }
+      ],
+      "outcome": "2 repository matches; partial backend warning; no content match"
+    },
+    {
+      "query": "repo:^github\\\\.com/sourcegraph/sourcegraph$ TODO type:file count:2 timeout:10s",
+      "events": [
+        {
+          "event": "progress",
+          "data": {
+            "done": true,
+            "matchCount": 0,
+            "durationMs": 24,
+            "skipped": []
+          }
+        },
+        {
+          "event": "alert",
+          "data": {
+            "title": "No repositories found",
+            "description": "Try using a different repo filter"
+          }
+        },
+        { "event": "done", "data": {} }
+      ],
+      "outcome": "empty for this query; requested repository was not indexed"
+    },
+    {
+      "query": "repo:^github\\\\.com/microsoft/vscode$ \"github.com\" count:1 timeout:10s archived:yes",
+      "events": [
+        {
+          "event": "progress",
+          "data": {
+            "done": false,
+            "matchCount": 0,
+            "durationMs": 207,
+            "skipped": []
+          }
+        },
+        {
+          "event": "progress",
+          "data": {
+            "done": false,
+            "matchCount": 0,
+            "durationMs": 5003,
+            "skipped": []
+          }
+        },
+        {
+          "event": "filters",
+          "data": [{ "value": "archived:yes", "count": 26, "exhaustive": true }]
+        },
+        {
+          "event": "progress",
+          "data": {
+            "done": true,
+            "matchCount": 0,
+            "durationMs": 8489,
+            "skipped": [
+              {
+                "reason": "backend-missing",
+                "title": "1 backend unavailable",
+                "severity": "warn"
+              },
+              {
+                "reason": "excluded-archive",
+                "title": "26 archived",
+                "severity": "info"
+              }
+            ]
+          }
+        },
+        { "event": "done", "data": {} }
+      ],
+      "outcome": "unavailable due to one missing backend"
+    }
+  ],
+  "probe_study_live_match": {
+    "source": "origin/research/external-search-probes:docs/research/tool-harness/2026-12-09-external-search-probes/raw/sourcegraph-anon.txt",
+    "query": "context:global TODO count:2 timeout:10s",
+    "repository": "github.com/meta/relay",
+    "path": "packages/relay-test-utils-internal/schema-extensions/Todos.graphql",
+    "commit": "ff0548058ce1",
+    "matched_lines": ["type Todo {", "  todo_id: ID!"],
+    "generated_locator": "https://github.com/meta/relay/blob/ff0548058ce1/packages/relay-test-utils-internal/schema-extensions/Todos.graphql#L1-L2",
+    "direct_github_adapter_read": "Rendered the entire 35-line file; it does not crop content by the fragment.",
+    "full_read_tool_fragment_result": {
+      "requestedRange": { "startLine": 1, "endLine": 2 },
+      "shownRange": { "startLine": 1, "endLine": 3 },
+      "content": "1: type Todo {\n2:   todo_id: ID!\n3: }\n",
+      "lineCount": 35
+    },
+    "full_read_tool_selector_result": {
+      "locator": "https://github.com/meta/relay/blob/ff0548058ce1/packages/relay-test-utils-internal/schema-extensions/Todos.graphql:L1-2",
+      "requestedRange": { "startLine": 1, "endLine": 2 },
+      "shownRange": { "startLine": 1, "endLine": 3 },
+      "content": "1: type Todo {\n2:   todo_id: ID!\n3: }\n",
+      "lineCount": 35
+    },
+    "selector_context": "The third line is one trailing context line, not block completion. packages/native-file-tools/src/source-lines.ts:110-126 computes the requested end, then adds one following line for non-raw reads; the start similarly allows one preceding line, clamped to file start."
+  },
+  "prototype_live_run": {
+    "query": "repo:^github\\\\.com/microsoft/vscode$ \"github.com\" count:20 timeout:15s",
+    "result": {
+      "outcome": "unavailable",
+      "passages": [],
+      "alerts": ["1 backend unavailable"],
+      "reason": "backend_unavailable"
+    }
+  },
+  "interpretation": "A warning-severity backend-missing progress entry makes a no-hit scope unavailable. If matches exist, preserve them as answered but omit complete_over_indexed_corpus; the result is incomplete, not wholly unavailable. The available live study match proves a real Sourcegraph hit can be rewritten and read by the GitHub adapter despite current live-search backend instability."
+}

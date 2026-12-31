@@ -1,0 +1,64 @@
+# Anonymous Sourcegraph retries, 2026-12-09
+
+## Attempt 1 — exact probe-study query
+Request: `https://sourcegraph.com/.api/search/stream?q=context%3Aglobal+TODO+count%3A2+timeout%3A10s&v=V3`
+
+```text
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":31191,"exhaustive":false,"kind":"utility"},{"value":"fork:yes","label":"Include forked repos","count":282,"exhaustive":false,"kind":"utility"}]
+
+event: progress
+data: {"done":false,"matchCount":0,"durationMs":208,"skipped":[{"reason":"repository-fork","title":"282 forked","message":"By default we exclude forked repositories. Include them with `fork:yes` in your query.","severity":"info","suggested":{"title":"include forked","queryExpression":"fork:yes"}},{"reason":"excluded-archive","title":"31k archived","message":"By default we exclude archived repositories. Include them with `archived:yes` in your query.","severity":"info","suggested":{"title":"include archived","queryExpression":"archived:yes"}}],"trace":"https://console.cloud.google.com/traces/list?tid=8eb812fc0e69f9b0834025f09982be49\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: progress
+data: {"done":false,"matchCount":0,"durationMs":5007,"skipped":[{"reason":"repository-fork","title":"282 forked","message":"By default we exclude forked repositories. Include them with `fork:yes` in your query.","severity":"info","suggested":{"title":"include forked","queryExpression":"fork:yes"}},{"reason":"excluded-archive","title":"31k archived","message":"By default we exclude archived repositories. Include them with `archived:yes` in your query.","severity":"info","suggested":{"title":"include archived","queryExpression":"archived:yes"}}],"trace":"https://console.cloud.google.com/traces/list?tid=8eb812fc0e69f9b0834025f09982be49\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":31191,"exhaustive":false,"kind":"utility"},{"value":"fork:yes","label":"Include forked repos","count":282,"exhaustive":false,"kind":"utility"},{"value":"type:repo","label":"Repositories","count":2,"exhaustive":false,"kind":"type"}]
+
+event: matches
+data: [{"type":"repo","repositoryID":63323925,"repository":"github.com/cococry/todo","externalServiceType":"github","repositoryMatches":[{"start":{"offset":19,"line":0,"column":19},"end":{"offset":23,"line":0,"column":23}}],"repoStars":156,"repoLastFetched":"2026-12-09T06:36:38.275029Z","description":"Simple, suckless GUI task management  utility written in C with libleif"},{"type":"repo","repositoryID":59744853,"repository":"github.com/quii/todo","externalServiceType":"github","repositoryMatches":[{"start":{"offset":16,"line":0,"column":16},"end":{"offset":20,"line":0,"column":20}}],"repoStars":220,"repoLastFetched":"2026-12-09T06:38:42.282006Z","description":"spiking out a todo list with htmx"}]
+
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":31191,"exhaustive":false,"kind":"utility"},{"value":"fork:yes","label":"Include forked repos","count":282,"exhaustive":false,"kind":"utility"},{"value":"type:repo","label":"Repositories","count":2,"exhaustive":false,"kind":"type"}]
+
+event: progress
+data: {"done":true,"repositoriesCount":2,"matchCount":2,"durationMs":5357,"skipped":[{"reason":"shard-match-limit","title":"result limit hit","message":"Not all results have been returned due to hitting a match limit. Sourcegraph has limits for the number of results returned from a line, document and repository.","severity":"info","suggested":{"title":"increase limit","queryExpression":"count:1000"}},{"reason":"backend-missing","title":"1 backend unavailable","message":"Some results may be missing because some search backends were down or overloaded. This is likely transient, so retry your search.","severity":"warn"},{"reason":"repository-fork","title":"282 forked","message":"By default we exclude forked repositories. Include them with `fork:yes` in your query.","severity":"info","suggested":{"title":"include forked","queryExpression":"fork:yes"}},{"reason":"excluded-archive","title":"31k archived","message":"By default we exclude archived repositories. Include them with `archived:yes` in your query.","severity":"info","suggested":{"title":"include archived","queryExpression":"archived:yes"}}],"trace":"https://console.cloud.google.com/traces/list?tid=8eb812fc0e69f9b0834025f09982be49\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: done
+data: {}
+```
+
+## Attempt 2 — sourcegraph/sourcegraph repository
+Request: `https://sourcegraph.com/.api/search/stream?q=repo%3A%5Egithub%5C.com%2Fsourcegraph%2Fsourcegraph%24+TODO+type%3Afile+count%3A2+timeout%3A10s&v=V3`
+
+```text
+event: progress
+data: {"done":true,"matchCount":0,"durationMs":24,"skipped":[],"trace":"https://console.cloud.google.com/traces/list?tid=a3e3291067fb6d34cffe214c2f9b6146\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: alert
+data: {"title":"No repositories found","description":"Try using a different `repo:<regexp>` filter to see results","proposedQueries":null}
+
+event: done
+data: {}
+```
+
+## Attempt 3 — microsoft/vscode repository
+Request: `https://sourcegraph.com/.api/search/stream?q=repo%3Agithub.com%2Fmicrosoft%2Fvscode+%22github.com%22+count%3A1+timeout%3A10s+archived%3Ayes&v=V3`
+
+```text
+event: progress
+data: {"done":false,"matchCount":0,"durationMs":207,"skipped":[],"trace":"https://console.cloud.google.com/traces/list?tid=51719a8406ebc3ff23519e669e47420f\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: progress
+data: {"done":false,"matchCount":0,"durationMs":5003,"skipped":[],"trace":"https://console.cloud.google.com/traces/list?tid=51719a8406ebc3ff23519e669e47420f\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: filters
+data: [{"value":"archived:yes","label":"Include archived repos","count":26,"exhaustive":true,"kind":"utility"}]
+
+event: progress
+data: {"done":true,"matchCount":0,"durationMs":8489,"skipped":[{"reason":"backend-missing","title":"1 backend unavailable","message":"Some results may be missing because some search backends were down or overloaded. This is likely transient, so retry your search.","severity":"warn"},{"reason":"excluded-archive","title":"26 archived","message":"By default we exclude archived repositories. Include them with `archived:yes` in your query.","severity":"info","suggested":{"title":"include archived","queryExpression":"archived:yes"}}],"trace":"https://console.cloud.google.com/traces/list?tid=51719a8406ebc3ff23519e669e47420f\u0026authuser=0\u0026project=src-c4cd661e8a76d6b51c26"}
+
+event: done
+data: {}
+```
