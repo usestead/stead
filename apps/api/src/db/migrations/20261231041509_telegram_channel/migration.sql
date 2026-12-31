@@ -5,6 +5,7 @@ CREATE TABLE "telegram_bots" (
 	"id" text PRIMARY KEY,
 	"username" text NOT NULL,
 	"next_offset" bigint,
+	"offset_stored_at" timestamp with time zone,
 	"revision" integer DEFAULT 0 NOT NULL,
 	"failures" integer DEFAULT 0 NOT NULL
 );

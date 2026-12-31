@@ -55,8 +55,9 @@ another MUST continue within five minutes.
 
 ### Requirement: An update has its effect one time
 
-Stead MUST store the effect of an update and its confirmation in one transaction. The Run of a message
-MUST be enqueued in that transaction.
+Stead MUST store the effect of an update and its confirmation in one transaction. A Run that
+a message starts MUST be enqueued in that transaction. A message that waits for a live Run MUST be stored as
+a pending item in it.
 
 #### Scenario: A process stops before the commit
 
@@ -72,6 +73,11 @@ MUST be enqueued in that transaction.
 
 - **WHEN** Telegram sends an update with a lower id than the last one after a quiet week
 - **THEN** Stead handles it
+
+#### Scenario: Update ids restart while Stead is stopped
+
+- **WHEN** Stead stops before it confirms an update, and starts again after a week in which the ids restarted
+- **THEN** Stead handles the next update
 
 ### Requirement: One update cannot block the bot
 
@@ -125,7 +131,7 @@ owner has linked.
 #### Scenario: The account of another owner
 
 - **WHEN** user B opens a link with a Telegram account that is linked to user A
-- **THEN** the account stays linked to user A, user B has no link, and the bot names `/unlink`
+- **THEN** the account stays linked to user A, user B keeps the link they had, or none, and the bot names `/unlink`
 
 ### Requirement: An account without a link starts nothing
 
@@ -156,7 +162,7 @@ MUST start a new Chat, which becomes the current one.
 
 #### Scenario: A message during a Run
 
-- **WHEN** a linked owner sends a message while a Run of the current Chat is live
+- **WHEN** a linked owner sends a message while a Run of the current Chat is live, and that Run has no more authority than the send
 - **THEN** the message reaches that Run at its next step boundary
 
 #### Scenario: The current Chat is archived
@@ -213,7 +219,7 @@ owner can still steer or interrupt with that item, and can Regenerate or Continu
 
 #### Scenario: The operator enables each mode
 
-- **WHEN** the operator enables `default`, `read-only`, and `bypass`, and a linked owner sends a message
+- **WHEN** the operator enables `default`, `read-only`, and `bypass`, and a linked owner sends a message that starts a Run
 - **THEN** the Run has the mode `default`
 
 #### Scenario: A bypass Run is live
@@ -231,7 +237,7 @@ owner can still steer or interrupt with that item, and can Regenerate or Continu
 
 When a Run ends `completed`, the bot MUST send the visible text of its final reply. Before it, the bot
 MUST send each earlier reply of that Run that is complete and ends with text, in order. This rule MUST
-hold only while the newest owner send of that Chat came from Telegram. It MUST also hold for a Run that a
+hold only when the newest owner send of that Chat came from Telegram at the end of the Run. It MUST also hold for a Run that a
 background job, a monitor, or a Chat-to-Chat message started.
 
 #### Scenario: A reply
