@@ -1,0 +1,37 @@
+# Tasks
+
+## Delivery order
+
+`master <- scheduled-runs/proposal <- scheduled-runs/core <- scheduled-runs/surfaces <- scheduled-runs/finalize`
+
+The layers are stacked. The surfaces read the table and the routes read the store of the core layer.
+
+| Layer      | Contents                                                                              | Estimate                        |
+| ---------- | ------------------------------------------------------------------------------------- | ------------------------------- |
+| `proposal` | This change                                                                           | 700 lines                       |
+| `core`     | Table, times, tools, due job, origin, context item                                    | 2,200 lines, half of them tests |
+| `surfaces` | Owner routes, Session details, Settings, transcript row, operator and reference pages | 1,700 lines                     |
+| `finalize` | Spec sync and archive                                                                 | moves only                      |
+
+The scenarios of `scheduled-runs` are the acceptance of #2538.
+
+## 1. `scheduled-runs/core`
+
+- [ ] 1.1 Add the table, the counter, and the origin `schedule` (D2). Decide the origin in the failover matrix and in the Credential map. Verify that `pnpm db:generate` then reports no change and `db:check` passes, and verify each scenario of the `model-failover` delta and of "A scheduled Run uses no owner Credential".
+- [ ] 1.2 Add the time rules over `cron-parser` (D5). Verify each scenario of "The time rule is one instant or a cron expression", "A clock change does not lose or double a time", and the gap of "Schedules have limits" with unit tests in fixed zones. Compare the gap rule with a list of real next times over a year for generated expressions.
+- [ ] 1.3 Add `schedule` and `unschedule` with their descriptions and failures (D6). Verify each scenario of the tool requirements and the two limits, with two calls at the same time.
+- [ ] 1.4 Add the queue and the due job (D3). Verify each scenario of "A due schedule starts a Run in its Chat", "A due schedule waits for the Chat", "Missed times fire one time", "A failure does not stop a schedule", and "An archived Chat pauses its schedules" with integration tests over the real queue and a Run worker.
+- [ ] 1.5 Add the context item (D4) and the ceiling (D7). Verify each scenario of both requirements and of the `context-injection` and `chat-messaging` deltas. Read what the model fixture receives.
+- [ ] 1.6 Prove the isolation of the tools and of the due job between two owners with negative integration tests.
+- [ ] 1.7 Add the threats, the glossary term, the SPEC entry, and the changeset. Verify `pnpm lint:markdown`.
+
+## 2. `scheduled-runs/surfaces`
+
+- [ ] 2.1 Add the four routes (D8) and regenerate the clients. Verify each scenario of "The owner manages schedules" and "Schedules stay with their owner and their Chat" over HTTP, with another owner. Verify a clean second generation.
+- [ ] 2.2 Add the section in Session details, the page in Settings, and the start of the turn in the transcript. Verify them with stories for no schedule, a paused one, one with a problem, a failed change, and an archived Chat.
+- [ ] 2.3 Verify a schedule from the request in a Chat to its reply, its pause, and its removal with a browser test over the model fixture.
+- [ ] 2.4 Add the tool reference pages and the operator page. Verify `pnpm lint:markdown` and `pnpm format:check`.
+
+## 3. `scheduled-runs/finalize`
+
+- [ ] 3.1 Sync the deltas, archive the change, and verify `pnpm exec openspec validate --all --strict`. This needs approval of the proposal first.
