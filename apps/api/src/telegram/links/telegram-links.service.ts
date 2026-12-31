@@ -1,8 +1,4 @@
-import {
-  Inject,
-  Injectable,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 
 import { TenantDbService, type TenantRunner } from '../../db/tenant-db.service';
 import {
@@ -76,4 +72,4 @@ export class TelegramLinksService {
 }
 
 const channelNotReady = () =>
-  new ServiceUnavailableException('The Telegram channel is not ready');
+  new ConflictException('The Telegram channel is not ready');

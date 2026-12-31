@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -12,6 +12,7 @@ import {
   users,
 } from '../../db/schema';
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
+import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
 import {
   startTelegramBotApi,
@@ -22,6 +23,8 @@ import {
 import { createApiFetch } from '../../web/api-fetch';
 import { createTelegramClient } from '../bot-api/client';
 import { TelegramLinksRepository } from '../links/telegram-links.repository';
+import { TelegramLinksService } from '../links/telegram-links.service';
+import { TelegramController } from '../telegram.controller';
 import { inChannelLane } from './channel-lane';
 import { TelegramPoller } from './poller';
 import { TELEGRAM_POLL_QUEUE } from './queues';
@@ -265,7 +268,9 @@ describe('the link of a Telegram account', () => {
 
     expect(await ownerB.link()).toBeUndefined();
     expect(await ownerA.link()).toBeDefined();
-    expect(api.sent[0]?.text).toContain('Send /unlink here first');
+    expect(api.sent[0]?.text).toBe(
+      'This Telegram account is linked to another Stead account. Send /unlink here first, then get a new link in the settings of Stead.',
+    );
 
     api.receive(ownerA.account, { text: '/unlink' });
     api.receive(ownerA.account, { text: `/start ${code}` });
@@ -305,6 +310,74 @@ describe('the link of a Telegram account', () => {
     ]);
   });
 
+  it.each([
+    [{ first_name: 'Ann' }, 'Ann'],
+    [{ first_name: 'Ann', last_name: 'Lee' }, 'Ann Lee'],
+    [{ first_name: ' ' }, undefined],
+  ])(
+    'shows the name of an account without a username: %j',
+    async (from, name) => {
+      const { poller } = makePoller();
+      const owner = await newOwner();
+      const account = newAccount();
+
+      api.receive(account, {
+        text: `/start  ${await owner.code()} `,
+        from: { id: account, ...from },
+      });
+      await poller.poll();
+
+      expect((await owner.link())?.displayName).toBe(name ?? String(account));
+    },
+  );
+
+  it.each([
+    'please /unlink',
+    '/unlink now',
+    '/unlinked',
+    'say /start',
+    '/starter',
+  ])('does not change with the text %j', async (text) => {
+    const { poller } = makePoller();
+    const owner = await linkedOwner(poller);
+
+    api.receive(owner.account, { text });
+    await poller.poll();
+
+    expect(await owner.link()).toBeDefined();
+    expect(JSON.stringify(api.sent)).not.toContain('is linked to');
+  });
+
+  it.each(['a /start', '/start'])(
+    'needs a command at the start: %s',
+    async (command) => {
+      const { poller } = makePoller();
+      const owner = await newOwner();
+      const code = await owner.code();
+
+      api.receive(newAccount(), {
+        text:
+          command === '/start' ? `/start ${code} more` : `${command} ${code}`,
+      });
+      await poller.poll();
+
+      expect(await owner.link()).toBeUndefined();
+      expect(api.sent).toEqual([]);
+    },
+  );
+
+  it('takes a code one time', async () => {
+    const owner = await newOwner();
+    const code = await owner.code();
+
+    const take = (value: string) =>
+      owner.as((links) => links.takeCode(value, new Date()));
+
+    expect(await take('another')).toBe(false);
+    expect(await take(code)).toBe(true);
+    expect(await take(code)).toBe(false);
+  });
+
   it('names an account without an email address by its name', async () => {
     const { poller } = makePoller();
     const owner = await newOwner('Leo');
@@ -316,6 +389,14 @@ describe('the link of a Telegram account', () => {
     await poller.poll();
 
     expect(api.sent[0]?.text).toContain('the Stead account Leo.');
+
+    // An account can have neither.
+    await owner.as((_links, tx) =>
+      tx.update(users).set({ name: null }).where(eq(users.id, owner.id)),
+    );
+    expect(await owner.as((links) => links.accountName())).toBe(
+      'without a name',
+    );
   });
 });
 
@@ -438,7 +519,11 @@ describe('an update that fails', () => {
       expect.stringContaining(owner.email),
     ]);
     expect(await bot()).toMatchObject({ failures: 0 });
-    expect(log.mock.calls.flat().join('\n')).not.toContain('holds the text');
+    expect(log.mock.calls).toEqual(
+      [1, 2, 3].map((count) => [
+        `A Telegram update failed ${count} of 3 times: Error`,
+      ]),
+    );
   });
 
   it('starts its count again after an update that works', async () => {
@@ -477,6 +562,103 @@ describe('an answer of the bot', () => {
   });
 });
 
+describe('a request that fails without an answer', () => {
+  it('is logged, and the next update is handled', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+
+    const { poller } = makePoller();
+    const owner = await linkedOwner(poller);
+
+    api.receive(owner.account, { text: '/start' });
+    api.receive(owner.account, { text: '/unlink' });
+    // Telegram goes away after it gave the updates.
+    vi.spyOn(
+      TelegramLinksRepository.prototype,
+      'accountName',
+    ).mockImplementation(() => {
+      api.close();
+
+      return Promise.resolve('x');
+    });
+
+    expect(await poller.poll()).toBe(0);
+    expect(await owner.link()).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      'Telegram sendMessage failed: unreachable',
+    );
+  });
+});
+
+describe('the channel as an owner sees it', () => {
+  const service = (telegram = true) =>
+    new TelegramLinksService(tenantDb, {
+      config: {
+        ...BUILT_IN_DEFAULTS,
+        channels: telegram
+          ? {
+              telegram: {
+                token: TELEGRAM_TOKEN,
+                botId: TELEGRAM_BOT_ID,
+                apiOrigin: api.origin,
+              },
+            }
+          : {},
+      },
+    });
+
+  it('is not available without a bot', async () => {
+    const owner = await newOwner();
+
+    expect(await service(false).read(owner.id)).toEqual({
+      available: false,
+      botUsername: null,
+      link: null,
+    });
+    await expect(service(false).createCode(owner.id)).rejects.toThrow(
+      'The Telegram channel is not ready',
+    );
+  });
+
+  it('is not ready before the first answer of Telegram, and stores no code', async () => {
+    const owner = await newOwner();
+
+    expect(await service().read(owner.id)).toMatchObject({
+      available: true,
+      botUsername: null,
+    });
+    await expect(service().createCode(owner.id)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(
+      await owner.as((_links, tx) => tx.select().from(telegramLinkCodes)),
+    ).toEqual([]);
+  });
+
+  it('gives a link that the bot accepts, shows it, and removes it', async () => {
+    const { poller } = makePoller();
+    await poller.poll();
+    const owner = await newOwner();
+    const { url, expiresAt } = await service().createCode(owner.id);
+
+    expect(url).toMatch(/^https:\/\/t\.me\/stead_test_bot\?start=[\w-]{22}$/u);
+    expect(expiresAt.getTime() - Date.now()).toBeGreaterThan(9 * 60_000);
+    api.receive(newAccount(), { text: `/start ${url.split('=')[1]}` });
+    await poller.poll();
+    expect(await service().read(owner.id)).toMatchObject({
+      botUsername: 'stead_test_bot',
+      link: { displayName: '@ann' },
+    });
+
+    const controller = new TelegramController(service());
+    await controller.deleteTelegramLink(owner.id);
+    expect(await controller.getTelegramChannel(owner.id)).toMatchObject({
+      link: null,
+    });
+  });
+});
+
 describe('the poll chain', () => {
   it('waits as long as Telegram asks, and logs a lasting failure one time', async () => {
     const log = vi
@@ -499,20 +681,31 @@ describe('the poll chain', () => {
   });
 
   it('is not ready while Telegram refuses the token', async () => {
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const log = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+
     const { poller } = makePoller();
     api.refuse('getMe', { status: 401 });
 
     expect(await poller.poll()).toBe(15);
+    expect(log).toHaveBeenCalledWith('Telegram getMe failed: unauthorized');
     expect(await bot()).toBeUndefined();
     expect(api.polls).toEqual([]);
 
     await poller.poll();
     expect(await bot()).toMatchObject({ username: 'stead_test_bot' });
+
+    // One process reads the name one time.
+    api.refuse('getMe', { status: 401 });
+    expect(await poller.poll()).toBe(0);
   });
 
   it('starts at once and enqueues one successor for its own bot, also after an error', async () => {
-    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const log = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+
     const { poller, queue, run } = makePoller();
     await poller.start();
 
@@ -527,6 +720,7 @@ describe('the poll chain', () => {
     await run(TELEGRAM_BOT_ID);
     vi.spyOn(poller, 'poll').mockRejectedValueOnce(new Error('x'));
     await run(TELEGRAM_BOT_ID);
+    expect(log).toHaveBeenCalledWith('The Telegram poll failed: Error');
     expect(queue.enqueue.mock.calls).toEqual(
       [0, 0, 15].map((startAfter) => [
         TELEGRAM_POLL_QUEUE,
@@ -627,6 +821,9 @@ describe('the rows of the channel', () => {
 
   it('closes the lane before the transaction of an owner goes on', async () => {
     const owner = await newOwner();
+    await system((tx) =>
+      tx.insert(telegramBots).values({ id: 'x', username: 'x' }),
+    );
     await owner.as(async (_links, tx) => {
       await inChannelLane(tx, () => Promise.resolve());
       expect(await tx.select().from(telegramBots)).toEqual([]);

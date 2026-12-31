@@ -192,7 +192,7 @@ describe('an installation without a bot', () => {
         botUsername: null,
         link: null,
       });
-      await owner.openLink().expect(503);
+      await owner.openLink().expect(409);
     } finally {
       await app.close();
     }

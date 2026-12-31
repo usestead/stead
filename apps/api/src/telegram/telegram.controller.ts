@@ -1,12 +1,12 @@
 import { Controller, Delete, Get, HttpCode, Post } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -40,7 +40,7 @@ export class TelegramController {
   @ApiOperation({ operationId: 'createTelegramLinkCode' })
   @ApiCreatedResponse({ type: TelegramLinkCodeResponse })
   @ApiUnauthorizedResponse()
-  @ApiServiceUnavailableResponse({
+  @ApiConflictResponse({
     description: 'No bot is configured, or Stead has not reached Telegram yet.',
   })
   createTelegramLinkCode(
