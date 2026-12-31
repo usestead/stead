@@ -33,7 +33,7 @@ INSERT INTO "chat_seen_markers" ("user_id", "chat_id", "seen_run_id")
 SELECT DISTINCT ON ("chat_id") "user_id", "chat_id", "id"
 FROM "runs"
 WHERE "kind" = 'turn'
-ORDER BY "chat_id", "created_at" DESC
+ORDER BY "chat_id", "created_at" DESC, "id" DESC
 ON CONFLICT DO NOTHING;--> statement-breakpoint
 ALTER TABLE "runs" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "chat_seen_markers" FORCE ROW LEVEL SECURITY;--> statement-breakpoint

@@ -82,9 +82,12 @@ describe('chat seen markers migration', () => {
   });
 
   it('starts each Chat at its latest turn Run and forces RLS again', async () => {
-    const [older, latest, compaction, other] = Array.from({ length: 4 }, () =>
+    const [older, compaction, other] = Array.from({ length: 3 }, () =>
       randomUUID(),
     );
+
+    // Two Runs of one instant: the read breaks the tie by the higher id.
+    const [tied, latest] = [randomUUID(), randomUUID()].sort();
 
     const chatId = randomUUID();
     const otherChatId = randomUUID();
@@ -93,6 +96,7 @@ describe('chat seen markers migration', () => {
       INSERT INTO runs (id, user_id, chat_id, kind, created_at) VALUES
         (${older}, 'a', ${chatId}, 'turn', '2026-12-01T00:00:00Z'),
         (${latest}, 'a', ${chatId}, 'turn', '2026-12-02T00:00:00Z'),
+        (${tied}, 'a', ${chatId}, 'turn', '2026-12-02T00:00:00Z'),
         (${compaction}, 'a', ${chatId}, 'compaction', '2026-12-03T00:00:00Z'),
         (${other}, 'b', ${otherChatId}, 'turn', '2026-12-01T00:00:00Z')
     `;
