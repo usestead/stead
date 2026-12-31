@@ -274,13 +274,23 @@ describe("ChatSeenReporter", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   });
 
-  it("reports a turn that failed without a reply before a compaction", async () => {
-    open(
+  it("stays silent about a newer turn while the history still ends with an earlier compaction", async () => {
+    // The live Chat record arrives before the history is read again.
+    const { update } = open(
       {
         latestRun: { id: OTHER_RUN, kind: "compaction", status: "completed" },
+        messages: [reply("an-earlier-run")],
       },
-      failed,
+      completed,
     );
+
+    await settle();
+    expect(await reports()).toEqual([]);
+
+    update({
+      latestRun: turn("completed"),
+      messages: [reply("an-earlier-run"), reply(RUN)],
+    });
     await waitFor(async () =>
       expect(await reports()).toEqual([{ runId: RUN }]),
     );

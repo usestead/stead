@@ -113,14 +113,16 @@ The Chat page acknowledges the turn Run R when all of these hold:
 1. The document is visible and has focus. The marker is shared by every device, so a window that
    stays open on an unattended desk must not clear the phone's mark.
 2. The page shows how R ended. Either it shows the newest window and the history's latest Run is R,
-   ended, or a compaction Run that followed R; or its loaded messages hold a reply of R.
+   ended; or its loaded messages hold a reply of R.
 3. The Chat record names R as unseen. When no loaded record has the field, the page acknowledges the
    latest Run of its history if that is an ended turn Run.
 
 The history's `latestRun` can be a compaction Run: a queued `/compact` starts one in the transaction
-that ends R. A page opened on a `#msg-N` address holds an older window, where `latestRun` says
-nothing about what the owner saw, so only a loaded reply of R counts. A link to such an address
-mounts the newest view for one pass before its window replaces it; that pass reports nothing.
+that ends R. The reply of R is then the evidence. The compaction alone is none: the live Chat record
+can name a newer turn before the page reads its history again. A page opened on a `#msg-N` address
+holds an older window, where `latestRun` says nothing about what the owner saw, so only a loaded
+reply of R counts. A link to such an address mounts the newest view for one pass before its window
+replaces it; that pass reports nothing.
 
 Rule 3 keeps an ordinary open free of a write. A single-Chat read has no `unseenRun` field, and
 absent means unknown, not seen. A phone that opened a link has no list in its cache, and the server
