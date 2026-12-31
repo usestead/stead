@@ -75,7 +75,7 @@ MUST be enqueued in that transaction.
 
 ### Requirement: One update cannot block the bot
 
-Stead MUST NOT wait for an answer of the bot before it handles the next update. When an update fails three
+Stead MUST NOT wait for an answer of the bot before it handles the next update of the same poll. When an update fails three
 times while the datastore works, Stead MUST log the kind of the failure and MUST move past the update. The
 bot MUST then tell a linked owner that the message was not accepted.
 
@@ -208,7 +208,8 @@ store nothing for it.
 ### Requirement: A message from Telegram never acts with the mode bypass
 
 The permission mode of a send from Telegram MUST be `default`, which each configuration enables. A live Run with more authority than the send MUST NOT take the message. Stead MUST store the message as a
-queue item, and the bot MUST say that it waits.
+queue item, and the bot MUST say that it waits. The signed-in owner can still steer or interrupt with that
+item in the web client, as with each queue item.
 
 #### Scenario: The operator enables each mode
 
@@ -220,6 +221,11 @@ queue item, and the bot MUST say that it waits.
 - **WHEN** a Run with the mode `bypass` is live in the current Chat, and a message comes from Telegram
 - **THEN** that Run does not get the message
 - **AND** after that Run completes, the message starts a Run with the mode `default`
+
+#### Scenario: The owner steers with a waiting message
+
+- **WHEN** a message from Telegram waits behind a `bypass` Run, and the owner chooses "Steer now" on it in the web client
+- **THEN** that Run takes the message, because the signed-in owner decided it
 
 ### Requirement: The replies of a Run return to Telegram
 
@@ -266,7 +272,7 @@ background job, a monitor, or a Chat-to-Chat message started.
 #### Scenario: A Run of the last Chat
 
 - **WHEN** the owner sends `/new` while a Run is live, and that Run then ends `completed`
-- **THEN** the reply arrives and starts with the title of its Chat
+- **THEN** the reply arrives and starts with the title of its Chat, or with `Another Chat` while it has none
 
 ### Requirement: A failed Run sends a notice
 
@@ -302,7 +308,8 @@ time that Telegram names. A failure or a crash MUST repeat at most one part.
 
 ### Requirement: The owner sees and removes the link
 
-Settings MUST show whether a Telegram account is linked, with its name. Before the owner links, Settings
+Settings MUST show whether a Telegram account is linked, with its name, also while the installation has no
+bot or has not reached it. Before the owner links, Settings
 MUST say that Telegram can read the messages and that the link is private. When the owner removes the
 link, the next message from that account MUST start nothing, and the bot MUST send no more replies.
 

@@ -1,8 +1,9 @@
 import { ConflictException, Logger } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
+import { pgErrorCode } from '../../db/pg-error';
 import {
   chats,
   externalIdentities,
@@ -292,6 +293,10 @@ describe('the link of a Telegram account', () => {
     await poller.poll();
 
     expect(await owner.link()).toBeDefined();
+    // Nobody else can use that code to replace the link.
+    expect(
+      await owner.as((_links, tx) => tx.select().from(telegramLinkCodes)),
+    ).toEqual([]);
     expect(api.sent.map(({ text }) => text)).toEqual([
       expect.stringContaining(owner.email),
       expect.stringContaining(owner.email),
@@ -438,7 +443,52 @@ describe('a sender without a link', () => {
   });
 });
 
+it('ignores a linked owner who writes in a group', async () => {
+  const { poller } = makePoller();
+  const owner = await linkedOwner(poller);
+
+  api.receive(owner.account, {
+    text: '/unlink',
+    chat: { id: -5, type: 'group' },
+  });
+  await poller.poll();
+
+  expect(await owner.link()).toBeDefined();
+  expect(api.sent).toEqual([]);
+});
+
 describe('the offset of a bot', () => {
+  it('gives each update one effect when two processes hold the same ones', async () => {
+    const first = makePoller().poller;
+    const second = makePoller().poller;
+    await Promise.all([first.poll(), second.poll()]);
+    const owners = await Promise.all([newOwner(), newOwner(), newOwner()]);
+
+    for (const owner of owners)
+      api.receive(newAccount(), { text: `/start ${await owner.code()}` });
+
+    await Promise.all([first.poll(), second.poll()]);
+    // The one that lost can have stopped early, and the next poll goes on.
+    await first.poll();
+
+    for (const owner of owners) expect(await owner.link()).toBeDefined();
+    expect(api.sent).toHaveLength(3);
+    expect(await bot()).toMatchObject({ revision: 3, failures: 0 });
+  });
+
+  it('survives a process that stops after the commit', async () => {
+    const stopped = makePoller().poller;
+    const owner = await linkedOwner(stopped);
+    api.receive(owner.account, { text: '/start' });
+    await stopped.poll();
+
+    // Telegram still holds the update, because no poll confirmed it.
+    await makePoller().poller.poll();
+
+    expect(api.sent).toHaveLength(1);
+    expect(await bot()).toMatchObject({ nextOffset: null, revision: 2 });
+  });
+
   it('confirms handled updates one time, so restarted ids are not hidden', async () => {
     const { poller } = makePoller();
     const last = api.receive(newAccount(), { text: 'x' });
@@ -623,6 +673,17 @@ describe('the channel as an owner sees it', () => {
     await expect(service(false).createCode(owner.id)).rejects.toThrow(
       'The Telegram channel is not ready',
     );
+  });
+
+  it('shows and removes a link without a bot', async () => {
+    const owner = await linkedOwner(makePoller().poller);
+
+    expect(await service(false).read(owner.id)).toMatchObject({
+      available: false,
+      link: { displayName: '@ann' },
+    });
+    await service(false).unlink(owner.id);
+    expect(await owner.link()).toBeUndefined();
   });
 
   it('is not ready before the first answer of Telegram, and stores no code', async () => {
@@ -821,6 +882,12 @@ describe('the rows of the channel', () => {
     ).rejects.toMatchObject({
       cause: { constraint_name: 'telegram_links_identity_owner_fk' },
     });
+  });
+
+  it('names the error of a failed statement, not that of the aborted transaction', async () => {
+    await expect(
+      system((tx) => tx.execute(sql`select 1 / 0`)),
+    ).rejects.toSatisfy((error) => pgErrorCode(error) === '22012');
   });
 
   it('closes the lane before the transaction of an owner goes on', async () => {

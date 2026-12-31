@@ -2,7 +2,6 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 
 import * as Sentry from '@sentry/nestjs';
-import { fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 
 import { sentryOptions } from '../sentry-setup';
@@ -26,11 +25,11 @@ async function startServer() {
 }
 
 /**
- * Sends one request per path inside a span, under the SDK options of the
+ * Runs requests to a local server inside a span, under the SDK options of the
  * product, and returns everything the SDK would have sent.
  */
 export async function requestsUnderSentry(
-  paths: ReadonlyArray<string>,
+  send: (origin: string) => Promise<void>,
 ): Promise<string> {
   const server = await startServer();
   const sent: Array<unknown> = [];
@@ -45,9 +44,7 @@ export async function requestsUnderSentry(
 
   try {
     await Sentry.startSpan({ name: 'poll' }, async () => {
-      for (const path of paths) {
-        await undiciFetch(`http://127.0.0.1:${server.port}${path}`);
-      }
+      await send(`http://127.0.0.1:${server.port}`);
 
       Sentry.captureException(new Error('after the requests'));
     });

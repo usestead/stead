@@ -165,7 +165,7 @@ export class TelegramUpdateHandler {
     tx: Db,
     links: TelegramLinksRepository,
     ownerUserId: string,
-    { text, codeOwner }: Sender,
+    { text, code, codeOwner }: Sender,
   ): Promise<string | undefined> {
     if (UNLINK.test(text ?? '')) {
       await links.unlink();
@@ -173,10 +173,15 @@ export class TelegramUpdateHandler {
       return BOT_TEXTS.unlinked;
     }
 
-    if (START.test(text ?? ''))
-      return codeOwner === undefined || codeOwner === ownerUserId
-        ? BOT_TEXTS.linked(await links.accountName())
-        : BOT_TEXTS.accountTaken;
+    if (START.test(text ?? '')) {
+      if (codeOwner !== undefined && codeOwner !== ownerUserId)
+        return BOT_TEXTS.accountTaken;
+
+      // The code did its work, so nobody else can use it to replace this link.
+      if (code !== undefined) await links.takeCode(code, new Date());
+
+      return BOT_TEXTS.linked(await links.accountName());
+    }
 
     return acceptOwnerMessage(tx, { ownerUserId, links, text }, this.send);
   }
