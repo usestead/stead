@@ -129,7 +129,10 @@ export const PauseAndDelete: Story = {
 
     const dialog = within(await screen.findByRole("alertdialog"));
 
-    await expect(dialog.getByText(/^Call the dentist starts/u)).toBeVisible();
+    // The dialog fades in, so its text is not visible at once.
+    await waitFor(() =>
+      expect(dialog.getByText(/^Call the dentist starts/u)).toBeVisible(),
+    );
     await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
     await waitFor(() =>
       expect(canvas.getAllByRole("listitem")).toHaveLength(2),
