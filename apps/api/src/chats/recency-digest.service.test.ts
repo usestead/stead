@@ -17,6 +17,7 @@ function chat(id: string, fields: Partial<Chat> = {}): Chat {
   return {
     mcpLoginNotices: {},
     queuePausedAt: null,
+    ownerSurface: 'web',
     workspacePin: null,
     id,
     ownerUserId: 'owner',

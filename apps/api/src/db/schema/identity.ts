@@ -307,10 +307,15 @@ export const externalIdentities = pgTable(
       t.externalSubject,
     ),
     index('external_identities_user_idx').on(t.userId),
-    // Own rows only. Channel ingress (v0.9) resolves identities via a
-    // dedicated service context, not a user session.
+    uniqueIndex('external_identities_id_user_unique').on(t.id, t.userId),
+    // Own rows only. Channel ingress has no owner until it resolves one, so its
+    // marker admits a read of the rows of that one provider.
     pgPolicy('external_identities_owner', {
       using: sql`user_id = ${currentUser}`,
+    }),
+    pgPolicy('external_identities_channel', {
+      for: 'select',
+      using: sql`provider = current_setting('app.channel_ingress', true)`,
     }),
   ],
 ).enableRLS();

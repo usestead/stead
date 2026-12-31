@@ -52,4 +52,6 @@ export * from './repositories';
 
 export * from './search';
 
+export * from './telegram';
+
 export * from './write-chains';

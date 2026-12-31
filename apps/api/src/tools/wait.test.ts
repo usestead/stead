@@ -88,6 +88,7 @@ function setup(rows: Readonly<Record<string, ChatJob | undefined>>) {
     artifactSeq: 0,
     mcpLoginNotices: {},
     queuePausedAt: null,
+    ownerSurface: 'web',
     workspaceTold: null,
     workspaceToldFrom: null,
     workspaceToldAvailable: null,

@@ -90,6 +90,7 @@ function chatAt(
     artifactSeq: 0,
     mcpLoginNotices: {},
     queuePausedAt: null,
+    ownerSurface: 'web',
     workspaceTold: null,
     workspaceToldFrom: null,
     workspaceToldAvailable: null,

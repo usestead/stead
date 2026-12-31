@@ -174,6 +174,7 @@ describe('toChatResponse', () => {
     return {
       mcpLoginNotices: {},
       queuePausedAt: null,
+      ownerSurface: 'web',
       id: '0b6f5499-dde4-43cf-89fe-037998a0fe64',
       ownerUserId: 'owner',
       title: null,

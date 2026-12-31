@@ -28,6 +28,7 @@ import { MachinesModule } from './machines/machines.module';
 import { LiveModule } from './live/live.module';
 import { SkillsModule } from './skills/skills.module';
 import { CanonicalSearchActivationService } from './search/canonical-search-activation.service';
+import { TelegramModule } from './telegram/telegram.module';
 import { PermissionModesModule } from './permission-modes/permission-modes.module';
 import { RedactingExceptionFilter } from './common/redacting-exception.filter';
 
@@ -84,6 +85,7 @@ const API_RATE_LIMIT_PER_MINUTE = (() => {
     MachinesModule,
     CredentialStoreModule,
     McpOAuthModule,
+    TelegramModule,
   ],
   controllers: [AppController],
   providers: [

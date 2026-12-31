@@ -59,6 +59,7 @@ const QUEUE_OPTION_KEYS = new Set([
   "retryDelay",
   "retryBackoff",
   "deadLetter",
+  "expireInSeconds",
 ]);
 const ERROR_SEVERITY = 0;
 

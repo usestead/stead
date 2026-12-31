@@ -44,8 +44,8 @@ info:
 
     `x-stead-queue` on a channel declares the queue's static options in
     pg-boss terms: `policy` (admission and coalescing), `retryLimit`,
-    `retryDelay`, `retryBackoff`, `deadLetter`. Generation rejects any other
-    key. Omitted options take Stead's queue defaults (dead-lettering on).
+    `retryDelay`, `retryBackoff`, `deadLetter`, `expireInSeconds`. Generation
+    rejects any other key. Omitted options take Stead's queue defaults (dead-lettering on).
     Options that come from operator configuration are described on the
     channel instead.
 
@@ -203,7 +203,34 @@ channels:
     messages:
       githubPullRequestMonitorJob:
         $ref: '#/components/messages/githubPullRequestMonitorJob'
+  telegramPolls:
+    address: telegram-polls
+    title: Telegram polls
+    description: |
+      One poll chain per Telegram bot. A job reads the next updates of the bot,
+      stores the effect of each one, and sends its own successor. A pg-boss cron
+      sends the same job every minute with the bot id as its key, so a broken
+      chain restarts and a successor is never duplicated. Only an API process
+      consumes it. A failure is handled in the job, so the queue retries none.
+    x-stead-queue:
+      policy: stately
+      retryLimit: 0
+      deadLetter: false
+      expireInSeconds: 60
+    messages:
+      telegramPoll:
+        $ref: '#/components/messages/telegramPoll'
 operations:
+  scheduleTelegramPoll:
+    action: send
+    channel:
+      $ref: '#/channels/telegramPolls'
+    summary: A poll sends its successor, and pg-boss's cron restarts a broken chain.
+  consumeTelegramPoll:
+    action: receive
+    channel:
+      $ref: '#/channels/telegramPolls'
+    summary: An API process reads and handles the next updates of one bot.
   enqueueBashMonitor:
     action: send
     channel:
@@ -306,6 +333,16 @@ operations:
     summary: A runs worker compares a monitor with its snapshot, or tries to deliver its batch.
 components:
   messages:
+    telegramPoll:
+      name: telegramPoll
+      title: Telegram poll
+      summary: Requests one poll for one Telegram bot.
+      payload:
+        $ref: '#/components/schemas/TelegramPoll'
+      examples:
+        - name: bot
+          payload:
+            botId: '4242424242'
     githubPullRequestMonitorJob:
       name: githubPullRequestMonitorJob
       title: GitHub pull request monitor job
@@ -399,6 +436,14 @@ components:
         - name: tick
           payload: {}
   schemas:
+    TelegramPoll:
+      type: object
+      required: [botId]
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          description: The id of the bot, the number before the colon of its token.
     GithubPullRequestPoll:
       type: object
       required: [credentialKey]

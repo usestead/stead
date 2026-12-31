@@ -37,6 +37,15 @@ organization role, not the owner of an item.
 The link from one account on an outside identity provider to exactly one Stead
 user.
 
+**Telegram link**:
+The external identity of one owner at the Telegram channel, with the Chat that
+their next message there goes to.
+_Avoid_: Chat link (a pull request), pairing
+
+**Owner surface**:
+Where the newest owner send of a Chat came from: the web client or Telegram.
+_Avoid_: channel, origin (what started a Run)
+
 **Breached-password list**:
 The bundled Bloom filter of the most frequent Pwned Passwords entries. Stead
 checks every new local password against it and sends nothing outside the
