@@ -2619,7 +2619,7 @@ A GitLab API request MUST NOT follow a redirect. If GitLab answers with a redire
 
 #### Scenario: A rejected project has a new name
 
-- **WHEN** the `read` group rejects `^https://gitlab\.com/acme/secret/`, and the model reads a file through the old path of that project
+- **WHEN** the `read` group rejects `(?i)^https://gitlab\.com/acme/secret/`, and the model reads a file through the old path of that project
 - **THEN** the adapter returns no content
 - **AND** the generic ladder refuses the redirect to the new path
 

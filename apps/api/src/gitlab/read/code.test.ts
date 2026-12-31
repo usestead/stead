@@ -24,8 +24,8 @@ const fileApi = (path: string, ref: string) =>
 const treeApi = (ref: string, path: string, page = 1) =>
   `${API}/repository/tree?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&per_page=100&page=${page}`;
 
-const refsApi = (kind: 'branches' | 'tags', search: string) =>
-  `${API}/repository/${kind}?${new URLSearchParams({ search, per_page: '100' })}`;
+const refsApi = (kind: 'branches' | 'tags', search: string, page = 1) =>
+  `${API}/repository/${kind}?${new URLSearchParams({ search, per_page: '100', page: String(page) })}`;
 
 const names = (...values: ReadonlyArray<string>) =>
   JSON.stringify(values.map((name) => ({ name })));
@@ -72,6 +72,22 @@ describe('GitLab files', () => {
         names('fix/cache-old', 'fix/cache', 'fix/cache/src-old'),
       ],
       [fileApi('src/a.ts', 'refs/heads/fix/cache')]: [file('found')],
+    });
+
+    expect(rendered(outcome).content).toBe('found');
+  });
+
+  it('finds a branch past the first page of its prefix', async () => {
+    const others = Array.from(
+      { length: 100 },
+      (_value, index) => `bot/npm/a${index}`,
+    );
+
+    const { outcome } = await readGitlab(`${WEB}/-/blob/bot/npm/zod-4/a.ts`, {
+      [fileApi('npm/zod-4/a.ts', 'bot')]: [httpFailure(404)],
+      [refsApi('branches', '^bot/npm')]: [names(...others)],
+      [refsApi('branches', '^bot/npm', 2)]: [names('bot/npm/zod-4')],
+      [fileApi('a.ts', 'refs/heads/bot/npm/zod-4')]: [file('found')],
     });
 
     expect(rendered(outcome).content).toBe('found');
@@ -563,6 +579,48 @@ describe('GitLab jobs', () => {
     expect(sent.every(({ init }) => init?.authorization !== undefined)).toBe(
       true,
     );
+  });
+
+  it('shows no lines for a job that has not logged', async () => {
+    const { outcome } = await readGitlab(
+      JOB_URL,
+      { [GRAPHQL]: [job], [TRACE]: ['\n'] },
+      'glpat-1',
+    );
+
+    expect(rendered(outcome).content).toContain('## Log (0 lines)');
+  });
+
+  it('removes a marker with options and keeps text that only looks like one', async () => {
+    const { outcome } = await readGitlab(
+      JOB_URL,
+      {
+        [GRAPHQL]: [job],
+        [TRACE]: [
+          'section_start:17:my_step.1[collapsed=true]\r\u001b[0KStep\nsection_start:17:open',
+        ],
+      },
+      'glpat-1',
+    );
+
+    expect(rendered(outcome).content).toContain(
+      '```text\nStep\nsection_start:17:open\n```',
+    );
+  });
+
+  it('cleans a hostile line in linear time', async () => {
+    const line = `${'section_start:1:a'.repeat(100_000)}${'`x'.repeat(500_000)}`;
+    const started = performance.now();
+
+    const { outcome } = await readGitlab(
+      JOB_URL,
+      { [GRAPHQL]: [job], [TRACE]: [line] },
+      'glpat-1',
+    );
+
+    expect(rendered(outcome).content).toContain(line);
+    // A quadratic pattern takes about a minute on this input.
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it('keeps the end of a long log', async () => {

@@ -19,7 +19,7 @@ keeps what loaded and adds `<section> omitted: <failure>`; a capped list adds
 
 ## Media types
 
-A GitHub or GitLab file uses the file extension table, a GitHub directory has no outline
+A GitHub or GitLab file uses the file extension table, a GitHub or GitLab directory has no outline
 type, and a rewrite forwards the inner render's label; everything else is
 `text/markdown` ([media types](selectors.md#media-types-and-errors)).
 

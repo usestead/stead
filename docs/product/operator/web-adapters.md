@@ -186,6 +186,19 @@ The adapter follows no API redirect, so a renamed project falls through with `st
 then follows the web redirect, and `finalUrl` names the new path. Without this rule, a reject on the new
 path would not cover a read through the old one.
 
+GitLab ignores letter case in a project path, and permission rules do not. Write a reject for a project
+with `(?i)`, and cover its REST API path too:
+
+```jsonc
+{
+  "field": "path",
+  "regex": "(?i)^https?://gitlab\\.com/(?:api/v4/projects/)?acme(?:/|%2F)secret(?:[/?#]|$)",
+}
+```
+
+The rule matches text, so it does not cover a fork or a mirror. To keep a private project unreadable, use a
+token without access to it.
+
 ## Discourse
 
 `discourse: { hosts? }`, or `true` or `false`, with `hosts` validated like a declared adapter's.

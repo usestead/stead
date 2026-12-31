@@ -15,8 +15,11 @@ const LOG_TAIL_LINES = 400;
 const LINE_TIMESTAMP =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z \d{2}[OE][+ ]?/u;
 
-/** The invisible markers around a collapsible section of the log. */
-const SECTION_MARKER = /section_(?:start|end):\d+:[^\r\n]*?\r/gu;
+/** The invisible markers around a collapsible section of the log. The name and
+ *  its options hold no colon, so a failed match stops before the next marker
+ *  and a line full of open markers stays linear. */
+const SECTION_MARKER =
+  /section_(?:start|end):\d+:[\w.-]+(?:\[[\w=,.-]*\])?\r/gu;
 
 /** What follows an escape character in a color or cursor sequence. */
 const CSI_BODY = /^\[[0-?]*[ -/]*[@-~]/u;
@@ -114,7 +117,8 @@ async function loadLog(
     return undefined;
   }
 
-  const lines = loaded.value.trimEnd().split(/\r?\n/u);
+  const text = loaded.value.trimEnd();
+  const lines = text === '' ? [] : text.split(/\r?\n/u);
 
   if (lines.length > LOG_TAIL_LINES) {
     session.notes.push(
@@ -136,8 +140,13 @@ function cleanLogLine(line: string): string {
 
 function logSection(lines: ReadonlyArray<string>): Array<string> {
   const content = lines.join('\n');
-  const runs = [...content.matchAll(/`+/gu)].map(([run]) => run.length);
-  const fence = '`'.repeat(Math.max(3, ...runs.map((length) => length + 1)));
+  let longest = 2;
+
+  for (const [run] of content.matchAll(/`+/gu)) {
+    longest = Math.max(longest, run.length);
+  }
+
+  const fence = '`'.repeat(longest + 1);
 
   return [
     '',

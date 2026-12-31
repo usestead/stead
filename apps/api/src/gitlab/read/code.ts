@@ -392,32 +392,39 @@ async function resolveRef<T>(
 
 /** The longest branch or tag that is a whole-segment prefix of the URL. A ref
  *  that the first request missed has at least two segments, so the search
- *  starts from two and one page holds the candidates. */
+ *  starts from two. A bot can own hundreds of branches below one prefix. */
 async function searchRef(
   project: string,
   refType: 'heads' | 'tags',
   segments: ReadonlyArray<string>,
   session: GitlabReadSession,
 ): Promise<Requested<string | undefined>> {
-  const query = new URLSearchParams({
-    search: `^${segments.slice(0, 2).join('/')}`,
-    per_page: String(PAGE_SIZE),
-  });
-
-  const loaded = await session.json(
-    `${projectApi(project)}/repository/${refType === 'heads' ? 'branches' : 'tags'}?${query}`,
-    refsSchema,
-  );
-
-  if (loaded.kind === 'failed') return loaded;
+  const resource = refType === 'heads' ? 'branches' : 'tags';
   const text = `${segments.join('/')}/`;
+  let longest: string | undefined;
 
-  const [longest] = loaded.value
-    .map(({ name }) => name)
-    .filter((name) => text.startsWith(`${name}/`))
-    .toSorted((a, b) => b.length - a.length);
+  for (let page = 1; ; page += 1) {
+    const query = new URLSearchParams({
+      search: `^${segments.slice(0, 2).join('/')}`,
+      per_page: String(PAGE_SIZE),
+      page: String(page),
+    });
 
-  return { kind: 'ok', value: longest };
+    const loaded = await session.json(
+      `${projectApi(project)}/repository/${resource}?${query}`,
+      refsSchema,
+    );
+
+    if (loaded.kind === 'failed') return loaded;
+
+    for (const { name } of loaded.value) {
+      if (text.startsWith(`${name}/`) && name.length > (longest?.length ?? 0)) {
+        longest = name;
+      }
+    }
+
+    if (loaded.value.length < PAGE_SIZE) return { kind: 'ok', value: longest };
+  }
 }
 
 export async function readCommit(
