@@ -23,12 +23,17 @@ export function readPort(name: string, fallback: string): string {
 
 export const E2E_API_PORT = readPort("E2E_API_PORT", "4301");
 export const E2E_MODEL_PORT = readPort("E2E_MODEL_PORT", "4303");
+export const E2E_TELEGRAM_PORT = readPort("E2E_TELEGRAM_PORT", "4305");
+
+/** The bot of the Telegram fixture, whose server a spec must not import. */
+export const TELEGRAM_BOT_USERNAME = "stead_e2e_bot";
 
 // The same URL the production web build is compiled against
 // (playwright.config.ts), so a shell that exports NEXT_PUBLIC_API_URL cannot
 // point the specs and the browser at different APIs.
 export const E2E_API_URL = `http://localhost:${E2E_API_PORT}`;
 export const MODEL_URL = `http://localhost:${E2E_MODEL_PORT}`;
+export const TELEGRAM_URL = `http://localhost:${E2E_TELEGRAM_PORT}`;
 
 // Prompt markers the model server matches on. A spec writes them into the
 // prompt it sends; the server selects its scripted scenario from them.
