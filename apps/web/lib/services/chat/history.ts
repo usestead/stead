@@ -69,6 +69,9 @@ export type Compaction = Required<
 
 export type ChatMessagesResponse = {
   messages: Array<ChatMessageResponse>;
+  /** Whether a message older than this page exists. A page ends by size as well
+   *  as by count, so its length does not tell. */
+  hasOlder: boolean;
   compaction: Compaction | null;
   /**
    * The Chat's newest Run as the same read reports it (turn-actions D12): the
@@ -112,6 +115,7 @@ export function normalizeChatMessagesResponse(
   return {
     compaction: compaction ?? null,
     messages,
+    hasOlder: response.hasOlder,
     latestRun: response.latestRun,
     droppedMessages: response.droppedMessages,
   };
@@ -340,6 +344,10 @@ function isChatUiMessageResponse(
   return message.role === "user" || message.role === "assistant";
 }
 
+/** The message made from each history row. A row that a later read did not change
+ *  keeps its message, so an older page does not redraw the rows on the screen. */
+const uiMessages = new WeakMap<ChatMessageResponse, UIMessage>();
+
 // Decoupled from the full ChatMessagesResponse (just the `messages` field it
 // actually needs) so a caller that already unwrapped `.messages` from a
 // paginated walk (which discards the response's other fields) can pass the
@@ -348,6 +356,10 @@ export function toChatUiMessages(response: {
   messages: Array<ChatMessageResponse>;
 }): Array<UIMessage> {
   return response.messages.filter(isChatUiMessageResponse).map((message) => {
+    const held = uiMessages.get(message);
+
+    if (held !== undefined) return held;
+
     // `seq` is unconditional — the compaction boundary needs it to locate
     // where the summarized span ends (AI SDK UIMessage has no seq of its
     // own), and dropping it on a turn with nothing else to carry would
@@ -362,12 +374,16 @@ export function toChatUiMessages(response: {
       ? { seq: message.seq, host, usage: message.usage }
       : { seq: message.seq, host };
 
-    return {
+    const converted: UIMessage = {
       id: message.id,
       role: message.role,
       parts: message.parts,
       metadata,
     };
+
+    uiMessages.set(message, converted);
+
+    return converted;
   });
 }
 

@@ -14,6 +14,7 @@ import {
   type GroupedAssistantPart,
   type PlainPart,
 } from "./group-assistant-parts";
+import { ReplyToolBodies } from "./deferred-tool-body";
 import { StepsBlock } from "./message-steps";
 import {
   hasVisibleContent,
@@ -494,7 +495,7 @@ type VisibleChatMessageProps = {
 function VisibleChatMessage(props: VisibleChatMessageProps) {
   const { message, mode, renderKey, renderers, footerProps, isLast } = props;
   const messageSeq = messageSeqFromMetadata(message.metadata);
-  const { status } = footerProps;
+  const { status, chatId } = footerProps;
 
   return (
     // `Message` names the `group/message` the action row reveals on, so no
@@ -507,22 +508,24 @@ function VisibleChatMessage(props: VisibleChatMessageProps) {
       <MessageContent>
         <MessageAttachments message={message} />
         <MessageNotice message={message} />
-        <MessageBubble
-          from={message.role}
-          mode={mode}
-          parts={message.parts}
-          renderKey={renderKey}
-          renderers={renderers}
-          chatId={footerProps.chatId}
-          streaming={
-            isLast && (status === "submitted" || status === "streaming")
-          }
-          retry={
-            message.role === "assistant" && isLast
-              ? requestRetryLabel(message.parts.at(-1), status)
-              : undefined
-          }
-        />
+        <ReplyToolBodies chatId={chatId} message={message}>
+          <MessageBubble
+            from={message.role}
+            mode={mode}
+            parts={message.parts}
+            renderKey={renderKey}
+            renderers={renderers}
+            chatId={chatId}
+            streaming={
+              isLast && (status === "submitted" || status === "streaming")
+            }
+            retry={
+              message.role === "assistant" && isLast
+                ? requestRetryLabel(message.parts.at(-1), status)
+                : undefined
+            }
+          />
+        </ReplyToolBodies>
         <ChatMessageFooter {...footerProps} isLast={isLast} />
       </MessageContent>
     </Message>
