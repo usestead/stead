@@ -45,8 +45,9 @@ import {
 } from "@/lib/services/jobs/queries";
 
 import {
-  DeniedMonitors,
   JobMonitorDetails,
+  JoblessMonitors,
+  joblessMonitors,
   MonitorInspectionError,
   useMonitorControls,
   type MonitorControls,
@@ -63,12 +64,23 @@ export interface JobsSectionParts {
   finishedPanel: ReactNode;
 }
 
-function jobsSummary(running: number, finished: number): string {
-  if (running > 0) return `${String(running)} running`;
+/** The jobs, then the monitors that have their own row. */
+function jobsSummary(
+  jobs: ReadonlyArray<ChatJobResponse>,
+  items: MonitorControls["items"],
+): string {
+  const running = jobs.filter(isLiveChatJob).length;
+  const finished = jobs.length - running;
+  const monitors = joblessMonitors(items).length;
+  const parts: Array<string> = [];
 
-  if (finished > 0) return `${String(finished)} finished`;
+  if (running > 0) parts.push(`${String(running)} running`);
+  else if (finished > 0) parts.push(`${String(finished)} finished`);
 
-  return "No jobs";
+  if (monitors > 0)
+    parts.push(monitors === 1 ? "1 monitor" : `${String(monitors)} monitors`);
+
+  return parts.join(", ") || "No jobs";
 }
 
 /**
@@ -127,7 +139,7 @@ export function useJobsSection(
   return {
     section: {
       title: "Jobs",
-      summary: jobsSummary(jobs.length - finished.length, finished.length),
+      summary: jobsSummary(jobs, monitorControls.items),
       content: (
         <JobsSectionView
           key={chatId}
@@ -190,11 +202,22 @@ export function JobsSectionView({
   onRetry,
   ...view
 }: JobsSectionViewProps) {
-  if (loading) return <JobsLoading />;
+  if (!loading && !error) return <JobsList {...view} />;
 
-  if (error) return <JobsLoadError error={error} onRetry={onRetry} />;
-
-  return <JobsList {...view} />;
+  // The monitors are their own read, so they show without the jobs.
+  return (
+    <div className="flex flex-col gap-1 pb-1">
+      <MonitorInspectionError controls={view.monitors} />
+      {error && !loading ? (
+        <JobsLoadError error={error} onRetry={onRetry} />
+      ) : (
+        <JobsLoading />
+      )}
+      <SidebarMenu>
+        <JoblessMonitors controls={view.monitors} />
+      </SidebarMenu>
+    </div>
+  );
 }
 
 /** The loaded section: its stop controls share one confirmation dialog. */
@@ -225,7 +248,7 @@ function JobsList({
           stopFailures={stopFailures}
           onStop={request}
         />
-        <DeniedMonitors controls={monitors} />
+        <JoblessMonitors controls={monitors} />
         <FinishedToggle
           count={finishedCount}
           open={finished.finishedOpen ?? false}

@@ -6,6 +6,10 @@ import {
 import { SidebarMenuItem } from "@workspace/ui/components/sidebar";
 import { Button } from "@workspace/ui/components/button";
 import type { ChatMonitorResponse } from "@/lib/api/generated/models";
+import {
+  parsePullRequestUrl,
+  pullRequestReference,
+} from "@/lib/services/chat-links/pull-request-url";
 import { JobsLoadError } from "./job-display";
 
 export type MonitorControls = {
@@ -28,7 +32,7 @@ const LABEL = {
 } satisfies Record<ChatMonitorResponse["state"], string>;
 
 const DELAY = {
-  batch_window: "Collecting output",
+  batch_window: "Collecting changes",
   run_active: "Waiting for a Run boundary",
   awaiting_jobs: "Run is waiting for jobs",
   awaiting_quota: "Run is waiting for quota",
@@ -36,11 +40,27 @@ const DELAY = {
   run_unavailable: "No eligible Run",
 } satisfies Record<NonNullable<ChatMonitorResponse["delayReason"]>, string>;
 
+/** A pull request monitor has no job to settle: a merge or close settles it. */
+function monitorLabel({ state, sourceKind }: ChatMonitorResponse): string {
+  return state === "settled" && sourceKind === "github_pull_request"
+    ? "Pull request merged or closed"
+    : LABEL[state];
+}
+
+/** Whether the API can still stop the monitor. */
+function isStoppable({ state }: ChatMonitorResponse): boolean {
+  return (
+    state === "starting" ||
+    state === "active" ||
+    state === "stale" ||
+    state === "settled"
+  );
+}
+
 function MonitorTime({ label, value }: { label: string; value: string }) {
   return (
     <span>
-      {label}{" "}
-      <time dateTime={value}>{new Date(value).toLocaleTimeString()}</time>
+      {label} <time dateTime={value}>{new Date(value).toLocaleString()}</time>
     </span>
   );
 }
@@ -56,17 +76,11 @@ export function JobMonitorDetails({
 
   const { id, state, source } = monitor;
 
-  const canStop =
-    state === "starting" ||
-    state === "active" ||
-    state === "stale" ||
-    state === "settled";
-
   return (
     <div className="flex flex-col gap-1 px-2.5 py-2 text-xs text-muted-foreground">
       <div className="flex items-center justify-between gap-2">
-        <span>{LABEL[state]}</span>
-        {canStop && controls ? (
+        <span>{monitorLabel(monitor)}</span>
+        {isStoppable(monitor) && controls ? (
           <Button
             variant="outline"
             size="xs"
@@ -83,6 +97,27 @@ export function JobMonitorDetails({
         <MonitorFacts monitor={monitor} failed={controls?.failed === id} />
       )}
     </div>
+  );
+}
+
+/** A pull request by GitHub's short reference, as a link; a job by its locator. */
+function MonitorSource({ source }: { source: string }) {
+  const pullRequest = parsePullRequestUrl(source);
+
+  if (pullRequest === undefined) return <code>{source}</code>;
+
+  const reference = pullRequestReference(pullRequest);
+
+  return (
+    <a
+      href={pullRequest.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Pull request ${reference}, opens in a new tab`}
+      className="break-all underline underline-offset-2 hover:text-foreground"
+    >
+      {reference}
+    </a>
   );
 }
 
@@ -104,7 +139,7 @@ function MonitorFacts({
 
   return (
     <>
-      {source ? <code>{source}</code> : null}
+      {source ? <MonitorSource source={source} /> : null}
       {expiresAt ? <MonitorTime label="Expires" value={expiresAt} /> : null}
       {observedAt ? (
         <MonitorTime label="Last observed" value={observedAt} />
@@ -119,14 +154,25 @@ function MonitorFacts({
   );
 }
 
-export function DeniedMonitors({ controls }: { controls?: MonitorControls }) {
-  return controls?.items
-    .filter(({ state }) => state === "denied")
-    .map((monitor) => (
-      <SidebarMenuItem key={monitor.id}>
-        <JobMonitorDetails monitor={monitor} controls={controls} />
-      </SidebarMenuItem>
-    ));
+/**
+ * The monitors no job row shows: a live one without a job, such as a pull
+ * request's, and a denied one, of which only the id and state remain. The API
+ * keeps listing ended monitors, so an ended one without a job has no row.
+ */
+export function joblessMonitors(items: MonitorControls["items"]) {
+  return items.filter(
+    (monitor) =>
+      monitor.state === "denied" ||
+      (monitor.jobId === undefined && isStoppable(monitor)),
+  );
+}
+
+export function JoblessMonitors({ controls }: { controls?: MonitorControls }) {
+  return joblessMonitors(controls?.items ?? []).map((monitor) => (
+    <SidebarMenuItem key={monitor.id}>
+      <JobMonitorDetails monitor={monitor} controls={controls} />
+    </SidebarMenuItem>
+  ));
 }
 
 export function MonitorInspectionError({

@@ -13,6 +13,8 @@ import type { ChatJobResponse } from "@/lib/api/generated/models";
 import { JobMonitorDetails } from "./job-monitor-details";
 import { JobsSectionView } from "./jobs-section";
 
+const PULL_REQUEST_MONITOR_EXPIRY = "2026-06-30T12:15:00Z";
+
 const secondsAgo = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
 
@@ -401,6 +403,144 @@ export const MonitorControls: Story = {
     );
     await expect(args.monitors?.stop).toHaveBeenCalledWith("settled-monitor");
     await expect(args.onStop).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * A pull request monitor links its pull request and shows when it expires. A
+ * merged one can still hold an undelivered notice, so it keeps its stop until
+ * it expires. One that ended, by a stop or its expiry, has no row.
+ *
+ * @summary pull request monitors in a Chat without jobs
+ */
+export const PullRequestMonitors: Story = {
+  tags: ["ai-generated"],
+  args: {
+    monitors: {
+      stop: fn(),
+      items: [
+        {
+          id: "open-monitor",
+          sourceKind: "github_pull_request",
+          state: "active",
+          source: "https://github.com/acme/widgets/pull/7",
+          expiresAt: PULL_REQUEST_MONITOR_EXPIRY,
+          observedAt: null,
+          delayReason: "batch_window",
+        },
+        {
+          id: "merged-monitor",
+          sourceKind: "github_pull_request",
+          state: "settled",
+          source: "https://github.com/acme/widgets/pull/8",
+        },
+        {
+          id: "stopped-monitor",
+          sourceKind: "github_pull_request",
+          state: "stopped",
+          source: "https://github.com/acme/widgets/pull/9",
+        },
+        {
+          id: "expired-monitor",
+          sourceKind: "github_pull_request",
+          state: "expired",
+          source: "https://github.com/acme/widgets/pull/10",
+        },
+        { id: "revoked-monitor", state: "denied" },
+      ],
+    },
+  },
+  play: async ({ args, canvas }) => {
+    await expect(
+      canvas.getByRole("link", {
+        name: "Pull request acme/widgets#7, opens in a new tab",
+      }),
+    ).toHaveAttribute("href", "https://github.com/acme/widgets/pull/7");
+    await expect(
+      canvas.getByText(new Date(PULL_REQUEST_MONITOR_EXPIRY).toLocaleString()),
+    ).toBeVisible();
+    await expect(canvas.getByText("Collecting changes")).toBeVisible();
+    await expect(
+      canvas.getByText("Pull request merged or closed"),
+    ).toBeVisible();
+    await expect(canvas.queryByText("stopped-monitor")).toBeNull();
+    await expect(canvas.queryByText("expired-monitor")).toBeNull();
+    await expect(
+      canvas.getAllByText("Monitor stopped: source access denied"),
+    ).toHaveLength(1);
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Stop monitor for https://github.com/acme/widgets/pull/8",
+      }),
+    );
+    await expect(args.monitors?.stop).toHaveBeenCalledWith("merged-monitor");
+  },
+};
+
+/**
+ * The two lists load apart, so a monitor keeps its row and its stop when the
+ * jobs cannot be read.
+ *
+ * @summary a pull request monitor beside a failed job list
+ */
+export const MonitorWithoutJobList: Story = {
+  tags: ["ai-generated"],
+  args: {
+    error: "The request failed (503).",
+    onRetry: fn(),
+    monitors: {
+      stop: fn(),
+      items: [
+        {
+          id: "open-monitor",
+          sourceKind: "github_pull_request",
+          state: "active",
+          source: "https://github.com/acme/widgets/pull/7",
+        },
+      ],
+    },
+  },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByText("Jobs could not be loaded")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await expect(args.onRetry).toHaveBeenCalledOnce();
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: "Stop monitor for https://github.com/acme/widgets/pull/7",
+      }),
+    );
+    await expect(args.monitors?.stop).toHaveBeenCalledWith("open-monitor");
+  },
+};
+
+/** @summary A pull request monitor while the job list loads */
+export const MonitorWhileJobsLoad: Story = {
+  tags: ["ai-generated"],
+  args: {
+    loading: true,
+    monitors: MonitorWithoutJobList.args?.monitors,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByLabelText("Loading jobs")).toBeVisible();
+    await expect(canvas.getByText("Monitoring")).toBeVisible();
+  },
+};
+
+/** @summary A Chat whose only monitor lost access to its source */
+export const OnlyDeniedMonitor: Story = {
+  tags: ["ai-generated"],
+  args: {
+    monitors: {
+      stop: fn(),
+      items: [{ id: "revoked-monitor", state: "denied" }],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("No jobs yet")).toBeVisible();
+    await expect(
+      canvas.getByText("Monitor stopped: source access denied"),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
   },
 };
 
