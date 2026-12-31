@@ -122,8 +122,9 @@ and enqueues the Run there. The HTTP route keeps its own path over the same admi
 The send has the permission mode `default`, which each configuration enables. A steer takes the mode of the live
 Run, so a steer into a `bypass` Run would act with `bypass`. Under the slot lock, admission therefore
 stores the message as a queue item when the live Run has more authority than the send. The bot says that
-the message waits. The signed-in owner can still choose "Steer now" on it in the web client. That is an act
-of the owner on a text they see, as when they paste it. The replies of that live Run then go to Telegram too, because the owner is there now. A phone is easier to lose than a signed-in browser. An owner setting can come later.
+the message waits. The signed-in owner can still raise it in the web client, with "Steer now" on the
+waiting message or with a Regenerate or Continue in another mode. That is an act of the owner on a text
+they see, as when they paste it. The replies of that live Run then go to Telegram too, because the owner is there now. A phone is easier to lose than a signed-in browser. An owner setting can come later.
 
 ### D6. Which Runs answer
 
