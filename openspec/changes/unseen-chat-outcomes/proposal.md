@@ -24,6 +24,9 @@ not survive the walk.
   visible and shows that Run. The per-tab unseen state is deleted.
 - The Chat list gains an **Unseen** view, and a shortcut and a command palette entry open the next
   Chat with an unseen outcome.
+- Stead also stores how far the user has seen each Chat: the **seen position**. When a Chat opens, a
+  **New** line separates what was seen from what was not, also between two parts of one reply. The
+  Chat still opens at its end, and a button goes up to the line.
 
 ## Non-goals
 
@@ -43,6 +46,8 @@ not survive the walk.
   that shared Chats add rows, not columns.
 - The mark describes the latest turn Run only. An older failure behind a newer reply is history that
   the transcript shows.
+- On 2026-12-31 Leo asked for the seen position and the line during his review of this proposal, and
+  decided that a Chat opens at its end.
 - On 2026-12-31 Leo delegated the choice of feature and any contract change to the implementer, so the
   implementation layers are stacked above this proposal before its review.
 

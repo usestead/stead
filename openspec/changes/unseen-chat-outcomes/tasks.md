@@ -12,15 +12,19 @@ master <- unseen-chat-outcomes/proposal
        <- unseen-chat-outcomes/api
        <- unseen-chat-outcomes/marks
        <- unseen-chat-outcomes/triage
+       <- unseen-chat-outcomes/position-api
+       <- unseen-chat-outcomes/new-line
        <- unseen-chat-outcomes/finalize
 ```
 
-| Layer | Branch                          | Parent     | Owns                                                                                         | Authored estimate | Closes              |
-| ----- | ------------------------------- | ---------- | -------------------------------------------------------------------------------------------- | ----------------: | ------------------- |
-| 1     | `unseen-chat-outcomes/api`      | `proposal` | The marker table, `unseenRun` on the Chat record, the `seen` route, live delivery, isolation |              ~900 | none (`Refs #1664`) |
-| 2     | `unseen-chat-outcomes/marks`    | `api`      | Sidebar marks from the record, the acknowledgement, removal of the per-tab state             |              ~700 | `Closes #1664`      |
-| 3     | `unseen-chat-outcomes/triage`   | `marks`    | The Unseen view, the shortcut, and the command palette entry                                 |              ~600 | none                |
-| F     | `unseen-chat-outcomes/finalize` | `triage`   | Spec sync, task records, and archive                                                         |                ~0 | none                |
+| Layer | Branch                              | Parent         | Owns                                                                                         | Authored estimate | Closes              |
+| ----- | ----------------------------------- | -------------- | -------------------------------------------------------------------------------------------- | ----------------: | ------------------- |
+| 1     | `unseen-chat-outcomes/api`          | `proposal`     | The marker table, `unseenRun` on the Chat record, the `seen` route, live delivery, isolation |              ~900 | none (`Refs #1664`) |
+| 2     | `unseen-chat-outcomes/marks`        | `api`          | Sidebar marks from the record, the acknowledgement, removal of the per-tab state             |              ~700 | `Closes #1664`      |
+| 3     | `unseen-chat-outcomes/triage`       | `marks`        | The Unseen view, the shortcut, and the command palette entry                                 |              ~600 | none                |
+| 4     | `unseen-chat-outcomes/position-api` | `triage`       | The seen position: columns, route, history field, isolation                                  |              ~700 | none                |
+| 5     | `unseen-chat-outcomes/new-line`     | `position-api` | The New line, the button to it, and the report of the position                               |              ~900 | none                |
+| F     | `unseen-chat-outcomes/finalize`     | `new-line`     | Spec sync, task records, and archive                                                         |                ~0 | none                |
 
 The layers stay linear: each reads what the one below adds. Each merges alone and leaves `master`
 working. After layer 1 the record carries a field that no client reads. After layer 2 the marks
@@ -50,13 +54,25 @@ Create, publish, and rebase each layer with `$gh-stack`. Implement each with
 - [ ] 3.1 Add the Unseen view to the Chat list (D7). Verify with stories for each scenario of "The Chat list has an Unseen view" and for the empty view.
 - [ ] 3.2 Add the shortcut and the command palette entry (D7). Verify with unit tests of the order and wrap-around, and with stories for each scenario of "The owner can go to the next unseen Chat". Amend the changeset.
 
-## 4. `unseen-chat-outcomes/finalize`
+## 4. `unseen-chat-outcomes/position-api`
 
-Create `unseen-chat-outcomes/finalize` on top of `triage` with `$gh-stack` before
+- [ ] 4.1 Add the seen position to the marker row (D8), with the baseline for existing Chats (D9). Verify that `pnpm db:generate` then reports no change, and that a migration test shows "The first start after the upgrade".
+- [ ] 4.2 Accept the position on `PUT /api/v1/chats/:id/seen` and return it with the newest history window. Verify with integration tests for each scenario of "The seen position records how far the owner has seen a Chat", with the isolation at the route and at the database.
+- [ ] 4.3 Count the parts of a live and a stored reply with one shared function. Verify with a test that runs the same event logs through both, also with a notice, a steer, and a cut after a failed send.
+
+## 5. `unseen-chat-outcomes/new-line`
+
+- [ ] 5.1 Show the line and the button to it (D9). Verify with stories for each scenario of "The transcript separates new content from seen content".
+- [ ] 5.2 Report the position. Verify with tests for each scenario of "The client moves the seen position to what it showed".
+- [ ] 5.3 Add a product E2E: the owner leaves during a Run, and the line stands at the right tool call after it. Amend the changeset, and add **Seen position** to the glossary.
+
+## 6. `unseen-chat-outcomes/finalize`
+
+Create `unseen-chat-outcomes/finalize` on top of `new-line` with `$gh-stack` before
 `$openspec-sync-specs` writes.
 
-- [ ] 4.1 Run `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
-- [ ] 4.2 Confirm archive readiness: every task above is checked and `openspec status --change unseen-chat-outcomes` reports all artifacts done.
+- [ ] 6.1 Run `$openspec-sync-specs`. Verify `pnpm exec openspec validate --specs --strict` and `pnpm exec openspec validate --all --strict`.
+- [ ] 6.2 Confirm archive readiness: every task above is checked and `openspec status --change unseen-chat-outcomes` reports all artifacts done.
 
 Archive movement follows. Then publish the finalize draft, self-review its diff, mark it ready, and
 run the monitoring loop. Merge the stack only through `$gh-stack` and only with Leo's permission.

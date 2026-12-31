@@ -149,6 +149,42 @@ archive a Chat is to put it away. The pinned list includes archived pins, so the
 The shortcut and the palette entry open the first unseen Chat after the current one in the order the
 sidebar shows, and wrap around. The visit acknowledges it, so repeated use walks through all of them.
 
+### D8. The seen position is a message and a count of parts
+
+The position is `(seen_seq, seen_parts)` in the row of the marker: every message through `seen_seq` was
+seen, and also the first `seen_parts` parts of the reply that follows. It is one line and no set of
+marks. What is above it was seen, and what is below it is new.
+
+A live reply has no message sequence, and its stored row can hold parts that the stream did not send,
+such as context items and notices. An index into `parts` can thus name another part after the Run ends.
+The count therefore includes only the parts of the model: text, reasoning, and tool calls. Both shapes
+hold these in the same order. A test runs one event log through both and compares the counts. A cut after
+a failed send can remove parts, and the position then stops at the end of the reply.
+
+Messages of the owner are never new. A Regenerate writes a reply with a higher sequence, which is new.
+
+The alternative was a mark for each part. It allows gaps, such as seen, new, seen, that no reader makes on
+purpose, and it writes a row for each part.
+
+The write only moves forward, so a late request of another device changes nothing. It does not send a live
+record: a line that moves on the desktop while the owner reads there helps nobody.
+
+### D9. The line stays for one visit
+
+The page reads the position once, when the Chat opens or when the page gets the attention of D6 again. The
+line stays there until the next such moment. New content that arrives while the owner reads gets no line.
+
+The Chat opens at its end, as today. An agent puts its conclusion last, and a Chat that opens at the line
+would often show tool calls. A button at the top names the line while it is above the view. It takes the
+place of the button to the previous own message until the line is reached.
+
+The page moves the position to the end when the end is on the screen and rule 1 of D6 holds. An open Chat
+thus counts as seen, as its sidebar mark does. An owner who leaves during a Run finds the line where they
+left. When the older window does not hold the line, the button loads it first.
+
+`GET /api/v1/chats/:id/messages` returns the position with the newest window. The migration of D4 also
+sets it to the last message of each Chat, so no old Chat opens with a line.
+
 ## Risks / Trade-offs
 
 - **R1. A mark is cleared for a reply the owner did not read.** The clear reaches every device, so
@@ -160,6 +196,9 @@ sidebar shows, and wrap around. The visit acknowledges it, so repeated use walks
   at 500 Chats and 10,000 Runs.
 - **R3. Another owner learns that a Run exists.** → The route answers 404 for a Chat or a Run
   outside the owner's scope, and an isolation test covers read and write.
+- **R5. The line is lost when the owner opens a Chat and leaves without scrolling up.** → This is the
+  rule of a messenger, and it follows from a Chat that opens at its end. To hold the line until the
+  owner passes it would keep a mark on a Chat that they answered.
 - **R4. One more notification per finished Run.** → One coalesced record read for a connected owner,
   none otherwise.
 

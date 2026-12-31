@@ -128,6 +128,85 @@ device of the owner. That record MUST hold the new `unseenRun`.
 - **WHEN** a Run of user A ends and user B is connected
 - **THEN** user B receives no Chat record of user A
 
+### Requirement: The seen position records how far the owner has seen a Chat
+
+Stead MUST store for each user and Chat a seen position: the sequence of the last message that was seen
+completely, and the number of parts that were seen of the reply after it. The number MUST count only text,
+reasoning, and tool calls. The position MUST only move forward. A move of the position MUST NOT change
+`updatedAt` of the Chat. The position MUST follow the owner scope of its Chat, as the seen marker does.
+
+#### Scenario: The owner leaves during a Run
+
+- **WHEN** the owner saw 5 parts of a live reply, leaves, and the Run then ends with 12 parts
+- **THEN** the position names the same 5 parts in the stored reply
+
+#### Scenario: Stead added a notice to the stored reply
+
+- **WHEN** the stored reply holds a context item between two tool calls that the live reply did not hold
+- **THEN** the position names the same tool call in both
+
+#### Scenario: A late request of another device
+
+- **WHEN** the phone moved the position to message 9, and the desktop then sends message 7
+- **THEN** the position stays at message 9
+
+#### Scenario: A position after the end of the Chat
+
+- **WHEN** the owner sends a sequence that the Chat does not hold
+- **THEN** the API answers 400, and the position does not change
+
+#### Scenario: Another owner sends a position
+
+- **WHEN** user B sends a position for a Chat of user A
+- **THEN** the API answers 404, and the position of user A does not change
+
+### Requirement: The transcript separates new content from seen content
+
+When a Chat opens with content after the seen position, the web client MUST show a **New** line before the
+first new part. The line MUST be able to stand between two parts of one reply. It MUST stay in its place
+until the owner leaves the Chat or the page loses attention. A message of the owner MUST NOT count as new.
+The Chat MUST open at its end. While the line is above the view, a button MUST go to it.
+
+#### Scenario: A reply went on while the owner was away
+
+- **WHEN** the owner left during a tool call, and opens the Chat after 6 more parts
+- **THEN** the Chat opens at its end, and the line stands before the first of the 6 parts
+
+#### Scenario: The owner goes to the line
+
+- **WHEN** the line is above the view and the owner presses the button
+- **THEN** the transcript scrolls to the line, and the button goes away
+
+#### Scenario: The line is older than the loaded window
+
+- **WHEN** the loaded messages do not hold the line and the owner presses the button
+- **THEN** the client loads the older messages, and then goes to the line
+
+#### Scenario: New content arrives while the owner reads
+
+- **WHEN** a live reply adds parts while the page has attention
+- **THEN** no line appears, and an existing line does not move
+
+#### Scenario: Nothing is new
+
+- **WHEN** the owner opens a Chat that they saw to its end
+- **THEN** no line and no button to it are shown
+
+### Requirement: The client moves the seen position to what it showed
+
+The web client MUST move the seen position to the end of the Chat only while the page is visible and
+focused and the end of the transcript is on the screen.
+
+#### Scenario: The owner follows a live reply
+
+- **WHEN** the owner watches a live reply at its end, and then goes to another application
+- **THEN** the position names the last part that was shown before the page lost focus
+
+#### Scenario: The owner reads further up
+
+- **WHEN** a live reply adds parts while the owner has scrolled up
+- **THEN** the position does not move until the end is on the screen
+
 ### Requirement: Existing Chats start as seen
 
 When an installation upgrades, each Run that exists at that time MUST count as seen.
@@ -135,7 +214,7 @@ When an installation upgrades, each Run that exists at that time MUST count as s
 #### Scenario: The first start after the upgrade
 
 - **WHEN** an installation with finished Runs upgrades
-- **THEN** each Chat list item holds `unseenRun` `null`
+- **THEN** each Chat list item holds `unseenRun` `null`, and no existing Chat opens with a **New** line
 
 ### Requirement: The sidebar marks come from the Chat record
 
