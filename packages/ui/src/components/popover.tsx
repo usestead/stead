@@ -36,11 +36,14 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
  * through a portal. `flush` drops its padding and clips its content to the
  * rounded edge, for a child that fills it edge to edge (a `Command` list),
  * whose own square corners would otherwise cover the popup's border.
+ * `anchor` positions it against another element than the trigger, for a
+ * popover that opens without one.
  *
  * @summary for the popover's popup content
  */
 function PopoverContent({
   className,
+  anchor,
   align = "center",
   alignOffset = 0,
   side = "bottom",
@@ -50,11 +53,12 @@ function PopoverContent({
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "align" | "alignOffset" | "anchor" | "side" | "sideOffset"
   > & { flush?: boolean }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
+        anchor={anchor}
         align={align}
         alignOffset={alignOffset}
         side={side}
