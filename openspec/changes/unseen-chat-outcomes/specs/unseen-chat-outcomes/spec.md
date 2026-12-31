@@ -1,0 +1,210 @@
+## Purpose
+
+Which Chats hold a finished Run that the owner has not seen: the stored seen marker, the outcome that
+Stead computes from it, and the marks, view, and shortcut that show it on each device.
+
+## ADDED Requirements
+
+### Requirement: The Chat list item names the unseen outcome
+
+Each item of the Chat list MUST hold `unseenRun`. When the latest turn Run of the Chat ended and the
+owner has not seen it, `unseenRun` MUST hold the Run id and an outcome. The outcome MUST be
+`completed` for a `completed` Run, and `failed` for a `failed` or `expired` Run. In all other cases
+`unseenRun` MUST be `null`.
+
+#### Scenario: A reply arrives while the owner is away
+
+- **WHEN** the latest turn Run of a Chat ends `completed` and no page shows it
+- **THEN** the Chat list item holds the id of that Run and the outcome `completed`
+
+#### Scenario: A Run expires while the owner is away
+
+- **WHEN** the latest turn Run of a Chat ends `expired` and no page shows it
+- **THEN** the Chat list item holds the outcome `failed`
+
+#### Scenario: A cancelled Run leaves no mark
+
+- **WHEN** the latest turn Run of a Chat ends `cancelled`
+- **THEN** `unseenRun` is `null`
+
+#### Scenario: A new Run replaces an unseen outcome
+
+- **WHEN** a Chat has an unseen `failed` Run and a new turn Run starts
+- **THEN** `unseenRun` is `null` while the new Run is live
+
+#### Scenario: A compaction Run is not an outcome
+
+- **WHEN** a compaction Run ends after a turn Run that the owner has not seen
+- **THEN** `unseenRun` names the turn Run
+
+### Requirement: The owner moves the seen marker to a named Run
+
+`PUT /api/v1/chats/:id/seen` MUST take the id of the Run that the client displayed. When that Run is
+the latest turn Run of the Chat and it ended, the API MUST store it as the seen marker of the owner.
+The API MUST answer 204, also when the marker does not change.
+
+#### Scenario: The owner sees a reply
+
+- **WHEN** `unseenRun` names Run R and the owner sends the request with R
+- **THEN** the API answers 204, and the next Chat list read holds `unseenRun` `null`
+
+#### Scenario: A late request does not clear a newer outcome
+
+- **WHEN** Run R1 and then Run R2 end, and the owner sends the request with R1
+- **THEN** the API answers 204, and `unseenRun` still names R2
+
+#### Scenario: A live Run is not seen in advance
+
+- **WHEN** the owner sends the request with a Run that is `running_model`, and that Run then ends `failed`
+- **THEN** `unseenRun` names that Run with the outcome `failed`
+
+#### Scenario: A repeated request changes nothing
+
+- **WHEN** the owner sends the same request two times
+- **THEN** the API answers 204 each time, and only the first request sends a live Chat record
+
+#### Scenario: A malformed Run id
+
+- **WHEN** the owner sends the request with a `runId` that is not a UUID
+- **THEN** the API answers 400, and the marker does not change
+
+### Requirement: A visit does not change the order of the Chat list
+
+A move of the seen marker MUST NOT change `updatedAt` of the Chat.
+
+#### Scenario: The owner opens an old Chat
+
+- **WHEN** the owner sends the request for a Chat that is not the newest
+- **THEN** the Chat keeps its `updatedAt` and its position in the list
+
+### Requirement: The seen marker follows the owner scope of its Chat
+
+The seen marker MUST be readable and writable only by its user. The API MUST answer 404 for a Chat of
+another owner, and for a Run that does not belong to the named Chat. Without a user identity, the
+datastore MUST return no seen marker.
+
+#### Scenario: Another owner names the Chat
+
+- **WHEN** user B sends the request for a Chat and a Run of user A
+- **THEN** the API answers 404, and `unseenRun` of user A does not change
+
+#### Scenario: A Run of another Chat
+
+- **WHEN** the owner sends the request for Chat C1 with a Run of Chat C2
+- **THEN** the API answers 404, and no marker changes
+
+#### Scenario: The datastore refuses a foreign marker
+
+- **WHEN** a transaction with the identity of user B reads or writes a marker of user A
+- **THEN** it reads no row, and the write fails or changes no row
+
+#### Scenario: No identity
+
+- **WHEN** a transaction with no user identity reads the markers
+- **THEN** it reads no row
+
+### Requirement: Each open device receives a change of the unseen outcome
+
+When a Run ends or the seen marker moves, Stead MUST send the live Chat record to each connected
+device of the owner. That record MUST hold the new `unseenRun`.
+
+#### Scenario: A Run ends
+
+- **WHEN** two devices are connected and a turn Run ends `failed`
+- **THEN** each device receives the Chat record with the outcome `failed`
+
+#### Scenario: The owner sees the outcome on the phone
+
+- **WHEN** the phone sends the request and the desktop is connected
+- **THEN** the desktop receives the Chat record with `unseenRun` `null`
+
+#### Scenario: Another owner receives nothing
+
+- **WHEN** a Run of user A ends and user B is connected
+- **THEN** user B receives no Chat record of user A
+
+### Requirement: Existing Chats start as seen
+
+When an installation upgrades, each Run that exists at that time MUST count as seen.
+
+#### Scenario: The first start after the upgrade
+
+- **WHEN** an installation with finished Runs upgrades
+- **THEN** each Chat list item holds `unseenRun` `null`
+
+### Requirement: The sidebar marks come from the Chat record
+
+The `failed` and `unread` states of a sidebar row MUST come from `unseenRun`. The outcome `failed`
+MUST show `failed`, and `completed` MUST show `unread`. A row of the Pinned section MUST follow the
+same rule.
+
+#### Scenario: A reload keeps the mark
+
+- **WHEN** a Chat shows `unread` and the owner reloads the page
+- **THEN** the row still shows `unread`
+
+#### Scenario: Two devices agree
+
+- **WHEN** a Chat shows `failed` on the desktop
+- **THEN** the phone shows `failed` for the same Chat
+
+### Requirement: The client moves the marker only for a Run that it shows
+
+The web client MUST send the request only while the document is visible and the loaded transcript
+holds the ended Run. The client MUST NOT send it when the Chat record shows no unseen outcome. After
+a failed request, the client MUST NOT repeat it until the page becomes visible again or another Run
+ends.
+
+#### Scenario: A reply that the owner watches
+
+- **WHEN** a Run ends while its Chat is open in a visible page
+- **THEN** the client sends the request, and no `unread` mark stays on the row
+
+#### Scenario: A reply in a hidden tab
+
+- **WHEN** a Run ends while its Chat is open in a hidden tab
+- **THEN** the client sends no request, and the row shows `unread`
+- **AND** the client sends the request when the tab becomes visible
+
+#### Scenario: A Chat with nothing unseen
+
+- **WHEN** the owner opens a Chat whose record holds `unseenRun` `null`
+- **THEN** the client sends no request
+
+#### Scenario: A failed request does not loop
+
+- **WHEN** the API answers 500 to the request
+- **THEN** the client sends no second request while the page stays visible and no other Run ends
+
+### Requirement: The Chat list has an Unseen view
+
+The view menu of the Chat list MUST offer "Unseen". That view MUST list only the Chats with an unseen
+outcome that are not archived, and the open Chat. When no Chat has an unseen outcome, the view MUST
+say so.
+
+#### Scenario: The view narrows both sections
+
+- **WHEN** one pinned Chat and one other Chat have an unseen outcome and the owner selects "Unseen"
+- **THEN** the list shows those two Chats and hides the rest
+
+#### Scenario: The open Chat stays in the view
+
+- **WHEN** the owner opens a Chat from the "Unseen" view
+- **THEN** its row stays in the list while the Chat is open
+
+### Requirement: The owner can go to the next unseen Chat
+
+A keyboard shortcut that the owner can change and an entry in the command palette MUST open the next
+Chat with an unseen outcome. The order MUST be the order of the sidebar, from the open Chat, and it
+MUST continue at the top after the last row. When no other Chat has an unseen outcome, the client
+MUST say so and MUST stay on the page.
+
+#### Scenario: Repeated use visits each unseen Chat
+
+- **WHEN** three Chats have an unseen outcome and the owner uses the shortcut three times
+- **THEN** the client opens each of the three Chats one time
+
+#### Scenario: Nothing is unseen
+
+- **WHEN** no Chat has an unseen outcome and the owner uses the shortcut
+- **THEN** the client shows a message and does not navigate
