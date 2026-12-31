@@ -95,3 +95,9 @@ ALTER FUNCTION stead_stored_credential_key_ids() OWNER TO app_rls;
 GRANT EXECUTE ON FUNCTION stead_stored_credential_key_ids() TO app;
 ALTER FUNCTION stead_purge_stored_credentials(text[]) OWNER TO app_rls;
 GRANT EXECUTE ON FUNCTION stead_purge_stored_credentials(text[]) TO app;
+-- scheduled-runs (D2): the look for due schedules must run AS app_rls
+-- (BYPASSRLS) to see the schedules of every owner. It returns ids only and
+-- refuses to run until this transfer. Idempotent; safe to re-run on every
+-- migrate.
+ALTER FUNCTION stead_due_schedules() OWNER TO app_rls;
+GRANT EXECUTE ON FUNCTION stead_due_schedules() TO app;

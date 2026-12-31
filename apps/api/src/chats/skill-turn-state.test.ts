@@ -63,6 +63,7 @@ const chat = (overrides: Partial<Chat> = {}): Chat => ({
   workspaceExecutorId: null,
   workspaceGeneration: 0,
   artifactSeq: 0,
+  scheduleSeq: 0,
   workspaceTold: null,
   workspaceToldFrom: null,
   workspaceToldAvailable: null,

@@ -37,6 +37,7 @@ function chat(id: string, fields: Partial<Chat> = {}): Chat {
     workspaceToldAvailable: null,
     workspaceToldFrom: null,
     artifactSeq: 0,
+    scheduleSeq: 0,
     workspaceDetachReason: null,
     ...fields,
   };

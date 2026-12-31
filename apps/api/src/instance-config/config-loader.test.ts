@@ -3660,8 +3660,8 @@ describe('loadInstanceConfig — modelRoles / defaults selectors (model-roles)',
     },
   );
   it('rejects an unknown failover origin with its config path', () => {
-    writeConfig('{ "failover": { "schedule": { "availability": "on" } } }');
-    expect(() => loadInstanceConfig()).toThrow(/failover.*schedule/u);
+    writeConfig('{ "failover": { "event": { "availability": "on" } } }');
+    expect(() => loadInstanceConfig()).toThrow(/failover.*event/u);
   });
 
   it('rejects a non-positive quota threshold naming its cell', () => {
@@ -3685,13 +3685,15 @@ describe('loadInstanceConfig — modelRoles / defaults selectors (model-roles)',
       ${SINGLE_PROVIDER_JSON},
       "failover": {
         "owner": { "availability": "on", "access": "off" },
-        "agent": { "quota": { "switchAfterSeconds": 42 } }
+        "agent": { "quota": { "switchAfterSeconds": 42 } },
+        "schedule": { "availability": "on" }
       }
     }`);
 
     expect(loadInstanceConfig().failover).toEqual({
       owner: { availability: 'on', access: 'off' },
       agent: { quota: { switchAfterSeconds: 42 } },
+      schedule: { availability: 'on' },
     });
   });
 

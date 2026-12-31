@@ -100,6 +100,7 @@ describe('ChatsService.listChatsWithLastMessage', () => {
     workspaceExecutorId: null,
     workspaceGeneration: 0,
     artifactSeq: 0,
+    scheduleSeq: 0,
     mcpLoginNotices: {},
     queuePausedAt: null,
     workspaceTold: null,
@@ -226,6 +227,7 @@ describe('ChatsService.getChatMessages targetSeq', () => {
     workspaceExecutorId: null,
     workspaceGeneration: 0,
     artifactSeq: 0,
+    scheduleSeq: 0,
     mcpLoginNotices: {},
     queuePausedAt: null,
     workspaceTold: null,
@@ -405,6 +407,7 @@ describe('ChatsService message windows, updates and forks', () => {
     workspaceExecutorId: null,
     workspaceGeneration: 0,
     artifactSeq: 0,
+    scheduleSeq: 0,
     mcpLoginNotices: {},
     queuePausedAt: null,
     workspaceTold: null,
@@ -832,6 +835,7 @@ describe('ChatsService message windows, updates and forks', () => {
       workspaceGeneration: 0,
       workspacePin: null,
       artifactSeq: 0,
+      scheduleSeq: 0,
     };
 
     it('copies the whole chat, renumbering seq from 1 and remapping in-reply-to edges', async () => {

@@ -17,7 +17,10 @@ export type RawFailoverCell =
   | 'off'
   | { switchAfterSeconds: number | string };
 
-export type FailoverOrigin = 'owner' | 'agent';
+/** The columns of the matrix: each Run origin has one. */
+export const FAILOVER_ORIGINS = ['owner', 'agent', 'schedule'] as const;
+
+export type FailoverOrigin = (typeof FAILOVER_ORIGINS)[number];
 
 export type FailureGroup = 'availability' | 'access' | 'quota';
 

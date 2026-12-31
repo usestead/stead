@@ -161,6 +161,8 @@ export const chats = pgTable(
     // a lock held across an insert of up to `tools.artifacts.maxBytes`. A
     // failed write leaves a gap; the numbers are not dense.
     artifactSeq: integer('artifact_seq').notNull().default(0),
+    // The number of the last schedule of the Chat, taken under the Chat lock.
+    scheduleSeq: integer('schedule_seq').notNull().default(0),
     // The availability of the bound Machine Workspace the model and owner were
     // last TOLD about: `true` for available, `false` for unavailable, NULL for
     // nothing told yet or a local (or absent) binding. The unavailability and
@@ -361,7 +363,7 @@ export const runKinds = ['turn', 'compaction'] as const;
 
 export type RunKind = (typeof runKinds)[number];
 
-export const runOrigin = pgEnum('run_origin', ['owner', 'agent']);
+export const runOrigin = pgEnum('run_origin', ['owner', 'agent', 'schedule']);
 
 export type RunOrigin = (typeof runOrigin.enumValues)[number];
 

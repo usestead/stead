@@ -59,6 +59,7 @@ const chat: Chat = {
   workspaceExecutorId: 'devl',
   workspaceGeneration: 3,
   artifactSeq: 0,
+  scheduleSeq: 0,
   mcpLoginNotices: {},
   queuePausedAt: null,
   workspaceTold: null,
@@ -670,6 +671,7 @@ describe('detachedBinding', () => {
       workspaceExecutorId: null,
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceDetachReason: 'root_moved',
     });
     expect(Object.keys(binding)).toEqual(['chat']);

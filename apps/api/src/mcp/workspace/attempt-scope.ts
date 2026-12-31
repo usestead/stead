@@ -18,6 +18,8 @@ import {
 const OWNER_CREDENTIAL_ORIGINS = {
   owner: true,
   agent: true,
+  // Nobody is present, and the Run can read hostile text (scheduled-runs D7).
+  schedule: false,
 } as const satisfies Record<RunOrigin, boolean>;
 
 export function usesOwnerCredentials(origin: RunOrigin): boolean {

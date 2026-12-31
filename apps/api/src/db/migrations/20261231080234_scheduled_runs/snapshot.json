@@ -1,0 +1,503 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "24fceed6-e7bb-49b1-938f-d18808d3f7a2",
+  "prevIds": ["6e2e85b1-b6bc-46f9-8926-aa06e2a938a0"],
+  "footprints": [
+    {
+      "statementType": "alter_enum",
+      "statementTarget": ["enum", "public", "run_origin"],
+      "writes": ["s|enum|public.run_origin"],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "chat_schedules"],
+      "writes": [
+        "s|tbl|public.chat_schedules",
+        "n|tbl|public.chat_schedules",
+        "e|tbl|public.chat_schedules",
+        "n|rel|public.chat_schedules",
+        "n|type|public.chat_schedules",
+        "n|rel|public.chat_schedules_pkey",
+        "n|rel|public.chat_schedules_chat_seq_unique"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "chats", "schedule_seq"],
+      "writes": [
+        "s|col|public.chats.schedule_seq",
+        "n|col|public.chats.schedule_seq",
+        "e|col|public.chats.schedule_seq"
+      ],
+      "reads": ["n|tbl|public.chats", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_schedules",
+        "chat_schedules_due_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_schedules_due_idx",
+        "n|idx|public.chat_schedules_due_idx",
+        "e|idx|public.chat_schedules_due_idx",
+        "n|rel|public.chat_schedules_due_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_schedules",
+        "n|sch|public",
+        "n|col|public.chat_schedules.next_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_schedules",
+        "chat_schedules_owner_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_schedules_owner_idx",
+        "n|idx|public.chat_schedules_owner_idx",
+        "e|idx|public.chat_schedules_owner_idx",
+        "n|rel|public.chat_schedules_owner_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_schedules",
+        "n|sch|public",
+        "n|col|public.chat_schedules.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "chat_schedules"],
+      "writes": [
+        "s|fk|public.chat_schedules.chat_schedules_chat_owner_fk",
+        "n|fk|public.chat_schedules.chat_schedules_chat_owner_fk",
+        "e|fk|public.chat_schedules.chat_schedules_chat_owner_fk",
+        "n|con|public.chat_schedules.chat_schedules_chat_owner_fk"
+      ],
+      "reads": [
+        "n|tbl|public.chat_schedules",
+        "n|sch|public",
+        "n|tbl|public.chats",
+        "n|sch|public",
+        "n|col|public.chat_schedules.chat_id",
+        "n|col|public.chat_schedules.owner_user_id",
+        "n|col|public.chats.id",
+        "n|col|public.chats.owner_user_id",
+        "e|uniqueness|public.chats.id.owner_user_id"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "chat_schedules"],
+      "writes": [
+        "s|pol|public.chat_schedules.chat_schedules_owner",
+        "n|pol|public.chat_schedules.chat_schedules_owner",
+        "e|pol|public.chat_schedules.chat_schedules_owner"
+      ],
+      "reads": [
+        "n|tbl|public.chat_schedules",
+        "n|sch|public",
+        "e|rls|public.chat_schedules"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "chat_schedules",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "seq",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "prompt",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "at",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "cron",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "time_zone",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "next_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "paused_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "problem",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "problem_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chats",
+        "name": "schedule_seq",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_due_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "next_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"paused_at\" is null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_owner_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "owner_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_chat_owner_fk",
+        "nameExplicit": true,
+        "columns": ["chat_id", "owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "chats",
+        "columnsTo": ["id", "owner_user_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_chat_seq_unique",
+        "nameExplicit": true,
+        "columns": ["chat_id", "seq"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_one_rule",
+        "value": "(\"at\" is null) <> (\"cron\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_problem",
+        "value": "\"problem\" in ('no_mode', 'no_model')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_problem_time",
+        "value": "(\"problem\" is null) = (\"problem_at\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_schedules",
+        "name": "chat_schedules_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"run_origin\"]",
+      "set": {
+        "values": ["owner", "agent", "schedule"]
+      }
+    }
+  ]
+}

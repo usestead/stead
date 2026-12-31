@@ -705,6 +705,54 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     expect(hubConfigs).toHaveLength(1);
   });
 
+  it('A scheduled Run does not get the server that a Run of the owner connected', async () => {
+    const { clients, repository, bindings, sent } = await setup();
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    const offered = () =>
+      clients
+        .snapshotCandidates(KEY, [])
+        .flatMap(({ source }) =>
+          source.type === 'mcp' ? source.serverId : [],
+        );
+
+    await clients.startForChat(KEY, SCOPE);
+    clients.beginAttempt(KEY);
+    expect(offered()).toContain('docs');
+    clients.endAttempt(KEY.chatId);
+    sent.length = 0;
+
+    const scheduled = await clients.startForChat(KEY, {
+      ...SCOPE,
+      origin: 'schedule',
+    });
+
+    clients.beginAttempt(KEY);
+    expect(serverState(scheduled, 'docs')).toMatchObject({ reason: 'auth' });
+    expect(offered()).not.toContain('docs');
+    expect(sent.every(({ auth }) => auth === null)).toBe(true);
+  });
+
+  it('A Run of the owner after a scheduled one gets the server again', async () => {
+    const { clients, repository, bindings } = await setup({ fakeHub: true });
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+    const states: Array<unknown> = [];
+
+    for (const origin of ['owner', 'schedule', 'schedule', 'owner'] as const) {
+      const state = await clients.startForChat(KEY, { ...SCOPE, origin });
+      states.push(serverState(state, 'docs')?.state);
+    }
+
+    expect(states).toEqual([
+      'available',
+      'unavailable',
+      'unavailable',
+      'available',
+    ]);
+  });
+
   it('A set with no entry with oauth is kept when its Chat gets a scope', async () => {
     const { clients } = await setup({ servers: [PLAIN_ENTRY] });
     const stop = vi.spyOn(McpRuntimeService.prototype, 'stop');
@@ -715,8 +763,9 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     expect(stop).not.toHaveBeenCalled();
   });
 
-  it('A job-notice Run inherits the origin: every Run origin may use owner Credentials', () => {
+  it('A job-notice Run inherits the origin: owner and agent may use owner Credentials, and schedule may not', () => {
     expect(usesOwnerCredentials('owner')).toBe(true);
     expect(usesOwnerCredentials('agent')).toBe(true);
+    expect(usesOwnerCredentials('schedule')).toBe(false);
   });
 });

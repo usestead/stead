@@ -749,7 +749,8 @@
       "additionalProperties": false,
       "properties": {
         "owner": { "$ref": "#/$defs/failoverOrigin" },
-        "agent": { "$ref": "#/$defs/failoverOrigin" }
+        "agent": { "$ref": "#/$defs/failoverOrigin" },
+        "schedule": { "$ref": "#/$defs/failoverOrigin" }
       }
     },
     "failoverOrigin": {

@@ -90,6 +90,7 @@ function lockedChat(): Chat {
     workspaceGeneration: 0,
     workspaceTold: null,
     artifactSeq: 0,
+    scheduleSeq: 0,
     mcpLoginNotices: {},
     queuePausedAt: null,
     workspaceToldAvailable: null,

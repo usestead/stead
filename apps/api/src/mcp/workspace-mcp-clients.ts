@@ -184,12 +184,13 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     const id = keyString(key);
     const existing = this.records.get(id);
 
-    // A set started with no owner connector gets one once a scope allows it.
+    // A set started with no owner connector gets one once a scope allows it,
+    // and a set that holds one stops before a Run that may not use it.
     if (
       existing !== undefined &&
-      existing.gate === undefined &&
       this.oauth !== undefined &&
-      allowsOwnerConnector(this.scopes.get(key.chatId), existing.configs)
+      (existing.gate === undefined) ===
+        allowsOwnerConnector(this.scopes.get(key.chatId), existing.configs)
     ) {
       await this.stopRecord(existing);
     } else if (existing !== undefined) {
