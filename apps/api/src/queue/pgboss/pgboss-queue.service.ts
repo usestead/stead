@@ -28,19 +28,6 @@ import {
   type QueueOptions,
 } from '../queue';
 
-// pg-boss send() binds its whole job batch as JSON.stringify([job]). Drizzle
-// v1 expects JSON values, not pre-encoded text. Decode only this enqueue
-// adapter's parameter; sql.param keeps the batch array in one placeholder.
-const pgBossSql = Object.assign(
-  (strings: TemplateStringsArray, ...values: Array<unknown>) =>
-    sql(strings, ...values),
-  {
-    param(value: string) {
-      return sql.param(JSON.parse(value));
-    },
-  },
-);
-
 /**
  * pg-boss's own job states mapped onto the engine-neutral `JobState`. The
  * engine keeps a retrying job in `retry` and a not-yet-claimed one in
@@ -154,7 +141,7 @@ export class PgBossQueueService implements Queue {
     }
 
     // Mutable, per-boot-idempotent fields (updateQueue COALESCEs each).
-    const updatable: NonNullable<Parameters<typeof this.boss.updateQueue>[1]> =
+    const updatable: NonNullable<Parameters<typeof this.boss.createQueue>[1]> =
       {
         retryLimit: opts.retryLimit,
         retryDelay: opts.retryDelay,
@@ -217,7 +204,7 @@ export class PgBossQueueService implements Queue {
             return { rows: await tx.execute(query) };
           },
         },
-        pgBossSql,
+        sql,
       );
 
       sendOptions.db = db;
