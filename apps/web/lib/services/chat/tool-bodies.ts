@@ -100,11 +100,15 @@ export function seedToolBodies(
   // A live reply's id is the Run that produces it.
   const liveById = new Map(live.map((message) => [message.id, message]));
 
-  for (const message of stored) {
+  // Newest first: a steered Run stores several replies, and the live one is the
+  // last of them. An earlier one can have a call with the same id.
+  for (const message of [...stored].reverse()) {
+    if (liveById.has(message.id)) continue;
     const runId = runIdFromMessageMetadata(message.metadata);
     const source = runId === null ? undefined : liveById.get(runId);
 
-    if (source === undefined || source === message) continue;
+    if (runId === null || source === undefined) continue;
+    liveById.delete(runId);
 
     const calls = new Map(
       source.parts.flatMap((part) =>

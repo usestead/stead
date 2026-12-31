@@ -141,4 +141,35 @@ describe("tool bodies", () => {
     expect(body("call-3")).toBeUndefined();
     expect(client.getQueryCache().getAll()).toHaveLength(2);
   });
+
+  it("never gives the body of one reply of a Run to another", () => {
+    // A steer ends a segment, so one Run stores several replies, and a provider
+    // can number its calls from the start of each response.
+    const liveReply = message(RUN_ID, [
+      liveCall("call-1", { state: "output-available", output: "second" }),
+    ]);
+
+    const first = message("reply-0", [label("call-1")], RUN_ID);
+    const second = message("reply-1", [label("call-1")], RUN_ID);
+
+    const cached = (
+      live: ReadonlyArray<UIMessage>,
+      stored: ReadonlyArray<UIMessage>,
+    ) => {
+      const client = new QueryClient();
+      seedToolBodies(client, "chat-1", live, stored);
+
+      return client
+        .getQueryCache()
+        .getAll()
+        .map(({ queryKey }) => queryKey[2]);
+    };
+
+    // The first reply is in the log already, as after an ordinary steer.
+    expect(cached([first, liveReply], [first, second])).toEqual(["reply-1"]);
+    // Both arrive in one read.
+    expect(cached([liveReply], [first, second])).toEqual(["reply-1"]);
+    // The second one is still live.
+    expect(cached([first, liveReply], [first, liveReply])).toEqual([]);
+  });
 });
