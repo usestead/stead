@@ -10,12 +10,17 @@ after `$`.
 ### Requirement: The token ends at the caret
 
 A token MUST be the text from its trigger to the caret. A list MUST be open only for a caret, not for a selected
-range. The text after the caret MUST NOT change what the list holds.
+range. Only a change of the text MUST open a list. The text after the caret MUST NOT change what the list holds.
 
 #### Scenario: A slash before text that exists
 
 - **WHEN** the draft is `the release`, the owner types `/` at its start, and chooses `/rename`
 - **THEN** the draft is `/rename the release`
+
+#### Scenario: A click into a name
+
+- **WHEN** the draft holds `$review`, and the owner clicks into that word
+- **THEN** no list opens
 
 #### Scenario: A selected range
 
@@ -87,13 +92,20 @@ the first message. Such a notice MUST NOT be an entry.
 
 #### Scenario: No skills
 
-- **WHEN** the mention list is complete and empty
+- **WHEN** the mention list is complete and empty, and there is no notice
 - **THEN** no list opens
 
 ### Requirement: The skills are at most a minute old
 
 The client MUST read the mention list at the first `$` of a page, not when the page loads. A list MUST read it
-again when the last answer is older than one minute, or when the Workspace of the Chat changed.
+again when the last answer is older than one minute, or when the Workspace of the Chat changed. Entries of the
+earlier Workspace MUST NOT show. An error MUST NOT count as an answer. The client MUST send `chatId` only after the
+API stored the Chat.
+
+#### Scenario: After an error
+
+- **WHEN** the request failed, and the owner types the next `$`
+- **THEN** the client reads the mention list again
 
 #### Scenario: Another Workspace
 
@@ -120,7 +132,8 @@ restore the text from before the choice in a browser that supports the insertion
 
 While the list has an entry, the arrow keys up and down MUST move the highlight, and Tab and Enter MUST choose the
 highlighted entry. A key with a modifier, a key of an active IME composition, and each other key MUST reach the
-message field. Without an entry, each key except Escape MUST reach it.
+message field. A list with no entry and no notice MUST be closed. While the
+list is closed, each key MUST reach the message field. With only a notice, each key except Escape MUST reach it.
 
 #### Scenario: Enter on a part of a name
 
@@ -144,8 +157,8 @@ message field. Without an entry, each key except Escape MUST reach it.
 
 ### Requirement: Enter sends when there is nothing to complete
 
-Enter MUST keep its normal meaning when the highlighted entry is the complete token, and on a touch keyboard. It
-MUST also keep it when the mention list is not complete and the owner did not move the highlight.
+Enter MUST keep its normal meaning when the highlighted entry is the complete token, and on a touch keyboard. For a `$` token it MUST also keep it while the list shows a notice of missing skills and the owner did not move
+the highlight.
 
 #### Scenario: Enter on a complete name
 
@@ -160,6 +173,12 @@ MUST also keep it when the mention list is not complete and the owner did not mo
 #### Scenario: A name that the list does not know
 
 - **WHEN** the mention list is not complete, it holds `deploy-prod`, and the owner types `$deploy` and presses Enter
+- **THEN** the message is sent with `$deploy`
+
+#### Scenario: A new Chat in a working directory
+
+- **WHEN** a new Chat has a chosen working directory, the operator has the skill `deploy-prod`, and the owner
+  types `$deploy` and presses Enter
 - **THEN** the message is sent with `$deploy`
 
 #### Scenario: A phone

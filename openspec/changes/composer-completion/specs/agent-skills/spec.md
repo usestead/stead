@@ -50,7 +50,8 @@ package directory, or a diagnostic.
 The response MUST be 200 with `complete: false` when a source was not read completely. The causes are an
 unavailable operator catalog, an unreachable or offline Machine, a source that cannot be listed or is over a
 limit, and the deadline of 10 seconds. The deadline MUST include the time to connect. Only a source that was read
-completely MUST contribute. A source directory that does not exist MUST count as read.
+completely MUST contribute. A source directory that does not exist MUST count as read. An unavailable operator
+catalog MUST give an empty list, as a Run then has no skill.
 
 #### Scenario: The Machine is offline
 
@@ -61,6 +62,11 @@ completely MUST contribute. A source directory that does not exist MUST count as
 
 - **WHEN** a worker reaches the Machine of the binding, and the API process does not
 - **THEN** the route answers 200 with the operator skills and `complete: false`
+
+#### Scenario: The operator catalog is unavailable
+
+- **WHEN** an operator directory cannot be read, and the Workspace has skills
+- **THEN** the list is empty, and `complete` is false
 
 #### Scenario: A Workspace without skills
 
@@ -75,8 +81,7 @@ completely MUST contribute. A source directory that does not exist MUST count as
 ### Requirement: The mention list follows the checks of a Run
 
 The route MUST read a Workspace only when a Run in the mode `default` would keep it. `read` and
-`enter_workspace` are offered, the Machine is the one of the binding, the `enter_workspace` rules accept the
-root, and the root exists. Otherwise the list MUST hold the operator skills with `complete: true`. When `read` is
+`enter_workspace` are offered, the Machine is the one of the binding, the `enter_workspace` rules accept the root, and the root exists at the same real path. Otherwise the list MUST hold the operator skills with `complete: true`. When `read` is
 not offered, the list MUST be empty. A Chat of another owner MUST give 404, and no request to a Machine.
 
 #### Scenario: Another owner

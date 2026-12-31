@@ -41,7 +41,8 @@ Enter and Tab insert the highlighted entry. When that entry already is the compl
 insert, and Enter keeps its normal meaning. `/compact` and Enter thus work as today. A list that runs a command
 from a part of its name can steer a live Run by accident, and one more key press costs less.
 
-A list that is not complete cannot know that `$deploy` is a complete name. Enter then sends, until the owner
+A list that says that skills are missing cannot know that `$deploy` is a complete name. That is also the list of a
+new Chat with a chosen working directory. Enter then sends, until the owner
 moves the highlight. Tab always chooses.
 
 On a touch keyboard Enter adds a line, also while the list is open. A tap chooses.
