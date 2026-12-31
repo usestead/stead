@@ -98,6 +98,15 @@ export const test = baseTest.extend<Fixtures, WorkerFixtures>({
     const pageErrors: Array<Error> = [];
     page.on("pageerror", (error) => pageErrors.push(error));
 
+    // A click leaves the pointer in place. After a reload another element can be
+    // there, and its hover card would cover what the test clicks next.
+    const reload = page.reload.bind(page);
+    page.reload = async (options) => {
+      await page.mouse.move(0, 0);
+
+      return reload(options);
+    };
+
     await provide(page);
 
     if (pageErrors.length > 0) {

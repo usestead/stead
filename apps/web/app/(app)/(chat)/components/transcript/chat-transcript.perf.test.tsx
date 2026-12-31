@@ -354,6 +354,19 @@ function withLiveText(
   );
 }
 
+/** The messages before `longConversation`, each read recorded under its id. */
+function olderPage(reads: Set<string>): Array<UIMessage> {
+  return Array.from({ length: 4 }, (_, index): UIMessage => {
+    const id = `row-older-${index}`;
+
+    return {
+      id,
+      role: index % 2 === 0 ? "user" : "assistant",
+      parts: [recordedText(id, `Older message ${index}`, reads)],
+    };
+  });
+}
+
 /** Holds the view as the chat session does: every update renders the Markdown
  *  gate and merges the log again. */
 function TranscriptSession({
@@ -467,6 +480,17 @@ describe("chat transcript update cost (perf)", () => {
       expect
         .soft(rendered("settle", { messages: after, status: "ready" }))
         .toHaveLength(MESSAGE_COUNT);
+
+      // An older page moves every row down the list, and changes none of them.
+      const older = olderPage(reads);
+      expect
+        .soft(
+          rendered("older page", {
+            messages: [...older, ...after],
+            status: "ready",
+          }),
+        )
+        .toEqual(older.map((message) => message.id));
     },
   );
 });

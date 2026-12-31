@@ -255,17 +255,13 @@ two reads, each read MUST replay with the bytes of its own read time.
 
 ### Requirement: Retained bytes stay on the server
 
-Retained bytes MUST NOT be in a client response, a stream frame, model-facing text, or an
-application log. They MUST NOT be in a conversation read, a search index, a title input, or a
-recency digest. They MUST NOT be in a public share or a shared fork. The chat history response and
-the run event stream MUST remove them. Retained bytes leave the server only in an attached image or
-PDF part of a provider request.
+Retained bytes MUST NOT be in a client response, a stream frame, model-facing text, or an application log. They MUST NOT be in a conversation read, a search index, a title input, or a recency digest. They MUST NOT be in a public share or a shared fork. The chat history response, the tool body read, the context item read, and the run event stream MUST remove them. Retained bytes leave the server only in an attached image or PDF part of a provider request.
 
 #### Scenario: The history response omits retained bytes
 
-- **WHEN** the owner reads the messages of a chat whose reply holds a retained `read` image
-- **THEN** the response carries the tool part with its result and its `thumbnail`
-- **AND** no part of the response carries the retained bytes
+- **WHEN** the owner reads the messages of a Chat whose reply holds a retained `read` image
+- **THEN** the history or the tool body read gives the full result and its `thumbnail`
+- **AND** no part of either response carries the retained bytes
 
 #### Scenario: The stream omits retained bytes
 
@@ -274,20 +270,18 @@ PDF part of a provider request.
 
 #### Scenario: The run event stream omits retained bytes
 
-- **WHEN** the owner reads the events of a Run whose `tool.completed` or `run.continued` event holds
-  retained bytes
+- **WHEN** the owner reads the events of a Run whose `tool.completed` or `run.continued` event holds retained bytes
 - **THEN** each event frame carries its payload without the retained bytes
 
 #### Scenario: Model-facing text omits retained bytes
 
-- **WHEN** any request replays a retained `read` result or prompt-import entry
+- **WHEN** a request replays a retained `read` result or prompt-import entry
 - **THEN** the result text and the item text carry no part of the retained bytes
 
 #### Scenario: A prompt-import entry's bytes are not in the history response
 
-- **WHEN** the owner reads the messages of a chat whose user message imported `@shot.png`
-- **THEN** the image entry of the `prompt-imports` item carries its `thumbnail`, `width`, `height`,
-  and `mediaType`
+- **WHEN** the owner reads the messages of a Chat whose user message imported `@shot.png`
+- **THEN** the image entry of the `prompt-imports` item carries its `thumbnail`, `width`, `height`, and `mediaType`
 - **AND** it carries no retained bytes
 
 ### Requirement: Retained bytes count toward no text budget

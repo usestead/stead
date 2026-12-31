@@ -171,4 +171,65 @@ describe("exportChatAsMarkdown", () => {
 
     await vi.runAllTimersAsync();
   });
+
+  it("reads every page, and saves no file when one of them fails", async () => {
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:fake-url");
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    let failing = false;
+
+    // 30 pages of one message each, newest first.
+    fetchMock.mockImplementation(async (input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const url = new URL(request.url);
+
+      if (!url.pathname.endsWith("/messages")) return jsonResponse({}, 503);
+      const seq = Number(url.searchParams.get("beforeSeq") ?? 31) - 1;
+
+      if (failing && seq === 5) return jsonResponse({ message: "down" }, 503);
+
+      return jsonResponse({
+        hasOlder: seq > 1,
+        latestRun: null,
+        droppedMessages: [],
+        messages: [
+          {
+            id: `m${seq}`,
+            chatId: "c1",
+            seq,
+            role: "user",
+            senderUserId: "u1",
+            host: false,
+            parts: [{ type: "text", text: `turn ${seq} of 30` }],
+            attachments: [],
+            usage: null,
+            inReplyTo: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+    });
+
+    await exportChatAsMarkdown("chat-1", "My Chat");
+    const file = createObjectURL.mock.calls[0]?.[0];
+
+    if (file === undefined) throw new Error("No file was saved");
+
+    // jsdom's Blob has no `text()`, and Response rejects it.
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.addEventListener("load", () => resolve(String(reader.result)));
+      reader.readAsText(file);
+    });
+
+    expect(text).toContain("turn 1 of 30");
+    expect(text.match(/turn \d+ of 30/g)).toHaveLength(30);
+
+    failing = true;
+    await expect(
+      exportChatAsMarkdown("chat-1", "My Chat"),
+    ).rejects.toBeDefined();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+  });
 });
