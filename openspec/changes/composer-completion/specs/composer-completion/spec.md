@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Completion in the message field of the web client: the commands of a Chat after `/`, and its skills
-after `$`.
+Completion in the message field of the web client: the commands of a Chat after `/`, its skills
+after `$`, and the files of its Workspace after `@`.
 
 ## ADDED Requirements
 
@@ -30,7 +30,8 @@ range. Only a change of the text MUST open a list. The text after the caret MUST
 ### Requirement: A slash at the start offers the commands of the Chat
 
 The list MUST open when the text starts with `/` and the token is the start of a command name. It MUST hold each
-command that the API recognizes, with its argument and a description. It MUST NOT open when a send would not run
+command of the command list of the API, with its argument and a description. The web client MUST NOT hold a list
+of command names. It MUST NOT open when a send would not run
 a command: the Chat does not exist, it is archived, or the draft has an attachment.
 
 #### Scenario: Find a command
@@ -52,6 +53,93 @@ a command: the Chat does not exist, it is archived, or the draft has an attachme
 
 - **WHEN** the owner types `/rename Rel`
 - **THEN** no list is open
+
+#### Scenario: A command that this client version does not know
+
+- **WHEN** the API lists a command `deploy` that was added after the release of the web client
+- **THEN** the list shows `/deploy`, and a choice inserts it
+
+### Requirement: An at sign offers the paths of the Workspace
+
+The list MUST open when the caret is after an `@` that the API reads as the start of an import marker, and the
+Chat has a bound Workspace. It MUST show whether an entry is a file or a directory. A choice of a file MUST insert
+a marker that the API reads as that file. A choice of a directory MUST keep the list open on its contents.
+
+#### Scenario: A part of a file name
+
+- **WHEN** the owner types `Look at @chat-tr` in a Chat with a Workspace
+- **THEN** the list shows the paths whose names hold `chat-tr`, and a choice inserts `@` with the complete path
+
+#### Scenario: Through the directories
+
+- **WHEN** the owner types `@`, chooses the directory `docs`, and then the file `index.md`
+- **THEN** the draft holds `@docs/index.md`
+
+#### Scenario: A path with a space
+
+- **WHEN** the owner chooses the file `my notes/a b.md`
+- **THEN** the draft holds `@"my notes/a b.md"`
+
+#### Scenario: An email address
+
+- **WHEN** the owner types `leo@example`
+- **THEN** no list opens
+
+#### Scenario: No Workspace
+
+- **WHEN** the Chat has no bound Workspace and the owner types `@`
+- **THEN** no list opens
+
+#### Scenario: The Machine does not answer
+
+- **WHEN** the Machine of the Workspace is offline and the owner types `@src`
+- **THEN** the list says that the files could not be read, and Enter sends the text
+
+### Requirement: An owner can search the paths of the Workspace of a Chat
+
+`GET /api/v1/chats/:id/paths` MUST return at most 50 paths of the primary Workspace root that match the query,
+relative to that root. It MUST ignore the letter case. It MUST leave out what the walk policy skips and what the
+`read` rules reject. It MUST say when the result is not complete.
+
+#### Scenario: The letter case
+
+- **WHEN** the query is `readme` and the root holds `README.md`
+- **THEN** the result holds `README.md`
+
+#### Scenario: A rejected path
+
+- **WHEN** the `read` rules reject `.env`, and the query is `env`
+- **THEN** the result does not hold `.env` and does not say that something was left out
+
+#### Scenario: A file that was just made
+
+- **WHEN** a file is made in the Workspace after a search
+- **THEN** a search at most 30 seconds later finds it
+
+#### Scenario: Too many paths
+
+- **WHEN** more than 50 paths match
+- **THEN** the result holds 50 and says that it is not complete
+
+#### Scenario: Another owner
+
+- **WHEN** user B sends the request for a Chat of user A
+- **THEN** the API answers 404
+
+### Requirement: The API lists the commands that it recognizes
+
+`GET /api/v1/commands` MUST return each command that a send can run, with its name, argument, description, and
+origin. The parser of the message route MUST recognize exactly these names.
+
+#### Scenario: The commands of today
+
+- **WHEN** the owner requests the list
+- **THEN** it holds `rename` and `compact` with the origin `built-in`
+
+#### Scenario: One table
+
+- **WHEN** a command is added to the table of the API
+- **THEN** the list holds it, and a send that starts with its name runs it
 
 ### Requirement: A dollar sign offers the skills of the Chat
 
