@@ -12,7 +12,7 @@ import {
   users,
 } from '../db/schema';
 import { TenantDbService, bindOwnerRunner } from '../db/tenant-db.service';
-import { RunsRepository } from '../runs/runs-repository';
+import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 import { startMigratedPostgres } from '../testing/migrated-postgres';
 import { compileToolPermissionMap } from '../tools/permissions';
 import { runTool } from '../tools/runner';
@@ -71,16 +71,19 @@ async function context(
       parts: [],
     });
 
-    return {
-      chat: created,
-      run: await new RunsRepository(tx).create({
-        chatId: created.id,
-        messageId: message.id,
-        userId,
-        modelId: 'm',
-        origin: starter === 'monitor' ? 'owner' : starter,
-      }),
-    };
+    const stored = await new RunsRepository(tx).create({
+      chatId: created.id,
+      messageId: message.id,
+      userId,
+      modelId: 'm',
+      origin: starter === 'monitor' ? 'owner' : starter,
+    });
+
+    await new RunEventsRepository(tx).append(stored.id, 'run.created', {
+      messageId: message.id,
+    });
+
+    return { chat: created, run: stored };
   });
 
   return {
@@ -328,6 +331,24 @@ describe('schedule', () => {
     expect(await schedule(ctx)).toMatchObject({ status: 'success' });
   });
 
+  it('accepts the Run of the owner after a host message joined it', async () => {
+    const ctx = await context();
+    await ctx.ownerDb.run(async (tx) => {
+      const host = await new MessagesRepository(tx).create({
+        chatId: ctx.chatId,
+        role: 'user',
+        senderUserId: null,
+        parts: [],
+      });
+
+      await tx
+        .update(runs)
+        .set({ messageId: host.id })
+        .where(eq(runs.id, ctx.runId));
+    });
+    expect(await schedule(ctx)).toMatchObject({ status: 'success' });
+  });
+
   it('refuses a call outside a Run', async () => {
     const { runId: _, ...ctx } = await context();
     expect(await schedule(ctx)).toMatchObject({ type: 'not_allowed' });
@@ -418,5 +439,9 @@ describe('ChatScheduleStore', () => {
     expect(
       nextScheduleTime({ cron: null, timeZone, nextAt }, now),
     ).toBeUndefined();
+    // An expression that no longer reads must not end its schedule.
+    expect(() =>
+      nextScheduleTime({ cron: 'broken', timeZone, nextAt }, now),
+    ).toThrow('The schedule has no next time.');
   });
 });

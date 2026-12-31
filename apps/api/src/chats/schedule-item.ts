@@ -5,11 +5,18 @@
  * keep it.
  */
 
-import { neutralizeReservedDelimiters } from '@workspace/runtime-safety';
+import {
+  isString,
+  neutralizeReservedDelimiters,
+} from '@workspace/runtime-safety';
 
 import { formatTemporalAnchor } from '../prompts/temporal-anchor';
 import { loadPackagedTemplate } from '../prompts/template-engine';
-import { type AuthoredContextItemPart } from './context-item';
+import { chatTitleLabel } from './chat-row';
+import {
+  isContextItemPart,
+  type AuthoredContextItemPart,
+} from './context-item';
 import { createRenderedContextItem } from './context-item-shared';
 
 const renderSchedule = loadPackagedTemplate<{
@@ -57,15 +64,31 @@ export function createScheduleItem(input: {
     payload: {
       number: seq,
       title,
+      instruction: prompt,
       plannedAt: plannedAt.toISOString(),
       timeZone,
     },
     body: renderSchedule({
       number: seq,
-      title: escapeText(title),
+      title: escapeText(chatTitleLabel(title)),
       planned: formatScheduleTime(plannedAt, timeZone),
       next: nextAt && formatScheduleTime(nextAt, timeZone),
       instruction: escapeText(prompt),
     }),
   });
+}
+
+/** The instruction in a host message that a schedule made, or undefined. */
+export function scheduleInstructionOf(
+  parts: ReadonlyArray<unknown>,
+): string | undefined {
+  for (const part of parts) {
+    if (!isContextItemPart(part) || part.data.producer !== 'schedule') continue;
+
+    const { instruction } = part.data.payload;
+
+    if (isString(instruction)) return instruction;
+  }
+
+  return undefined;
 }

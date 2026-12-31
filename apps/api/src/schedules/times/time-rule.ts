@@ -36,16 +36,24 @@ type TimeInput = {
 export function resolveTimeRule(
   { at, cron, timeZone }: TimeInput,
   now: Date,
-): { rule: TimeRule; nextAt: Date } | { refusal: TimeRefusal } {
-  if (!isKnownZone(timeZone)) return { refusal: 'invalid_time_zone' };
+):
+  | { rule: TimeRule; timeZone: string; nextAt: Date }
+  | { refusal: TimeRefusal } {
+  const zone = canonicalZone(timeZone);
+
+  if (zone === undefined) return { refusal: 'invalid_time_zone' };
 
   if (at !== undefined && cron === undefined) {
-    const nextAt = instantOf(at, timeZone);
+    const nextAt = instantOf(at, zone);
 
     return nextAt !== undefined &&
       nextAt > now &&
       nextAt.getTime() - now.getTime() <= MAX_AHEAD_MS
-      ? { rule: { at: at.replace(' ', 'T'), cron: null }, nextAt }
+      ? {
+          rule: { at: at.replace(' ', 'T'), cron: null },
+          timeZone: zone,
+          nextAt,
+        }
       : { refusal: 'invalid_time' };
   }
 
@@ -53,13 +61,13 @@ export function resolveTimeRule(
     return { refusal: 'invalid_time' };
 
   const expression = cron.trim().replaceAll(/\s+/gu, ' ');
-  const nextAt = nextCronTime(expression, timeZone, now, now);
+  const nextAt = nextCronTime(expression, zone, now, now);
 
   if (nextAt === undefined) return { refusal: 'invalid_time' };
 
   return hasCloseMinutes(expression)
     ? { refusal: 'too_frequent' }
-    : { rule: { at: null, cron: expression }, nextAt };
+    : { rule: { at: null, cron: expression }, timeZone: zone, nextAt };
 }
 
 /**
@@ -133,12 +141,22 @@ function hasCloseMinutes(expression: string): boolean {
   );
 }
 
-function isKnownZone(timeZone: string): boolean {
-  if (!isIanaTimeZone(timeZone)) return false;
+/**
+ * One case for a zone, because `europe/madrid` names the same one. An alias
+ * such as `Asia/Kolkata` keeps its name: Node resolves it to an older one.
+ */
+function canonicalZone(timeZone: string): string | undefined {
+  if (!isIanaTimeZone(timeZone)) return undefined;
 
   try {
-    return Boolean(new Intl.DateTimeFormat('en-US', { timeZone }));
+    const resolved = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+    }).resolvedOptions().timeZone;
+
+    return resolved.toLowerCase() === timeZone.toLowerCase()
+      ? resolved
+      : timeZone;
   } catch {
-    return false;
+    return undefined;
   }
 }
