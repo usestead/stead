@@ -105,7 +105,7 @@ datastore MUST return no seen marker.
 
 ### Requirement: Each open device receives a change of the unseen outcome
 
-When a Run ends or the seen marker moves, Stead MUST send the live Chat record to each connected
+When a Run starts or ends, or the seen marker moves, Stead MUST send the live Chat record to each connected
 device of the owner. That record MUST hold the new `unseenRun`.
 
 #### Scenario: A Run ends
@@ -117,6 +117,11 @@ device of the owner. That record MUST hold the new `unseenRun`.
 
 - **WHEN** the phone sends the request and the desktop is connected
 - **THEN** the desktop receives the Chat record with `unseenRun` `null`
+
+#### Scenario: A job notice starts a Run
+
+- **WHEN** a Chat has an unseen outcome and a job notice starts a Run in it
+- **THEN** each device receives the Chat record with `unseenRun` `null`
 
 #### Scenario: Another owner receives nothing
 
@@ -150,21 +155,30 @@ same rule.
 
 ### Requirement: The client moves the marker only for a Run that it shows
 
-The web client MUST send the request only while the document is visible and the loaded transcript
-holds the ended Run. The client MUST NOT send it when the Chat record shows no unseen outcome. After
-a failed request, the client MUST NOT repeat it until the page becomes visible again or another Run
-ends.
+The web client MUST send the request only while the document is visible and has focus, and only for an
+ended Run that the page shows. The client MUST NOT send it when the Chat record shows no unseen
+outcome. After a failed request, the client MUST NOT repeat it until the page gains focus or
+visibility again, or another Run ends.
 
 #### Scenario: A reply that the owner watches
 
-- **WHEN** a Run ends while its Chat is open in a visible page
-- **THEN** the client sends the request, and no `unread` mark stays on the row
+- **WHEN** a Run ends while its Chat is open in a focused page
+- **THEN** the client sends the request, and no other device keeps the `unread` mark
 
-#### Scenario: A reply in a hidden tab
+#### Scenario: A reply in a page without focus
 
-- **WHEN** a Run ends while its Chat is open in a hidden tab
-- **THEN** the client sends no request, and the row shows `unread`
-- **AND** the client sends the request when the tab becomes visible
+- **WHEN** a Run ends while its Chat is open in a hidden tab or in a window without focus
+- **THEN** the client sends no request until the page is visible and has focus
+
+#### Scenario: A compaction follows the reply
+
+- **WHEN** a queued `/compact` starts a compaction Run at the end of turn Run R, and the page shows the reply of R
+- **THEN** the client sends the request with R
+
+#### Scenario: A message address does not clear a newer outcome
+
+- **WHEN** the owner opens a Chat at the address of an old message, and the loaded messages hold no reply of the ended Run
+- **THEN** the client sends no request
 
 #### Scenario: A Chat with nothing unseen
 
@@ -174,7 +188,17 @@ ends.
 #### Scenario: A failed request does not loop
 
 - **WHEN** the API answers 500 to the request
-- **THEN** the client sends no second request while the page stays visible and no other Run ends
+- **THEN** the client sends no second request while the page keeps focus and no other Run ends
+
+### Requirement: The row of the open Chat shows no outcome mark
+
+The sidebar row of the open Chat MUST NOT show `failed` or `unread`. When the owner opens another
+Chat, the row MUST follow `unseenRun` again.
+
+#### Scenario: The owner leaves a Chat with an unseen outcome
+
+- **WHEN** the owner opens a Chat at the address of an old message and then opens another Chat
+- **THEN** the row of the first Chat shows the mark of its unseen outcome
 
 ### Requirement: The Chat list has an Unseen view
 
@@ -186,6 +210,11 @@ say so.
 
 - **WHEN** one pinned Chat and one other Chat have an unseen outcome and the owner selects "Unseen"
 - **THEN** the list shows those two Chats and hides the rest
+
+#### Scenario: An archived pin stays out
+
+- **WHEN** a pinned Chat is archived and has an unseen outcome
+- **THEN** the "Unseen" view and the shortcut do not include it
 
 #### Scenario: The open Chat stays in the view
 

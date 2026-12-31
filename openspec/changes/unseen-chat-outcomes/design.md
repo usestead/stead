@@ -5,7 +5,7 @@
 See [proposal.md](proposal.md) for the motivation. What constrains the approach:
 
 - A Chat has at most one Run that is not terminal (`runs_chat_inflight_unique`), so its Runs never
-  overlap and `created_at` orders them. Postgres assigns that time.
+  overlap and `created_at` orders them, with the id as a tie-break. Postgres assigns that time.
 - `finished_at` comes from the clock of the worker process (`markFinishedUpdate`), so two finish
   times of one Chat can be out of order when two workers disagree.
 - The live hub turns a NOTIFY pointer into one owner-scoped record read. `chat.upserted` carries the
@@ -50,6 +50,9 @@ no second copy of a Run's status.
 gives `null`: the owner stopped it, or a newer request replaced it. This is the rule of
 `resolveTerminalRun` today, moved to the server.
 
+A monitor wake that finds nothing left to report also ends `completed`, with no reply, and it leaves
+a mark. That is today's behavior too. A rule for it would make the mark depend on message rows.
+
 A stored `unseen_outcome` column on `chats` was the alternative. Every terminal writer would have to
 set it, and each new Run would have to clear it. A missed writer leaves a wrong mark until someone
 finds it. A derived value has no such writer.
@@ -89,11 +92,14 @@ no Runs, so it starts with no outcome and no marker.
 
 ### D5. Live delivery reuses the Chat record
 
-Two events change `unseenRun`:
+Three events change `unseenRun`:
 
 - A Run ends. The hub already receives `run_event` notifications with a Chat id. A `run.<status>`
   event that ends a Run now also requests the Chat record, coalesced by the existing `chat:<id>`
   key. No trigger changes.
+- A turn Run starts, which makes the value `null`. A send touches the Chat and so sends its record,
+  but a Run that a job notice or a monitor starts does not. `run.created` therefore requests the
+  record as well.
 - The marker moves. A trigger on `chat_seen_markers` sends the existing `chat` pointer. The write
   updates a row only when the id differs, so a repeated acknowledgement sends nothing.
 
@@ -101,18 +107,32 @@ Neither touches `chats.updated_at`, so a Chat does not jump in the list because 
 
 ### D6. What the client treats as seen
 
-The Chat page acknowledges Run R when all of these hold:
+The Chat page acknowledges the turn Run R when all of these hold:
 
-1. the document is visible;
-2. the transcript has loaded, and R is the latest Run that its history reports, ended;
-3. the Chat record names R as unseen, or no Chat record is loaded.
+1. The document is visible and has focus. The marker is shared by every device, so a window that
+   stays open on an unattended desk must not clear the phone's mark.
+2. The page shows how R ended. Either its loaded messages hold a reply of R, or it shows the newest
+   window and the history reports R as the latest Run, ended.
+3. The Chat record names R as unseen. When no loaded record has the field, the page acknowledges the
+   latest Run of its history if that is an ended turn Run.
 
-Rule 3 keeps an ordinary open free of a write. The second half covers a page with no list in its
-cache, such as a phone that opened a link; the server ignores a redundant request.
+Rule 2 has two halves for two cases. The history's `latestRun` can be a compaction Run: a queued
+`/compact` starts one in the transaction that ends R. R completed in that case, so its reply is in
+the messages. A Run that failed before its first output has no reply, and then only `latestRun`
+names it. A page opened on a `#msg-N` address holds an older window, so `latestRun` alone does not
+show that the owner saw anything of R.
+
+Rule 3 keeps an ordinary open free of a write. A single-Chat read has no `unseenRun` field, and
+absent means unknown, not seen. A phone that opened a link has no list in its cache, and the server
+ignores a redundant request.
+
+The row of the open Chat shows no `failed` or `unread` mark. The record that names R can arrive
+before the acknowledgement clears it, and a mark that flashes on a reply the owner is watching is
+noise. The mark returns when the owner leaves a Chat whose outcome no page showed.
 
 The client clears the mark in its cache at once. If the request fails, the next list read restores
-the mark, and the page does not try again until it becomes visible again or the Run changes. A retry
-on each render would loop.
+the mark, and the page does not try again until it gains focus or visibility again, or another Run
+ends. A retry on each render would loop.
 
 An owner action "mark as unseen" is left out. With an equality marker it needs one more stored fact,
 or it fights rule 1 while the Chat is open, which OpenClaw solves with a separate `markedUnreadAt`
@@ -122,17 +142,19 @@ and a client guard. Add it when an owner asks for it.
 
 `GET /api/v1/chats` returns every Chat of its filter without pages, and the sidebar already loads
 the pinned list and the active list. The view filters those two in the client. A server filter would
-add a query mode that no caller needs. Archived Chats stay out of the view: to archive a Chat is to
-put it away.
+add a query mode that no caller needs. Archived Chats stay out of the view and of the shortcut: to
+archive a Chat is to put it away. The pinned list includes archived pins, so the filter tests
+`archivedAt` and does not rely on the list.
 
 The shortcut and the palette entry open the first unseen Chat after the current one in the order the
 sidebar shows, and wrap around. The visit acknowledges it, so repeated use walks through all of them.
 
 ## Risks / Trade-offs
 
-- **R1. A mark is cleared for a reply the owner did not read.** A visible page is not a reader.
-  → The rule needs a visible document and that Run's transcript. Nothing better is observable
-  without a dwell timer or scroll tracking, and both guess.
+- **R1. A mark is cleared for a reply the owner did not read.** The clear reaches every device, so
+  this costs more than it does today. → The rule needs focus, visibility, and the ended Run on the
+  page. What remains is a focused window with nobody at it. A dwell timer or an idle timer would
+  narrow that and guess instead.
 - **R2. The derived value costs a probe per Chat on each list read.** → One lateral query, one
   `runs_chat_created_idx` probe per Chat, in one round trip. Layer 1 records the plan and the time
   at 500 Chats and 10,000 Runs.
@@ -143,6 +165,7 @@ sidebar shows, and wrap around. The visit acknowledges it, so repeated use walks
 
 ## Migration Plan
 
-One migration creates the table, forces RLS, inserts the baseline with `FORCE` lifted on the tables
-it reads, and adds the trigger. An older API process ignores the table. A rollback leaves an unused
+One migration creates the table, inserts the baseline with `FORCE` lifted on `runs`, forces RLS on
+both tables, and adds the trigger. The new table is forced last, because the insert has no user
+identity. An older API process ignores the table. A rollback leaves an unused
 table. No operator step is needed.
