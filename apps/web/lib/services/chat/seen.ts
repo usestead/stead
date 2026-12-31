@@ -38,9 +38,9 @@ const OUTCOME_STATUSES: ReadonlySet<ChatLatestRunResponse["status"]> = new Set([
 
 /**
  * The Run whose end this view shows and the owner has not seen, or null. The
- * newest window shows how the latest turn ended when the history's latest Run
- * is that turn, or a compaction that followed it. A window at a message address
- * shows it only when it holds a reply of the Run.
+ * newest window shows it when the history's latest Run is that turn. Any window
+ * shows it when it holds a reply of the Run. A compaction as the latest Run says
+ * nothing: the Chat record can name a newer turn than the loaded history has.
  */
 export function shownUnseenRunId(view: ChatView): string | null {
   const { unseenRun, latestRun, messages, showsNewest } = view;
@@ -56,8 +56,7 @@ export function shownUnseenRunId(view: ChatView): string | null {
 
   if (runId === null) return null;
 
-  if (showsNewest && (endedTurn === runId || latestRun?.kind === "compaction"))
-    return runId;
+  if (showsNewest && endedTurn === runId) return runId;
 
   const showsReply = messages.some(
     (message) =>
