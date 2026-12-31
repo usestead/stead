@@ -15,8 +15,8 @@ identity links. The datastore has held the identity table for it since the ident
 - An owner links their Telegram account in Settings with a one-time link. Only a linked account can
   start anything.
 - A text message to the bot is an owner send in one Stead Chat. It starts a Run, or steers the live
-  one. `/new` begins another Chat.
-- The final reply of each Run that follows such a message comes back to Telegram. That includes Runs
+  one. `/new` begins another Chat, and `/unlink` removes the link.
+- What each Run after such a message replies comes back to Telegram. That includes Runs
   that a background job, a monitor, or a subagent starts later. A failed Run sends a short notice.
 - The owner sees and removes the link in Settings.
 
@@ -52,7 +52,8 @@ identity links. The datastore has held the identity table for it since the ident
 
 ## Impact
 
-- `apps/api`: one configuration entry, three tables with forced RLS, a poll chain and a reply queue on
-  the runs workers, three owner routes, packaged bot texts, and the regenerated clients.
+- `apps/api`: one configuration entry, three tables with forced RLS, one column of `chats`, a poll chain
+  and a reply queue in the API process, and three owner routes. Also an outgoing-request rule for Sentry,
+  packaged bot texts, and the regenerated clients.
 - `apps/web`: a Telegram section in Settings.
 - Documentation: an operator page with the disclosure, the threat model, the glossary, and SPEC §19.

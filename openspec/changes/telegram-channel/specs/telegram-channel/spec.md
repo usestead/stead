@@ -17,56 +17,103 @@ can name another Bot API server. The default MUST be `https://api.telegram.org`.
 - **WHEN** the configuration has no `channels.telegram` entry
 - **THEN** no request goes to Telegram, and the owner sees no Telegram section in Settings
 
+#### Scenario: The bot did not answer yet
+
+- **WHEN** a token is configured, and Stead has not reached Telegram since
+- **THEN** Settings says that the channel is not ready, and it offers no link
+
 ### Requirement: The token is never shown
 
-Stead MUST NOT put the bot token in a log, an error, an owner response, or model context. This rule MUST
-also hold for a failed request, whose URL contains the token.
+Stead MUST NOT put the bot token in a log, an error, an owner response, a trace, or model context. This
+rule MUST also hold for a failed request, whose URL contains the token.
 
 #### Scenario: A request fails
 
 - **WHEN** Telegram refuses a connection
 - **THEN** the log names the method and the kind of failure, and it holds no part of the token
 
-### Requirement: One process reads the updates of a bot
+#### Scenario: Error reporting is on
 
-Stead MUST read updates with `getUpdates`. At most one request for updates MUST be open per bot, for all
-processes of the installation. After a worker stops, another worker MUST continue within two minutes.
+- **WHEN** Sentry is configured, and Stead polls Telegram
+- **THEN** no span, breadcrumb, or event holds a part of the token
 
-#### Scenario: Two workers
+### Requirement: One process handles the updates of a bot
 
-- **WHEN** two workers run with the same configuration
-- **THEN** each update is handled one time
+Stead MUST read updates with `getUpdates`, and only updates of the kind `message`. Of two processes that
+hold updates of one bot, only one MUST be able to store an effect. After the process that polls stops,
+another MUST continue within five minutes.
+
+#### Scenario: Two processes
+
+- **WHEN** two processes run with the same configuration
+- **THEN** each update has its effect one time
+
+#### Scenario: A process comes back late
+
+- **WHEN** a process holds updates while another process already handled them
+- **THEN** its first write is refused, and it stores nothing
 
 ### Requirement: An update has its effect one time
 
-Stead MUST confirm an update only after its effect is stored. When an update arrives again, Stead MUST
-store no second message and start no second Run.
+Stead MUST store the effect of an update and its confirmation in one transaction. The Run of a message
+MUST be enqueued in that transaction.
 
-#### Scenario: A worker stops after the send
+#### Scenario: A process stops before the commit
 
-- **WHEN** a worker stores the message of an update and stops before it confirms the update
-- **THEN** the Chat has one message and one Run for that update
+- **WHEN** a process stops while it handles an update
+- **THEN** the next poll handles that update, and the Chat gets one message and one Run
+
+#### Scenario: A process stops after the commit
+
+- **WHEN** a process stops after that transaction, and Telegram sends the update again
+- **THEN** no second message is stored, and the Run executes
+
+#### Scenario: Update ids restart
+
+- **WHEN** Telegram sends an update with a lower id than the last one after a quiet week
+- **THEN** Stead handles it
+
+### Requirement: One update cannot block the bot
+
+Stead MUST NOT wait for an answer of the bot before it handles the next update. When an update fails three
+times while the datastore works, Stead MUST log the kind of the failure and MUST move past the update.
 
 #### Scenario: An update that Stead refuses
 
 - **WHEN** a message cannot start a Run because no model is configured
 - **THEN** the bot says so, and the next update is handled
 
+#### Scenario: An answer fails
+
+- **WHEN** Telegram refuses an answer because the account blocked the bot
+- **THEN** the next update is handled
+
+#### Scenario: An update that always fails
+
+- **WHEN** the handling of an update fails three times
+- **THEN** the updates after it are handled
+
 ### Requirement: The owner links their Telegram account
 
 An owner MUST start the link in Stead. Stead MUST give the owner a `t.me` link with a random code. The
 code MUST expire after 10 minutes, MUST work one time, and MUST be stored as a hash. A new code MUST
-replace the last one.
+replace the last one. The bot MUST confirm the link with the email address of the Stead account and the
+command `/unlink`.
 
 #### Scenario: The owner opens the link
 
 - **WHEN** the owner presses Start in Telegram with a code that is valid
-- **THEN** the Telegram account is linked to that owner, and the bot confirms it
+- **THEN** the Telegram account is linked to that owner, and the bot names the Stead account
 
 #### Scenario: An old code
 
-- **WHEN** a Telegram account sends `/start` with a used or expired code
+- **WHEN** a Telegram account without a link sends `/start` with a used or expired code
 - **THEN** nothing is linked, and the bot says to get a new link in Stead
+
+#### Scenario: Start again
+
+- **WHEN** a linked account sends `/start` again
+- **THEN** the link stays, and the bot names the Stead account
 
 ### Requirement: One Telegram account has one owner
 
@@ -77,13 +124,13 @@ owner has linked.
 #### Scenario: The account of another owner
 
 - **WHEN** user B opens a link with a Telegram account that is linked to user A
-- **THEN** the account stays linked to user A, and user B has no link
+- **THEN** the account stays linked to user A, user B has no link, and the bot names `/unlink`
 
 ### Requirement: An account without a link starts nothing
 
-A message from a Telegram account without a link MUST store nothing and start nothing. The bot MUST
-answer only `/start` from such an account, with a fixed text. Stead MUST ignore each update that does not
-come from a private chat.
+A message from a Telegram account without a link MUST store nothing and start nothing, unless it is
+`/start` with a valid code. The bot MUST answer only `/start` with a code from such an account. Stead MUST
+ignore each update that does not come from a private chat.
 
 #### Scenario: A stranger writes
 
@@ -98,8 +145,8 @@ come from a private chat.
 ### Requirement: A text message is an owner send
 
 A text message from a linked account MUST be an owner send in the current Chat of the link. With a live
-Run, it MUST be a steer. Without a current Chat, or when that Chat is archived, the message MUST start a
-new Chat, which becomes the current one.
+Run, it MUST be a steer. Without a current Chat, or when that Chat is archived or deleted, the message
+MUST start a new Chat, which becomes the current one.
 
 #### Scenario: The first message
 
@@ -111,10 +158,36 @@ new Chat, which becomes the current one.
 - **WHEN** a linked owner sends a message while a Run of the current Chat is live
 - **THEN** the message reaches that Run at its next step boundary
 
+#### Scenario: The current Chat is archived
+
+- **WHEN** the owner archives the current Chat in the web client and then sends a message in Telegram
+- **THEN** a new Chat holds that message, and the archived Chat does not change
+
+### Requirement: The bot has three commands
+
+`/start` MUST handle a link. `/new` MUST clear the current Chat, and text after it MUST be the first
+message of a new Chat. `/unlink` MUST remove the link. For each other command of a linked account, the bot
+MUST name these three, and Stead MUST store nothing.
+
 #### Scenario: The owner asks for a new Chat
 
 - **WHEN** a linked owner sends `/new` and then `Hello`
 - **THEN** `Hello` starts a new Chat
+
+#### Scenario: A new Chat with text
+
+- **WHEN** a linked owner sends `/new Plan the week`
+- **THEN** a new Chat starts with the message `Plan the week`
+
+#### Scenario: A command of the web client
+
+- **WHEN** a linked owner sends `/compact`
+- **THEN** the bot names its commands, and the Chat does not change
+
+#### Scenario: The account removes the link
+
+- **WHEN** a linked account sends `/unlink` and then `Hello`
+- **THEN** the bot confirms the removal, and `Hello` starts nothing
 
 ### Requirement: A message that is not text gets an answer
 
@@ -126,36 +199,59 @@ store nothing for it.
 - **WHEN** a linked owner sends a photo
 - **THEN** the bot says that it reads text only, and no Run starts
 
-### Requirement: A send from Telegram never has the mode bypass
+### Requirement: A message from Telegram never acts with the mode bypass
 
 The permission mode of a send from Telegram MUST be `default`. When the operator does not enable it, the
 mode MUST be `read-only`. When the operator enables neither, no Run MUST start, and the bot MUST say so.
+A live Run with more authority than the send MUST NOT take the message. Stead MUST store the message as a
+queue item, and the bot MUST say that it waits.
 
 #### Scenario: The operator enables each mode
 
 - **WHEN** the operator enables `default`, `read-only`, and `bypass`, and a linked owner sends a message
 - **THEN** the Run has the mode `default`
 
-### Requirement: The final reply returns to Telegram
+#### Scenario: A bypass Run is live
 
-When a turn Run of the current Chat ends `completed`, the bot MUST send the visible text of its final
-reply. This rule MUST hold only while the newest owner message of that Chat came from Telegram. It MUST
-also hold for a Run that a background job, a monitor, or a Chat-to-Chat message started.
+- **WHEN** a Run with the mode `bypass` is live in the current Chat, and a message comes from Telegram
+- **THEN** that Run does not get the message
+- **AND** after that Run completes, the message starts a Run with the mode `default`
+
+### Requirement: The replies of a Run return to Telegram
+
+When a turn Run ends `completed`, the bot MUST send each reply of that Run that has visible text, in
+order. This rule MUST hold only while the newest owner send of that Chat came from Telegram. It MUST also
+hold for a Run that a background job, a monitor, or a Chat-to-Chat message started.
 
 #### Scenario: A reply
 
 - **WHEN** the Run of a Telegram message ends `completed`
-- **THEN** the owner gets the final reply in Telegram
+- **THEN** the owner gets its reply in Telegram
+
+#### Scenario: A steer from Telegram
+
+- **WHEN** the owner sends a second message in Telegram during the Run, and the Run takes it
+- **THEN** the owner gets the replies of that Run in Telegram
+
+#### Scenario: A second question during the answer
+
+- **WHEN** the owner sends a second question while the Run writes the answer to the first
+- **THEN** both answers arrive, in order
 
 #### Scenario: A background job ends later
 
 - **WHEN** that Run started a background job, and the job notice starts another Run an hour later
-- **THEN** the owner gets the final reply of that Run too
+- **THEN** the owner gets the reply of that Run too
 
 #### Scenario: The owner moved to the web client
 
 - **WHEN** the owner sends the next message in the web client
 - **THEN** the bot sends no reply of its Run
+
+#### Scenario: A Run of the last Chat
+
+- **WHEN** the owner sends `/new` while a Run is live, and that Run then ends `completed`
+- **THEN** the reply arrives and starts with the title of its Chat
 
 ### Requirement: A failed Run sends a notice
 
@@ -169,25 +265,30 @@ hold the error. For a `cancelled` Run and for a compaction Run, the bot MUST sen
 
 ### Requirement: A long reply is divided
 
-A reply above 4,096 characters MUST arrive as several messages in order. The bot MUST send at most five,
-and the last one MUST say that the rest is in Stead. When Telegram limits the rate, the bot MUST wait for
-the time that Telegram names.
+Text above 4,096 UTF-16 units MUST arrive as several messages in order. For one Run, the bot MUST send at
+most five, and the last one MUST say that the rest is in Stead. When Telegram limits the rate, the bot
+MUST wait at least the time that Telegram names. A failure MUST repeat at most the part that failed.
 
 #### Scenario: A reply of 6,000 characters
 
-- **WHEN** the final reply has 6,000 characters
+- **WHEN** a reply has 6,000 characters
 - **THEN** two messages hold the complete text in order
+
+#### Scenario: The third part fails
+
+- **WHEN** the third part of a reply gets a rate limit
+- **THEN** the third part is sent after the wait, and the first two are not sent again
 
 ### Requirement: The owner sees and removes the link
 
-Settings MUST show whether a Telegram account is linked, with its name. It MUST say that Telegram can
-read the messages. When the owner removes the link, the next message from that account MUST start nothing,
-and the bot MUST send no more replies.
+Settings MUST show whether a Telegram account is linked, with its name. Before the owner links, Settings
+MUST say that Telegram can read the messages and that the link is private. When the owner removes the
+link, the next message from that account MUST start nothing, and the bot MUST send no more replies.
 
 #### Scenario: The owner removes the link
 
 - **WHEN** the owner removes the link while a Run of a Telegram message is live
-- **THEN** the Run continues, and its final reply does not go to Telegram
+- **THEN** the Run continues, and its reply does not go to Telegram
 
 #### Scenario: Another owner
 
