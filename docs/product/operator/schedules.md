@@ -81,7 +81,8 @@ schedule, and the instruction.
 There is no form that adds or edits a schedule. The owner asks the assistant,
 which removes the schedule and records another one.
 
-An entry whose time passed says since when it is due. Three causes are normal:
+An active entry whose time passed says since when it is due, and a paused one
+says when it was due. Three causes are normal for an active one:
 
 - A Run of the Chat is live or waits, for example for a quota. The schedule
   starts after it.

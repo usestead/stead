@@ -40,7 +40,9 @@ test("the owner finds, pauses, and deletes a schedule from a Chat", async ({
   const inChat = scheduleRows(page);
 
   await expect(inChat).toHaveCount(1);
-  await expect(inChat.getByText(SCHEDULE_CALL.title)).toBeVisible();
+  await expect(
+    inChat.getByText(SCHEDULE_CALL.title, { exact: true }),
+  ).toBeVisible();
   await expect(inChat.getByText(SCHEDULE_CALL.cron)).toBeVisible();
   await expect(inChat.getByText(SCHEDULE_CALL.prompt)).toBeVisible();
   // Summer time in Madrid, whatever the zone of the browser is.

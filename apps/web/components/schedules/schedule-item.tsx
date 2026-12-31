@@ -63,13 +63,16 @@ function TimeRule({
 }
 
 function NextTime({
-  schedule: { nextAt, timeZone },
+  schedule: { nextAt, pausedAt, timeZone },
 }: {
   schedule: ScheduleResponse;
 }) {
+  // A paused schedule waits for its owner, so it is not due.
+  const passed = pausedAt === null ? "Due since" : "Was due";
+
   return (
     <p>
-      {useHasPassed(nextAt) ? "Due since" : "Next"}{" "}
+      {useHasPassed(nextAt) ? passed : "Next"}{" "}
       <Timestamp at={nextAt} format="absolute" zones={[timeZone, LOCAL_ZONE]} />
     </p>
   );

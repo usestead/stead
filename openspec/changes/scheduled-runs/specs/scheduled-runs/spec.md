@@ -340,7 +340,7 @@ those of its Chat, and Settings MUST show those of all Chats. Each entry MUST sh
 expression, the zone, the next time, and the instruction. A paused schedule MUST start nothing. A resume MUST
 compute the first planned time after now. An `at` schedule whose time passed during a pause MUST be due at
 once after a resume. A resume in an archived Chat MUST fail with `archived`. A pause and a delete there MUST
-succeed. An entry whose next time passed MUST say since when it is due.
+succeed. An active entry whose next time passed MUST say since when it is due. A paused one MUST say when it was due.
 
 #### Scenario: Pause over a holiday
 

@@ -105,6 +105,29 @@ export const AllChats: Story = {
 };
 
 /**
+ * A paused schedule whose time passed. It waits for the owner, so it is not due.
+ *
+ * @summary a paused schedule after its time
+ */
+export const PausedAfterItsTime: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () =>
+    fakeSchedulesApi([
+      {
+        ...weekdayReport,
+        nextAt: "2026-12-30T07:00:00.000Z",
+        pausedAt: "2026-12-29T09:00:00.000Z",
+      },
+    ]),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/^Was due/u)).toHaveTextContent(
+      "Was due 2026-12-30 08:00 GMT+1",
+    );
+    await expect(canvas.queryByText(/^Due since/u)).toBeNull();
+  },
+};
+
+/**
  * A pause and a delete change only their own entry.
  *
  * @summary pause one schedule and delete another
