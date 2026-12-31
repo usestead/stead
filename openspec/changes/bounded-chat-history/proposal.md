@@ -17,8 +17,8 @@ in [#2455](https://github.com/usestead/stead/issues/2455).
 - A page takes whole messages, newest first, and ends once it holds 256 KiB.
   The response states whether older messages exist, because a short page no
   longer means the start of the Chat.
-- The web loads older messages when the page does not fill the screen, and it
-  finds the latest turn when the page holds only its reply.
+- A page keeps a reply together with the message that it answers.
+- The web loads older messages when the page does not fill the screen.
 - An export reads the whole Chat, or fails without a file.
 
 Decisions of 2026-12-31 (Leo): reasoning text stays inline; this change covers

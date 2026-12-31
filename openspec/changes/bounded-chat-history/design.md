@@ -21,10 +21,11 @@ See [proposal.md](proposal.md) for the motivation. Facts, read at `8b84a5cec9`:
 - **The web infers the start of a Chat.** `olderPageParam` stops when a page has
   fewer rows than it asked for. Scroll loading waits until the reader leaves the
   bottom, which content that fits the screen never allows.
-- **Turn actions find the turn by its user row.** With a page of one reply,
-  `turnUserIndex` returns -1 and equals `messages.length - 2`, so an older reply
-  shows actions. A follow-up removes that reply and then fails with "Cannot send
-  an empty chat request" (`ag-ui/chat.ts`, `transport.ts`).
+- **The web finds a turn by its user row.** Turn actions, the hidden old reply, and
+  the match of a live reply with its stored copy all read the user row before a reply
+  (`turn-action-rules.ts`, `history-adoption.ts`). On a page that holds only the
+  reply, Regenerate removes it and then fails with "Cannot send an empty chat
+  request" (`ag-ui/chat.ts`, `transport.ts`).
 
 Sizes were measured read-only over the newest 40 messages of 275 Chats. A label
 is 948 B at p50 and 2.3 kB at most.
@@ -79,10 +80,13 @@ A preview must never look like a result. The tool row shows a body only when
 
 ### D2. Two reads return what the history leaves out
 
-- `GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` returns
-  `{ input, output, errorText }`. The address is the `toolCallId`. After a
-  Regenerate the old call is gone and the read is not found; the web then reads
-  the history again.
+- `GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId?runId=`
+  returns `{ input, output, errorText }`. A Regenerate reuses the message row, and
+  some providers number their call ids from the start of each response, so the
+  message and the `toolCallId` alone can name a different call later. The request
+  therefore names the Run from the reply's usage, and another Run gives not found.
+  The web then reads the history again. A reply that records no Run is read without
+  `runId`.
 - `GET /api/v1/chats/:chatId/messages/:messageId/context-items` returns the
   context items of one message with their text. No screen uses it yet. It exists
   because `chat-recency-digest`, `project-context`, and `model-system-prompts`
@@ -91,8 +95,9 @@ A preview must never look like a result. The tool row shows a body only when
 
 Both use `MessagesRepository.findById`, which joins message to Chat to owner,
 runs under RLS, and hides a running reply. Both apply the strips of the history
-read. The web caches a body under a key outside `messages(chatId)`, because
-`active-runs.ts` treats every query below that key as history pages. An unused
+read. The web caches a body by message, Run, and call, under a key outside
+`messages(chatId)`, because `active-runs.ts` treats every query below that key as
+history pages. An unused
 body leaves the cache after five minutes.
 
 ### D3. A page takes whole messages until it holds 256 KiB
@@ -110,24 +115,47 @@ largest first page from 743 kB to 495 kB and p99 from 358 kB to 337 kB. It needs
 new rules for adoption, React keys, scroll anchoring, stale positions, Copy,
 export, and the Regenerate warning. #2515 keeps those findings.
 
-### D4. The turn is matched by the message that its reply answers
+### D4. A page keeps a reply with the message that it answers
 
-`inReplyTo` is in the response and goes into the message metadata. Turn actions,
-the hidden old reply, and the follow-up request use it with
-`latestRun.messageId`. `latestRun` gains `messageSeq`, so the check for a
-compacted turn works when the user row is not loaded.
+When a reply reaches the budget, the server adds the message in its `inReplyTo`,
+which is the row before it. A steer makes the delivered message the message of the
+Run, so this holds for each segment. Every rule in the web that reads the user row
+then works unchanged.
+
+Alternative: match by `inReplyTo` in the web, with no user row. It touches five
+functions, and a compacted turn also needs the checkpoint boundary, which such a
+page may not hold.
 
 ### D5. The live reply seeds the body cache
 
-When a stored reply replaces a live one, an open step would change from a full
-body to a label. The web writes the live body into the cache for the steps that
-are open, so their content does not blink.
+When a stored reply replaces a live one, an open tool row would change from a full
+body to a label. Adoption writes the live bodies of the deferred calls into the cache
+under the stored message id, so an open row reads them at once.
+
+A row can still close at that moment, as today, when the stored reply holds an
+instructions chip that the live stream never sent: part indexes shift and React
+mounts the group again. #2512 owns that, because it needs one part shape.
 
 ### D6. Export walks every page
 
 Export follows `beforeSeq` while `hasOlder` is true. The current limit of 20 pages
 goes away: byte-bounded pages are smaller, so the limit would cut more Chats, and
-it already drops messages without a notice.
+it already drops messages without a notice. The public share page uses the same
+walk without `hasOlder`; it keeps its rule of a short page.
+
+### D7. Short pages need three changes in scroll loading
+
+Byte-bounded pages end the assumption of `chat-load-older.tsx` that a page with
+older history is taller than the screen.
+
+- The loader also runs while the content does not overflow. It waits while a reply
+  streams, because adoption then ignores stored rows, and it allows one automatic
+  load for each displayed oldest row, so a failed load cannot loop.
+- The correction after a prepend reads the real bottom lock of the scroll library,
+  not its "near the bottom" value. Content that fits the screen always counts as
+  near, and a linked message would leave the view.
+- The observer starts again when a load settles. After a refetch the same number of
+  pages can cover fewer messages, so a load can add nothing new.
 
 ## Threats
 

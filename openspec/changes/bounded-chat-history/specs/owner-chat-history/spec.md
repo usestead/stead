@@ -22,29 +22,33 @@ In the owner history, a settled tool part is large when its input, output, and e
 - **WHEN** the owner reads a Chat with a `read` call that has 300 bytes of input and output together
 - **THEN** its tool part has the full input and output, and no `bodyDeferred` field
 
-### Requirement: A preview keeps what a closed step shows
+### Requirement: A preview keeps what a closed tool row shows
 
-An input preview MUST keep the shape of the input. It MUST cut each string to 200 characters and each array to 8 items. An output preview MUST keep only top-level strings, numbers, booleans, and nulls. It MUST cut each string to 200 characters. An error preview MUST be the first 200 characters. The previews of one label together MUST be at most 4 KiB. If they exceed it, the label MUST first omit the input preview, and then the strings of the output preview.
+An input preview MUST keep the shape of the input. It MUST cut each string to 200 characters and each array to 8 items. An output preview MUST keep only an output that is a string, or the top-level strings, numbers, booleans, and nulls of an object. It MUST cut each string to 200 characters. An error preview MUST be the first 200 characters.
 
-#### Scenario: A closed edit step still names its file
+#### Scenario: A closed edit row still names its file
 
 - **WHEN** an `edit` call stores a path and 20 KB of replacement text
-- **THEN** the closed step shows the path
+- **THEN** the closed row shows the path
 
 #### Scenario: A failed command still shows as failed
 
 - **WHEN** a large `bash` result has `exitCode: 1`
-- **THEN** the closed step and its group show the failure before the body loads
+- **THEN** the closed row and its group show the failure before the body loads
+
+### Requirement: The previews of a label have a limit
+
+The previews of one label together MUST be at most 4 KiB. If they exceed it, the label MUST omit first the input preview, then the strings of the output preview, and then the full output preview.
 
 #### Scenario: A label has a limit
 
 - **WHEN** a failed `bash` call has 6 KiB of short environment values
 - **THEN** its label has no input preview
-- **AND** the closed step still shows the failure from `exitCode`
+- **AND** the closed row still shows the failure from `exitCode`
 
 ### Requirement: The owner reads one tool body on demand
 
-`GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` MUST return the full input, output, and error text of one stored tool part. It MUST NOT return retained bytes, provider metadata, or SDK refusal fields. An unknown Chat, message, or tool call MUST give one closed not-found response. A reply that is still running MUST give the same response.
+`GET /api/v1/chats/:chatId/messages/:messageId/tool-calls/:toolCallId` MUST return the full input, output, and error text of one stored tool part. It MUST NOT return retained bytes, provider metadata, or SDK refusal fields. An unknown Chat, message, or tool call MUST give one closed not-found response. The request MUST name the Run that wrote the reply, as the history gives it. If another Run wrote the stored reply, or the reply is still running, the response MUST be the same.
 
 #### Scenario: The full body is returned
 
@@ -60,6 +64,11 @@ An input preview MUST keep the shape of the input. It MUST cut each string to 20
 
 - **WHEN** a Regenerate replaced the reply, and the owner reads a tool call of the old reply
 - **THEN** the response is not found
+
+#### Scenario: A new call has the id of an old call
+
+- **WHEN** a Regenerate wrote a new call with the same `toolCallId`, and a client asks for the old one
+- **THEN** the response is not found, and the old row does not show the new body
 
 #### Scenario: A running reply gives no body
 
@@ -92,7 +101,7 @@ A tool body read MUST get its owner only from the authenticated identity. The da
 
 ### Requirement: The owner reads the text of context items on demand
 
-The owner history MUST omit the model-facing text of each context item. It MUST keep the producer, the form, and the payload. `GET /api/v1/chats/:chatId/messages/:messageId/context-items` MUST return the context items of one message in stored order, with their exact text. It MUST have the owner scope and the not-found response of the tool body read. The stored part and the model input MUST NOT change.
+The owner history MUST omit the model-facing text of each context item. It MUST keep all other fields of the item. `GET /api/v1/chats/:chatId/messages/:messageId/context-items` MUST return the context items of one message in stored order, with their exact text. It MUST have the owner scope and the not-found response of the tool body read. The stored part and the model input MUST NOT change.
 
 #### Scenario: An instructions item is light
 
@@ -115,38 +124,38 @@ The owner history MUST omit the model-facing text of each context item. It MUST 
 - **WHEN** the owner reads a compacted Chat
 - **THEN** the checkpoint message has its summary in its own field
 
-### Requirement: An opened step loads its body
+### Requirement: An opened tool row loads its body
 
-When the owner opens a step with a deferred body, the web MUST load that body. While it loads, the step MUST show a loading state that is different from a running call. If the load fails, the step MUST show an error and a retry control. A closed step MUST NOT cause a body read.
+When the owner opens a tool row with a deferred body, the web MUST load that body. While it loads, the row MUST show a loading state that is different from a running call. If the load fails, the row MUST show an error and a retry control. A closed row MUST NOT cause a body read.
 
-#### Scenario: The owner opens a step
+#### Scenario: The owner opens a tool row
 
-- **WHEN** the owner opens a step with a deferred body
-- **THEN** the step shows a loading state, and then the full result
+- **WHEN** the owner opens a tool row with a deferred body
+- **THEN** the row shows a loading state, and then the full result
 
 #### Scenario: A body read fails
 
 - **WHEN** the body read fails
-- **THEN** the step shows an error and a retry control
+- **THEN** the row shows an error and a retry control
 - **AND** the preview is not shown as the full result
 
 #### Scenario: A long Chat opens without body reads
 
-- **WHEN** the owner opens a Chat in which all steps are closed
+- **WHEN** the owner opens a Chat in which all tool rows are closed
 - **THEN** the web sends no tool body request
 
-### Requirement: A finished live reply keeps its open steps
+### Requirement: The end of a Run does not hide an open body
 
-When a stored reply replaces a live reply in the transcript, each open step MUST stay open. Its content MUST stay visible, without a loading state.
+When a stored reply replaces a live reply in the transcript, an open tool row MUST continue to show its full body. It MUST NOT change to the preview or to a loading state.
 
-#### Scenario: A step is open when the Run ends
+#### Scenario: A tool row is open when the Run ends
 
-- **WHEN** the owner has a step with a large output open, and its Run completes
-- **THEN** the step stays open and continues to show the full output
+- **WHEN** the owner has a tool row with a large output open, and its Run completes
+- **THEN** the row continues to show the full output, and the web sends no body request for it
 
 ### Requirement: A history page is bounded by bytes
 
-The page budget MUST be 256 KiB of message parts, in the form that the history returns. The server MUST take whole messages from newest to oldest while the page holds less than the budget. The message that reaches the budget MUST be the last one. The `limit` query MUST remain an upper limit on the number of messages. A page MUST have at least one message when one is available.
+The page budget MUST be 256 KiB of message parts, in the form that the history returns. The server MUST take whole messages from newest to oldest while the page holds less than the budget. It MUST stop at the message that reaches the budget. The `limit` query MUST remain an upper limit on the number of messages. A page MUST have at least one message when one is available.
 
 #### Scenario: Heavy messages end a page early
 
@@ -161,7 +170,7 @@ The page budget MUST be 256 KiB of message parts, in the form that the history r
 #### Scenario: One message is larger than the budget
 
 - **WHEN** the newest message alone is larger than the budget
-- **THEN** the page has that whole message and no other message
+- **THEN** the page has that whole message, also when it is larger than the budget
 
 ### Requirement: The history states whether older messages exist
 
@@ -184,36 +193,47 @@ Each owner history page MUST have `hasOlder`. It MUST be `true` exactly when the
 
 ### Requirement: A page that fits the screen can load older messages
 
-The web MUST load older messages when the owner scrolls near the start of the loaded messages. If the loaded messages do not fill the visible transcript, the web MUST load older messages without a scroll. It MUST stop when they fill the transcript or when no older message exists.
+The web MUST load older messages when the owner scrolls near the start of the loaded messages. If the loaded messages do not fill the visible transcript and no reply streams, the web MUST load older messages without a scroll. It MUST stop when they fill the transcript, when no older message exists, or when a load fails. A linked message MUST stay in view while older messages load.
 
 #### Scenario: One folded reply is on the page
 
-- **WHEN** the first page has one reply that shows as a few lines, and older messages exist
+- **WHEN** the first page has one turn that shows as a few lines, and older messages exist
 - **THEN** the web loads older messages until the transcript can scroll
 
-### Requirement: Turn actions do not need the user message
+#### Scenario: A Run streams on a short page
 
-The latest Run in the history response MUST also have the sequence of its message. The web MUST match the latest turn by the message that its reply answers, also when that message is not loaded. Turn actions, a follow-up request, and the hidden old reply MUST obey the same rules as when that message is loaded.
+- **WHEN** the owner reloads during a Run, and the page does not fill the transcript
+- **THEN** the web starts no automatic load until the reply ends
 
-#### Scenario: The page holds only the reply
+#### Scenario: An automatic load fails
 
-- **WHEN** the newest reply fills the first page, and the owner selects Regenerate
-- **THEN** the follow-up Run starts for the correct user message
+- **WHEN** an automatic load of older messages fails
+- **THEN** the web does not repeat it without an action of the owner
 
-#### Scenario: An older reply alone has no actions
+#### Scenario: A message link opens a short page
 
-- **WHEN** a message link opens a page that holds only a reply of an older turn
-- **THEN** that reply shows no turn actions
+- **WHEN** a message link opens a page that does not fill the transcript, and older messages load
+- **THEN** the linked message stays in view
 
-#### Scenario: A compacted turn alone has no actions
+### Requirement: A page does not separate a reply from its message
 
-- **WHEN** the page holds only the reply of a turn that a checkpoint absorbed
-- **THEN** that reply shows no turn actions
+When the message that reaches the budget is a reply, the page MUST also have the message that the reply answers. This rule MUST NOT make a page larger than `limit` messages.
 
-#### Scenario: The old reply stays hidden
+#### Scenario: The newest reply fills the page
 
-- **WHEN** the owner reloads during a queued Regenerate, and the page holds only the old reply
-- **THEN** the transcript does not show the old reply beside the new one
+- **WHEN** the newest reply is larger than the budget
+- **THEN** the page has that reply and the message that it answers
+- **AND** the transcript shows the turn actions of the latest turn
+
+#### Scenario: Regenerate works on a page of one turn
+
+- **WHEN** the first page has only the latest turn, and the owner selects Regenerate
+- **THEN** the follow-up Run starts for the message of that turn
+
+#### Scenario: A steered reply keeps its own message
+
+- **WHEN** a steer started the segment that wrote the newest reply, and that reply fills the page
+- **THEN** the page has the delivered message of the steer and the reply
 
 ### Requirement: An export has the whole Chat
 
