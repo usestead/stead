@@ -312,6 +312,11 @@ time that Telegram names. A failure or a crash MUST repeat at most one part.
 - **WHEN** a process stops after it sent a part and enqueued the next one
 - **THEN** that part can arrive two times, and each later part arrives one time
 
+#### Scenario: The owner replaces the reply while its parts go out
+
+- **WHEN** two of four parts are sent, and the owner then chooses Regenerate in the web client
+- **THEN** one message says that the reply was replaced, and no later part of it arrives
+
 ### Requirement: The owner sees and removes the link
 
 Settings MUST show whether a Telegram account is linked, with its name, also while the installation has no
