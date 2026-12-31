@@ -23,6 +23,16 @@ describe("parseSkillMentions", () => {
     expect(names("$pdf--x")).toEqual([]);
   });
 
+  it("finds a mention before inline code on the same line", () => {
+    expect(names("use $pdf on `file`")).toEqual(["pdf"]);
+    expect(names("`a` then $pdf on `b` and $research")).toEqual([
+      "pdf",
+      "research",
+    ]);
+    // The span itself stays code, also the first one of the line.
+    expect(names("use `$pdf` on $research `$after`")).toEqual(["research"]);
+  });
+
   it.each([
     ["a fenced block", "text\n```\n$pdf\n```\n"],
     ["a tilde fence", "text\n~~~\n$pdf\n~~~\n"],

@@ -64,7 +64,8 @@ describe("skillMentionAt", () => {
     ]);
   });
 
-  it("finds a token between and after code", () => {
+  it("finds a token before, between, and after code", () => {
+    expect(at("use $pdf| on `file`")).toMatchObject({ index: 4 });
     expect(at("`a` $pdf|\n`b`")).toMatchObject({ index: 4 });
     expect(at("```\na\n```\n$pdf|")).toMatchObject({ index: 10 });
     expect(at(String.raw`\\$pdf|`)).toMatchObject({ index: 2 });

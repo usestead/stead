@@ -242,15 +242,15 @@ function* scanCodeRegions(
       continue;
     }
 
-    const spanEnd =
+    const span =
       state.fence === undefined
-        ? inlineCodeEnd(spanEnds, cursor, lineEnd)
+        ? firstInlineSpan(spanEnds, cursor, lineEnd)
         : undefined;
 
-    if (spanEnd !== undefined) {
-      yield { start: state.plainStart, end: cursor };
-      state.plainStart = spanEnd;
-      cursor = spanEnd;
+    if (span !== undefined) {
+      yield { start: state.plainStart, end: span.start };
+      state.plainStart = span.end;
+      cursor = span.end;
       continue;
     }
 
@@ -348,21 +348,21 @@ function inlineSpanEnds(text: string): ReadonlyMap<number, number> {
 }
 
 /**
- * The index just past the first inline code span opening in `[from, lineEnd)`,
+ * The first complete inline code span that opens in `[from, lineEnd)`,
  * or `undefined` when the line segment opens no complete span.
  *
  * Fence lines are handled by the caller, so a line-initial backtick run is not
  * mistaken for one here.
  */
-function inlineCodeEnd(
+function firstInlineSpan(
   spanEnds: ReadonlyMap<number, number>,
   from: number,
   lineEnd: number,
-): number | undefined {
+): { readonly start: number; readonly end: number } | undefined {
   for (let cursor = from; cursor < lineEnd; cursor += 1) {
     const end = spanEnds.get(cursor);
 
-    if (end !== undefined) return end;
+    if (end !== undefined) return { start: cursor, end };
   }
 
   return undefined;
