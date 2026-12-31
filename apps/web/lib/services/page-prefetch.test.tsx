@@ -35,6 +35,7 @@ import {
   prefetchRepositories,
   prefetchAdministrationReports,
   prefetchReports,
+  prefetchTelegram,
 } from "./page-prefetch";
 import { usePermissionModesQuery } from "./permission-modes/queries";
 import { usePersonalizationQuery } from "./personalization/queries";
@@ -51,10 +52,11 @@ import {
   useReportsQuery,
 } from "./reports/queries";
 import { prefetchShell } from "./shell/server";
+import { useTelegramChannel } from "./telegram/queries";
 
 // Endpoints whose body is one object; every other read returns a list.
 const OBJECT_ENDPOINT =
-  /\/(me|current|personalization|quiet-hours|models|permission-modes|memory)$/;
+  /\/(me|current|personalization|quiet-hours|models|permission-modes|memory|telegram)$/;
 
 // An endpoint whose body holds its list under the name of the path.
 const NAMED_LIST_ENDPOINT = /\/me\/mcp\/(\w+)$/;
@@ -178,6 +180,11 @@ describe("server prefetches hydrate the browser queries", () => {
 
   it.each([
     ["memory", prefetchMemory, () => ({ memory: useMemoryQuery() })],
+    [
+      "Telegram",
+      prefetchTelegram,
+      () => ({ channel: useTelegramChannel({ waiting: false }) }),
+    ],
     [
       "MCP servers",
       prefetchOwnerMcpSettings,
