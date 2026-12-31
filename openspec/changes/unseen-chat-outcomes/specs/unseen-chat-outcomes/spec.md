@@ -130,8 +130,7 @@ device of the owner. That record MUST hold the new `unseenRun`.
 
 ### Requirement: The seen position records how far the owner has seen a Chat
 
-Stead MUST store for each user and Chat a seen position: the sequence of the last message that was seen
-completely, and the number of parts that were seen of the reply after it. The number MUST count only text,
+Stead MUST store for each user and Chat a seen position: the sequence of a message, before which each message was seen, and the number of parts that were seen from that message on. `PUT /api/v1/chats/:id/seen-position` MUST take both values, also while a Run is live and when the Chat has no unseen outcome. The number MUST count only text,
 reasoning, and tool calls. The position MUST only move forward. A move of the position MUST NOT change
 `updatedAt` of the Chat. The position MUST follow the owner scope of its Chat, as the seen marker does.
 
@@ -140,6 +139,16 @@ reasoning, and tool calls. The position MUST only move forward. A move of the po
 - **WHEN** the owner saw 5 parts of a live reply, leaves, and the Run then ends with 12 parts
 - **THEN** the position names the same 5 parts in the stored reply
 
+#### Scenario: Continue adds to a reply that was seen
+
+- **WHEN** the owner saw all 12 parts of a failed reply, starts Continue, leaves, and Continue adds 4 parts
+- **THEN** the position names the 12 parts, and the **New** line stands before the thirteenth
+
+#### Scenario: A report during a live Run
+
+- **WHEN** a Run is live, `unseenRun` is `null`, and the client reports 5 parts
+- **THEN** the API stores the position, and the seen marker does not change
+
 #### Scenario: Stead added a notice to the stored reply
 
 - **WHEN** the stored reply holds a context item between two tool calls that the live reply did not hold
@@ -147,12 +156,12 @@ reasoning, and tool calls. The position MUST only move forward. A move of the po
 
 #### Scenario: A late request of another device
 
-- **WHEN** the phone moved the position to message 9, and the desktop then sends message 7
-- **THEN** the position stays at message 9
+- **WHEN** the phone moved the position to part 5 of message 9, and the desktop then sends part 2 of message 9
+- **THEN** the position stays at part 5
 
 #### Scenario: A position after the end of the Chat
 
-- **WHEN** the owner sends a sequence that the Chat does not hold
+- **WHEN** the owner sends a sequence that the Chat does not hold, or a negative number of parts
 - **THEN** the API answers 400, and the position does not change
 
 #### Scenario: Another owner sends a position
