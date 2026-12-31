@@ -131,7 +131,8 @@ trigger's replay without rewriting that trigger's stored parts.
 Digest text frames the row contents as untrusted data below system instructions
 and the owner's request. Delimiter integrity is enforced, but semantic
 precedence depends on model compliance. The owner can inspect the exact
-persisted item text in their Chat. A system-only prompt receipt records only the
+persisted item text through
+`GET /api/v1/chats/:chatId/messages/:messageId/context-items`. A system-only prompt receipt records only the
 system prompt and does not show digest items. Public shares and shared forks
 omit digest items and comparison state.
 
