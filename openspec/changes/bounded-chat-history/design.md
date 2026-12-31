@@ -118,8 +118,10 @@ export, and the Regenerate warning. #2515 keeps those findings.
 
 When a reply reaches the budget, the server adds the message in its `inReplyTo`,
 which is the row before it. A steer makes the delivered message the message of the
-Run, so this holds for each segment. `limit` has priority: a page that is already full by count ends with the reply. The web asks for 40 messages, so its newest page always has room. Every rule in the web that reads the user row
-then works unchanged.
+Run, so this holds for each segment. `limit` has priority: a
+page that is already full by count ends with the reply. The web asks for 40
+messages, so the latest turn always has room; only an older turn can lose its message
+to the next page, as today.
 
 Alternative: match by `inReplyTo` in the web, with no user row. It touches five
 functions, and a compacted turn also needs the checkpoint boundary, which such a

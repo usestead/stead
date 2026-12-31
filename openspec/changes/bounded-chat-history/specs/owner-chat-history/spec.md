@@ -222,11 +222,11 @@ The web MUST load older messages when the owner scrolls near the start of the lo
 
 ### Requirement: A page does not separate a reply from its message
 
-When the message that reaches the budget is a reply, the page MUST also have the message that the reply answers. If the page already has `limit` messages, it MUST NOT have that message.
+When a reply reaches the budget and the page has fewer than `limit` messages, the page MUST also have the message that the reply answers. A page MUST NOT have more than `limit` messages.
 
 #### Scenario: The newest reply fills the page
 
-- **WHEN** the newest reply is larger than the budget
+- **WHEN** the owner requests 40 messages, and the newest reply is larger than the budget
 - **THEN** the page has that reply and the message that it answers
 - **AND** the transcript shows the turn actions of the latest turn
 
@@ -242,7 +242,7 @@ When the message that reaches the budget is a reply, the page MUST also have the
 
 #### Scenario: A steered reply keeps its own message
 
-- **WHEN** a steer started the segment that wrote the newest reply, and that reply fills the page
+- **WHEN** a steer started the segment that wrote the newest reply, and that reply fills a page of at most 40 messages
 - **THEN** the page has the delivered message of the steer and the reply
 
 ### Requirement: An export has the whole Chat
