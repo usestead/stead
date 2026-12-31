@@ -77,7 +77,7 @@ export function LiveUpdatesProvider({
   );
 }
 
-/** Route one parsed frame: run messages to subscribers, records to the caches. */
+/** Route one parsed frame: run messages to subscribers, and each to the caches. */
 export function dispatchLiveMessage(
   message: LiveMessage | undefined,
   queryClient: QueryClient,
@@ -87,8 +87,6 @@ export function dispatchLiveMessage(
 
   if (message.type === "run.updated" || message.type === "run.progress") {
     for (const listener of listeners) listener(message);
-
-    return;
   }
 
   applyLiveMessage(queryClient, message);

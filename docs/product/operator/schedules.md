@@ -93,8 +93,8 @@ In the last two cases Stead tries again each 15 minutes. After the owner sends a
 message or picks another model, a pause and a resume end that wait. For a cron
 expression, the resume also skips the time that is due.
 
-The lists change after an action of the owner and when the Chat changes. A
-schedule that only gets a problem, or that Stead pauses in an archived Chat,
+The lists refresh after an action of the owner, and when a Run of the Chat
+starts, changes its status, or ends. A schedule that only gets a problem, or that Stead pauses in an archived Chat,
 shows it when the owner opens the list again.
 
 The owner routes are:

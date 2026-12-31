@@ -38,7 +38,8 @@ import type {
  *   where it no longer does; lists re-sort by `updatedAt`, except
  *   pinned-only lists, which keep pin order;
  * - a chat upsert invalidates that Chat's jobs query, whose endpoint includes
- *   job state changed by the same transaction, and the schedule lists;
+ *   job state changed by the same transaction, and the schedule lists, which
+ *   a changed Run invalidates too;
  * - pinned-item cards and search results take the new title or name;
  * - a deletion removes the record everywhere;
  * - `chat.deliveries` replaces the Chat's pending-item list and its queue pause;
@@ -49,8 +50,8 @@ import type {
  *
  * A list whose membership depends on pin state the client does not have, and
  * any pin-filtered list after the pin set changes, is invalidated instead:
- * one refetch where client-side filtering could be wrong. Run messages are
- * handled by the active-runs provider.
+ * one refetch where client-side filtering could be wrong. The active-runs
+ * provider handles the rest of a run message.
  */
 export function applyLiveMessage(
   queryClient: QueryClient,
@@ -83,13 +84,14 @@ export function applyLiveMessage(
     case "resync":
       return invalidateOwnerLists(queryClient);
     case "run.updated":
+      return refetchSchedules(queryClient, message.run.chatId);
     case "run.progress":
       return;
   }
 }
 
 /** A changed Chat, and the jobs, monitors, links and schedules a Run of it may
- *  have changed. A schedule that fires changes its Chat too. */
+ *  have changed. */
 function applyChatUpserted(
   queryClient: QueryClient,
   chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
@@ -107,14 +109,22 @@ function applyChatUpserted(
     queryKey: chatLinksQueryKeys.chat(chat.id),
     exact: true,
   });
-  void cancelAndRefetch(queryClient, {
-    queryKey: schedulesQueryKeys.chat(chat.id),
-    exact: true,
-  });
-  void cancelAndRefetch(queryClient, {
-    queryKey: schedulesQueryKeys.mine(),
-    exact: true,
-  });
+  // Settings shows the title of the Chat.
+  refetchSchedules(queryClient, chat.id);
+}
+
+/**
+ * The schedules of a Chat, after its Run started, changed its status, or
+ * ended. A fire stores the next time together with its Run and changes no
+ * field of the Chat that a chat upsert reports.
+ */
+function refetchSchedules(queryClient: QueryClient, chatId: string): void {
+  for (const queryKey of [
+    schedulesQueryKeys.chat(chatId),
+    schedulesQueryKeys.mine(),
+  ]) {
+    void cancelAndRefetch(queryClient, { queryKey, exact: true });
+  }
 }
 
 /**
