@@ -43,6 +43,12 @@ A job MUST have one status record, and the first one that is written MUST stay.
 - **WHEN** a stop was not proved, the job is `lost`, and its command ends later with an exit code
 - **THEN** the job stays `lost` with the cause `cancel_unproved`
 
+#### Scenario: The supervisor ends after an unproved stop
+
+- **WHEN** a stop was not proved, and the supervisor of the job ends later, under the same daemon or a later one
+- **THEN** the daemon ends the process group of the command as for a job without a supervisor, and the job stays
+  `lost` with the cause `cancel_unproved`
+
 ## MODIFIED Requirements
 
 ### Requirement: A restarted daemon reports unfinished jobs as lost
