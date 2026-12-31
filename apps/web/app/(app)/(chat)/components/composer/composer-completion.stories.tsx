@@ -15,10 +15,12 @@ import {
 
 import { ChatProvider } from "@/contexts/chat-context";
 import type {
+  ChatCommandCollectionResponse,
   ChatResponse,
   SkillMentionCollectionResponse,
   SkillMentionResponse,
 } from "@/lib/api/generated/models";
+import { chatCommandsQueryKey } from "@/lib/services/chat/commands";
 import { chatQueryKeys } from "@/lib/services/chat/queries";
 import * as modelQueries from "@/lib/services/models/queries";
 import { jsonResponse } from "@/lib/test-support/fetch-responses";
@@ -51,6 +53,23 @@ const SKILLS = [
   skill("review", { origin: "workspace" }),
   skill("pdf-forms"),
 ];
+
+const COMMANDS: ChatCommandCollectionResponse = {
+  items: [
+    {
+      name: "rename",
+      argument: "[title]",
+      description: "Rename this Chat, or let a model name it.",
+      origin: "built-in",
+    },
+    {
+      name: "compact",
+      argument: "[focus]",
+      description: "Replace earlier messages with a summary.",
+      origin: "built-in",
+    },
+  ],
+};
 
 const NO_ATTACHMENTS: ComposerAttachments = {
   items: [],
@@ -204,6 +223,7 @@ const meta = {
     });
     queryClient = new QueryClient();
     queryClient.setQueryData(chatQueryKeys.detail(CHAT_ID), chatInWorkspace(1));
+    queryClient.setQueryData(chatCommandsQueryKey, COMMANDS);
     const originalFetch = globalThis.fetch;
     fetchMock.mockReset();
     globalThis.fetch = fetchMock;
@@ -321,6 +341,44 @@ export const SlashListsCommands: Story = {
       canvas.getByRole("button", { name: "Send message" }),
     ).toBeEnabled();
     await expect(fetchMock).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * The commands come from the API. One that was added after this version of the
+ * web client is on the list like every other one, and a choice inserts it.
+ *
+ * @summary a command that the web client does not know
+ */
+export const CommandFromTheServer: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    queryClient.removeQueries({ queryKey: chatCommandsQueryKey });
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        items: [
+          ...COMMANDS.items,
+          {
+            name: "deploy",
+            argument: "[target]",
+            description: "Deploys a target.",
+            origin: "built-in",
+          },
+        ],
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const input = field(canvas);
+    await waitFor(() => expect(requests()).toEqual(["/api/v1/commands"]));
+    await userEvent.type(input, "/dep");
+    const list = await openList("Commands");
+    await expect(
+      within(list).getByRole("option", { name: /^\/deploy \[target\]/ }),
+    ).toBeVisible();
+
+    await userEvent.keyboard("{Tab}");
+    await expect(input).toHaveValue("/deploy ");
   },
 };
 

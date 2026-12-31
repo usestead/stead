@@ -29,6 +29,7 @@ import { ChatsController } from './chats.controller';
 import { ChatsService } from './management/chats.service';
 import { MeRunsController } from './me-runs.controller';
 import { SharedChatsController } from './shared-chats.controller';
+import { ChatCommandsController } from './chat-commands.controller';
 import { SkillMentionsController } from './skill-mentions.controller';
 import { SkillMentionsService } from './inspection/skill-mentions.service';
 
@@ -63,6 +64,7 @@ import { SkillMentionsService } from './inspection/skill-mentions.service';
     MeRunsController,
     SharedChatsController,
     SkillMentionsController,
+    ChatCommandsController,
   ],
   providers: [
     ChatsService,

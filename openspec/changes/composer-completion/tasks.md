@@ -36,8 +36,8 @@ The scenarios of `composer-completion` are the acceptance of #1671 and #1672, an
 
 ## 3. `composer-completion/commands`
 
-- [ ] 3.1 Move the commands to one table of the API, let the parser and the new route read it, and regenerate the clients (D4). Verify each scenario of "The API lists the commands that it recognizes".
-- [ ] 3.2 Read the list in the composer, delete the constant, and show the result of an unknown command. Verify with a story whose list holds a command that the client does not know. Update the changeset and the reference page.
+- [x] 3.1 Move the commands to one table of the API, let the parser and the new route read it, and regenerate the clients (D4). Verify each scenario of "The API lists the commands that it recognizes".
+- [x] 3.2 Read the list in the composer, delete the constant, and show the result of an unknown command. Verify with a story whose list holds a command that the client does not know. Update the changeset and the reference page.
 
 ## 4. `composer-completion/paths`
 

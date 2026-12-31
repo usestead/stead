@@ -9,6 +9,7 @@ import type {
   AddChatLinkDto,
   ChangeChatDeliveryDto,
   ChangeChatJobDto,
+  ChatCommandCollectionResponse,
   ChatCreationRecordResponse,
   ChatDeliveriesResponse,
   ChatDeliveryResponse,
@@ -888,6 +889,47 @@ export const forkSharedChat = async (
     throw err;
   }
   const data: ChatResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type listChatCommandsError = void | void;
+
+export const getListChatCommandsUrl = () => {
+  return `/api/v1/commands`;
+};
+
+/**
+ * @summary List the commands that a message can run
+ */
+export const listChatCommands = async (
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<ChatCommandCollectionResponse> => {
+  const res = await fetchFn(getListChatCommandsUrl(), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listChatCommandsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListChatCommandsUrl()} failed (${res.status})`,
+    );
+    const data: listChatCommandsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: ChatCommandCollectionResponse = body ? JSON.parse(body) : {};
   return data;
 };
 

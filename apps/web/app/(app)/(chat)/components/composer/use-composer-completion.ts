@@ -9,7 +9,7 @@ import {
   type SyntheticEvent,
 } from "react";
 
-import { CHAT_COMMANDS } from "@/lib/services/chat/deliveries";
+import { useChatCommandsQuery } from "@/lib/services/chat/commands";
 import { useOpenChat } from "@/lib/services/chat/queries";
 import { useSkillMentionsQuery } from "@/lib/services/skills/queries";
 
@@ -28,10 +28,6 @@ import {
   type OpenCompletion,
 } from "./composer-completion";
 import { touchOnly } from "./prompt-input";
-
-const COMMAND_ENTRIES: ReadonlyArray<CompletionEntry> = Object.entries(
-  CHAT_COMMANDS,
-).map(([name, command]) => ({ name, ...command }));
 
 /** What the composer's page knows about the Chat that the draft goes to. */
 export type CompletionChat = {
@@ -68,24 +64,45 @@ function skillNotices(
   return notices;
 }
 
-/** Whether a send runs `text` as a command. It is then no message, and a `$`
- *  in it loads no skill. */
-function runsAsCommand(text: string, { stored, attached }: CompletionChat) {
-  const [name = ""] = text.split(/\s/u, 1);
+const NO_COMMANDS: ReadonlyArray<CompletionEntry> = [];
 
-  return (
-    stored &&
-    !attached &&
-    name.startsWith("/") &&
-    Object.hasOwn(CHAT_COMMANDS, name.slice(1))
-  );
+/** The commands that a send can run: none for a new Chat or for a draft with
+ *  an attachment. They load with the Chat and not at the first slash, because
+ *  Enter on a part of a name sends it while there is no list. */
+function useRunnableCommands({
+  stored,
+  attached,
+}: CompletionChat): ReadonlyArray<CompletionEntry> {
+  const { data } = useChatCommandsQuery(stored);
+
+  return attached || !stored ? NO_COMMANDS : (data?.items ?? NO_COMMANDS);
 }
 
-/** The entries and notices for the token that the caret is in. */
+/** Whether a send runs `text` as a command. It is then no message, and a `$`
+ *  in it loads no skill. */
+function runsAsCommand(
+  text: string,
+  commands: ReadonlyArray<CompletionEntry>,
+): boolean {
+  const [word = ""] = text.split(/\s/u, 1);
+
+  return commands.some(({ name }) => word === `/${name}`);
+}
+
+/** The entries and notices for a token of `kind` in the draft `text`. */
 function useCompletionSource(
-  kind: CompletionKind | undefined,
-  { chatId, stored, attached, startsInDirectory }: CompletionChat,
+  text: string,
+  tokenKind: CompletionKind | undefined,
+  context: CompletionChat,
 ) {
+  const { chatId, stored, startsInDirectory } = context;
+  const commands = useRunnableCommands(context);
+
+  const kind =
+    tokenKind === "skill" && runsAsCommand(text, commands)
+      ? undefined
+      : tokenKind;
+
   const chat = useOpenChat(stored ? chatId : undefined, { fetch: false });
 
   const skills = useSkillMentionsQuery(
@@ -96,9 +113,7 @@ function useCompletionSource(
   );
 
   if (kind !== "skill") {
-    const runs = kind === "command" && stored && !attached;
-
-    return { entries: runs ? COMMAND_ENTRIES : [], notices: [] };
+    return { entries: kind === "command" ? commands : [], notices: [] };
   }
 
   return {
@@ -195,10 +210,9 @@ export function useComposerCompletion({
   // locked composer close the list for good.
   if (state !== CLOSED && (disabled || state.text !== input)) setState(CLOSED);
 
-  const kind = state.token?.kind;
-
   const { entries, notices } = useCompletionSource(
-    kind === "skill" && runsAsCommand(input, chat) ? undefined : kind,
+    input,
+    state.token?.kind,
     chat,
   );
 
