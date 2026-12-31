@@ -29,9 +29,10 @@ and OpenClaw, Codex, and OpenCode can run a command from the list.
 
 ## Goals / Non-Goals
 
-**Goals:** the owner finds a command or a skill without leaving the keyboard, and a send never happens by accident.
+**Goals:** the owner finds a command or a skill without leaving the keyboard, and a send never happens by accident. Each
+list comes from the server, so a new command or a new kind of source needs no release of the web client.
 
-**Non-Goals:** a rich-text composer, and a registry of completion sources.
+**Non-Goals:** a rich-text composer, and one common route for all sources (D9).
 
 ## Decisions
 
@@ -86,11 +87,16 @@ is no permission.
 **Alternative: `GET /api/v1/skills`.** Its contract is an inspection of the operator catalog with source paths,
 diagnostics, and unavailable entries. The composer needs none of them, and it stays as it is.
 
-### D4. The commands are a constant of the web client
+### D4. The API lists the commands
 
-There are two. The client declares them beside `DeliverySendResult`, whose type names both. A command that the
-client does not know works as today and is not in the list. A route for two constants would be a registry before
-its second source. #1489 can add one.
+`GET /api/v1/commands` returns `items` with `name`, `argument`, `description`, and `origin`. The parser of the
+message route reads its names from the same table, so a listed command and a recognized one cannot differ. With
+`chatId` it holds the commands of that Chat. `origin` is `built-in` for both commands of today.
+
+The first version of this design made the commands a constant of the web client, because there were two. Leo
+rejected that in his review: plugins will add commands ([#1489](https://github.com/usestead/stead/issues/1489)),
+and a list that is compiled into the client cannot hold them. The result of a command has the same limit
+today. A client that does not know the command of a result shows the text that the API sends with it.
 
 The list holds commands only when a send would run them: the Chat exists, it is not archived, and the draft has
 no attachment.
@@ -129,13 +135,42 @@ list without a filter shows each description, so a skill can still be found by r
 The list stays closed until the caret leaves the word or the trigger is typed again. A late answer of the route
 does not open it. The handler marks the event as handled, so the shortcuts of the page do not act on it.
 
+### D9. `@` searches the Workspace, and each kind of source keeps its own route
+
+`GET /api/v1/chats/:id/paths?query=` returns `items` with `path` and `kind` (`file` or `directory`), and
+`complete`. The commands and the skills are short lists that the client filters. A Workspace can hold 100,000
+paths, so the server must filter them. A common route would need both modes and would wait for the slowest source.
+
+- **Query.** Without a query it lists the root. A query that ends with `/` lists that directory. Another one
+  matches a part of a name, at any depth below the directory that it names. The letter case has no meaning.
+- **One walk.** The daemon matches a pattern with its case and knows no letter classes. The route therefore asks
+  once for all paths, keeps them for 30 seconds for that Chat and Workspace root, and filters them itself. A key
+  then costs no call to the Machine. The process keeps the paths of at most 20 Chats.
+- **Order.** The start of a name comes first, then a shorter path, then the name. The list has at most 50
+  entries, and it says when there are more.
+- **Bounds.** A walk ends after 50,000 entries or 5 seconds, which are the limits of the daemon, and the result
+  then is not complete. This repository has 8,800 entries. The walk policy skips what `.gitignore` excludes. The
+  client waits 150 ms after a key and shows the last entries until new ones come.
+- **Checks.** The route opens the Workspace with the checks of D3. It leaves out each path that the `read` rules
+  of the mode `default` reject, so that the list does not show that such a file exists. The checks run for each request, also when the
+  paths come from an earlier walk.
+- **No Workspace.** The list does not open. A relative target of such a Chat is prose in the API too.
+
+A choice of a file inserts `@path` and a space. A choice of a directory inserts `@path/` and keeps the list open
+on its contents. A path with a space or with a closing mark at its end becomes `@"path"`, because the grammar of
+[import-markers](../../specs/import-markers/spec.md) ends a bare target there.
+
+The marker grammar decides where the list opens, so `leo@example.com` and `@` in code open nothing. Its parser
+moves to `@workspace/runtime-safety` as the one of D2 did.
+
 ## Risks / Trade-offs
 
 - **A Workspace on a slow Machine** can stay incomplete for each request. The list says so, and Enter sends the
   name that the owner typed.
 - **The API process may not reach a Machine that a worker reaches.** The list is then not complete, as the Git
   state is `unavailable` today.
-- **Threats.** Another owner's skills: the Chat is loaded in the owner's scope, and an unknown Chat is 404. A
+- **Threats.** Paths of another owner: the same Chat check as for the skills, and a test. A path that the
+  `read` rules hide: the route leaves it out, also from the count. Another owner's skills: the Chat is loaded in the owner's scope, and an unknown Chat is 404. A
   host path in the browser: the response type has no field for it. Text of a repository in the list: plain
   text, and the name grammar admits no markup.
 
