@@ -20,6 +20,7 @@ export interface ChatMessageResponse {
   senderUserId: string | null;
   /** A host-authored user row with no owner sender. */
   host: boolean;
+  /** The stored parts in order. A tool part with `bodyDeferred: true` holds previews of its input, output, and error text; `readToolCallBody` returns them in full. A context item has no text; `listMessageContextItems` returns it. */
   parts: ChatMessageResponsePartsItem[];
   attachments: ChatMessageResponseAttachmentsItem[];
   /** @nullable */
