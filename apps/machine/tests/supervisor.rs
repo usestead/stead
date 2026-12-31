@@ -451,6 +451,48 @@ async fn a_job_without_its_supervisor_is_ended_and_lost_without_a_cause() {
 }
 
 #[tokio::test]
+async fn a_command_after_an_unproved_stop_ends_with_its_supervisor() {
+    for same_daemon in [true, false] {
+        let machine = Machine::new();
+        let mut session = connect(&machine).await;
+        create(&mut session.1, ID, &format!("{REPORT_IDS}sleep 30")).await;
+        let processes = Processes::of(&machine, ID).await;
+        processes.signal_supervisor(Signal::STOP);
+        let lost = cancel(&mut session.1, ID).await;
+        assert_job(&lost, JobState::Lost, LostCause::CancelUnproved);
+        if !same_daemon {
+            machine.end_daemon(Signal::KILL).await;
+            session = connect(&machine).await;
+        }
+        assert!(!processes.group_is_empty(), "the command ended too early");
+
+        processes.signal_supervisor(Signal::KILL);
+        until("the command to end", async || {
+            processes.group_is_empty().then_some(())
+        })
+        .await;
+        assert_eq!(find(&mut session.1, ID).await.unwrap(), lost);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_start_without_a_daemon_leaves_no_doubt_about_a_command() {
+    let machine = Machine::new();
+    let empty = machine.home.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    let (_attach, channel) = machine.attach_with_path(Some(&empty)).await;
+    let held = HeldStart::new(&machine, &Client::new(channel)).await;
+    held.supervisor_is_waiting(&machine).await;
+    machine.end_daemon(Signal::KILL).await;
+    let id = held.id.clone();
+    assert_eq!(held.finish(&machine).await, 0, "the command ran");
+
+    let (_attach, mut client) = connect(&machine).await;
+    let job = find(&mut client, &id).await.unwrap();
+    assert_job(&job, JobState::Lost, LostCause::Unspecified);
+}
+
+#[tokio::test]
 async fn a_command_that_no_one_can_name_is_not_called_stopped() {
     let machine = Machine::new();
     let (_attach, mut client) = connect(&machine).await;

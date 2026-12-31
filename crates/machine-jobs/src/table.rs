@@ -101,7 +101,10 @@ impl Table {
                     continue;
                 }
             };
-            if status.is_none() {
+            // After an unproved stop the command can go on, and only its
+            // supervisor watches it. A reboot ended both.
+            let unproved = status.as_ref().is_some_and(StoredStatus::is_unproved);
+            if status.is_none() || (unproved && start.boot_id == boot_id) {
                 supervised.push((start.job_id.clone(), directory.clone()));
             }
             entries.insert(
@@ -342,9 +345,13 @@ fn take_over(
 
 /// Why a job is lost whose supervisor ended without a result. The command can go
 /// on then, so this ends it. A group that is not proved empty is a stop that is
-/// not proved, and the installation does not delete its Chat.
+/// not proved, and the installation does not delete its Chat. An unproved result
+/// stays, but it does not keep the command.
 fn orphan_cause(directory: &JobDirectory) -> Option<LostCause> {
-    let gone = directory.status().is_some() || directory.end_orphan();
+    let proved = directory
+        .status()
+        .is_some_and(|status| !status.is_unproved());
+    let gone = proved || directory.end_orphan();
     (!gone).then_some(LostCause::CancelUnproved)
 }
 

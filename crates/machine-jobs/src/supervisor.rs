@@ -80,6 +80,9 @@ async fn run(directory: &JobDirectory, launch: &Launch) -> anyhow::Result<()> {
     let mut child = match command(launch).spawn() {
         Ok(child) => child,
         Err(error) => {
+            // Before the answer: the daemon can be gone, and the next one must
+            // not look for a command.
+            let _ = directory.expect_no_command();
             answer(&Answer::Refused(format!(
                 "Unable to start managed bash: {error}"
             )));
@@ -120,13 +123,17 @@ async fn run(directory: &JobDirectory, launch: &Launch) -> anyhow::Result<()> {
     };
     let proved = status.is_some() && group.clear(deadline).await;
     let settlement = settlement(end, status.filter(|_| proved), now_ms());
-    tokio::join!(
+    let (stdout_truncated, stderr_truncated) = tokio::join!(
         finish(stdout, directory, Stream::Stdout),
         finish(stderr, directory, Stream::Stderr),
     );
+    let mut status = directory.describe(&launch.start, settlement);
+    // The marks in the directory can be missing after a full disk.
+    status.stdout_truncated |= stdout_truncated;
+    status.stderr_truncated |= stderr_truncated;
     // The result is there before the lock is free, so a daemon that gets the
     // lock finds it.
-    directory.record(&directory.describe(&launch.start, settlement))?;
+    directory.record(&status)?;
     Ok(())
 }
 
@@ -207,15 +214,17 @@ fn settlement(end: End, proved: Option<ExitStatus>, ended_at_ms: u64) -> Settlem
     }
 }
 
-/// Appends a stream to its file. At the ceiling it keeps reading and drops the
-/// rest, so the command does not block. The write is blocking: a thread pool for
-/// it would cost each job more memory than a stop that waits for the disk.
+/// Appends a stream to its file, and says whether output is missing there. At the
+/// ceiling, or when a write fails, it keeps reading and drops the rest: the
+/// command does not block, and a full disk does not end it. The write is
+/// blocking: a thread pool for it would cost each job more memory than a stop
+/// that waits for the disk.
 async fn copy(
     mut source: impl AsyncRead + Unpin,
     directory: JobDirectory,
     stream: Stream,
     ceiling: u64,
-) -> std::io::Result<()> {
+) -> std::io::Result<bool> {
     let mut file: File = OpenOptions::new()
         .append(true)
         .open(directory.output_path(stream))?;
@@ -225,30 +234,31 @@ async fn copy(
     loop {
         let count = source.read(&mut buffer).await?;
         if count == 0 {
-            return Ok(());
+            return Ok(truncated);
         }
         let keep = count.min(usize::try_from(room).unwrap_or(usize::MAX));
-        file.write_all(&buffer[..keep])?;
-        room -= keep as u64;
-        if keep < count && !truncated {
+        let written = file.write_all(&buffer[..keep]).is_ok();
+        room = if written { room - keep as u64 } else { 0 };
+        if !truncated && (!written || keep < count) {
             truncated = true;
-            directory.mark_truncated(stream)?;
+            let _ = directory.mark_truncated(stream);
         }
     }
 }
 
-/// A process that left the group can hold the pipe open. The record then says
-/// that output is missing.
+/// Says whether output is missing. A process that left the group can hold the
+/// pipe open, and then it is.
 async fn finish(
-    mut copy: JoinHandle<std::io::Result<()>>,
+    mut copy: JoinHandle<std::io::Result<bool>>,
     directory: &JobDirectory,
     stream: Stream,
-) {
-    let complete = matches!(timeout(STOP_BUDGET, &mut copy).await, Ok(Ok(Ok(()))));
-    if !complete {
-        copy.abort();
-        let _ = directory.mark_truncated(stream);
+) -> bool {
+    if let Ok(Ok(Ok(truncated))) = timeout(STOP_BUDGET, &mut copy).await {
+        return truncated;
     }
+    copy.abort();
+    let _ = directory.mark_truncated(stream);
+    true
 }
 
 fn signal_name(signal: i32) -> String {
@@ -287,6 +297,28 @@ mod tests {
             signal: signal.map(str::to_owned),
             lost_cause: (state == JobState::Lost).then_some(LostCause::CancelUnproved),
         }
+    }
+
+    #[tokio::test]
+    async fn a_full_disk_does_not_end_the_command() {
+        let root = std::env::temp_dir().join(format!("machine-jobs-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::os::unix::fs::symlink("/dev/full", root.join("stdout")).unwrap();
+        std::fs::write(root.join("stderr"), "").unwrap();
+        // No mark can replace a directory.
+        std::fs::create_dir(root.join("truncated.json")).unwrap();
+        let directory = JobDirectory::at(root.clone());
+
+        // The end of the source is reached, so the pipe of a command stays open.
+        let output = vec![b'x'; 64 * 1024];
+        for (stream, ceiling, kept) in [(Stream::Stdout, 1 << 20, 0), (Stream::Stderr, 8, 8)] {
+            let copy = copy(&output[..], directory.clone(), stream, ceiling);
+            assert!(Box::pin(copy).await.unwrap());
+            assert_eq!(directory.output_bytes(stream), kept);
+        }
+        let whole = copy(&output[..8], directory.clone(), Stream::Stderr, 8);
+        assert!(!Box::pin(whole).await.unwrap());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
