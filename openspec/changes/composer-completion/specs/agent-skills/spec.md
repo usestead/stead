@@ -25,6 +25,11 @@ include a manual-only entry. The entries MUST be in the order of their names.
 - **WHEN** the Workspace has an invalid package `review`, and the operator has a valid one
 - **THEN** the list does not hold `review`, because a mention of it fails
 
+#### Scenario: A name of digits only
+
+- **WHEN** an available skill has the name `5`, which a mention cannot select because `$5` is an amount of money
+- **THEN** the list does not hold it, and it holds a skill `2fa`
+
 #### Scenario: A manual-only skill
 
 - **WHEN** a package disables proactive use
