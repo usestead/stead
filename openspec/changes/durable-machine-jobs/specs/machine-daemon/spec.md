@@ -31,7 +31,7 @@ A replaced or deleted binary MUST NOT stop the running daemon from starting a jo
 
 #### Scenario: A stop during the start
 
-- **WHEN** the installation cancels a job before its supervisor started the command
+- **WHEN** a stop reaches the supervisor of a job before it decided to start the command
 - **THEN** the job is `cancelled`, and the command never runs
 
 ### Requirement: The result of a job never changes
@@ -78,9 +78,14 @@ decide by a process id whether a supervisor is alive.
 
 #### Scenario: The supervisor is killed
 
-- **WHEN** the supervisor of a job is killed
+- **WHEN** the supervisor of a job is killed after it recorded the process of the command
 - **THEN** the process group of the command is empty, the job is `lost` without a cause, and its partial output is
   readable
+
+#### Scenario: Nobody recorded the process
+
+- **WHEN** the supervisor of a job is killed after it started the command and before it recorded the process
+- **THEN** the job is `lost` with the cause `cancel_unproved`, and the daemon does not claim that the command ended
 
 #### Scenario: The process id belongs to another process
 
