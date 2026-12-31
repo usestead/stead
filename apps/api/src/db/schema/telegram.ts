@@ -35,6 +35,8 @@ export const telegramBots = pgTable(
      * new updates.
      */
     nextOffset: bigint('next_offset', { mode: 'number' }),
+    /** When the offset was stored: after a day it has nothing to confirm. */
+    offsetStoredAt: timestamptz('offset_stored_at'),
     /** Moves with each handled update, so a late poller cannot store one. */
     revision: integer('revision').notNull().default(0),
     /** How many times the next update failed. */
