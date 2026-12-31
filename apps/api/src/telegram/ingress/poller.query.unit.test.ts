@@ -487,6 +487,25 @@ describe('the offset of a bot', () => {
     expect(await bot()).toMatchObject({ nextOffset: null, revision: 2 });
   });
 
+  it.each([
+    [23, 2],
+    [25, undefined],
+  ])(
+    'sends an offset of %i hours ago as %s, because Telegram keeps an update for a day',
+    async (hours, sent) => {
+      await makePoller().poller.poll();
+      await system((tx) =>
+        tx.update(telegramBots).set({
+          nextOffset: 2,
+          offsetStoredAt: new Date(Date.now() - hours * 3_600_000),
+        }),
+      );
+      await makePoller().poller.poll();
+
+      expect(api.polls.at(-1)).toBe(sent);
+    },
+  );
+
   it('confirms handled updates one time, so restarted ids are not hidden', async () => {
     const { poller } = makePoller();
     const last = api.receive(newAccount(), { text: 'x' });

@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "af54cb00-bb0e-4063-8f47-98a096b061a5",
+  "id": "253b1109-b034-4de7-89cb-3302dfb67555",
   "prevIds": ["6e2e85b1-b6bc-46f9-8926-aa06e2a938a0"],
   "footprints": [
     {
@@ -286,6 +286,22 @@
         "table": "telegram_bots",
         "name": "next_offset",
         "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "offset_stored_at",
+        "type": "timestamp with time zone",
         "typeSchema": null,
         "notNull": false,
         "dimensions": 0,
