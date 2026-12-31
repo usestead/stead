@@ -92,6 +92,7 @@
     "bowser": "2.15.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "cron-parser": "^5.10.7",
     "dotenv": "^17.4.2",
     "drizzle-orm": "1.0.0-rc.5",
     "handlebars": "4.7.10",
