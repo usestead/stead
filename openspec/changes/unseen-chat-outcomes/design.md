@@ -153,8 +153,7 @@ sidebar shows, and wrap around. The visit acknowledges it, so repeated use walks
 
 ### D8. The seen position is a message and a count of parts
 
-The position is `(seen_seq, seen_parts)` in the row of the marker: every message through `seen_seq` was
-seen, and also the first `seen_parts` parts of the reply that follows. It is one line and no set of
+The position is `(seen_seq, seen_parts)` in the row of the marker: every message before `seen_seq` was seen, and also the first `seen_parts` parts from message `seen_seq` on. A reply with 12 parts at sequence 8 that was seen to its end gives `(8, 12)`. A live reply after the owner's message 9 gives `(9, 5)` after five parts, because a message of the owner holds no part that counts. When Continue adds parts to the reply at sequence 8, its first new part is part 13, and the line stands there. It is one line and no set of
 marks. What is above it was seen, and what is below it is new.
 
 A live reply has no message sequence, and its stored row can hold parts that the stream did not send,
@@ -168,7 +167,7 @@ Messages of the owner are never new. A Regenerate writes a reply with a higher s
 The alternative was a mark for each part. It allows gaps, such as seen, new, seen, that no reader makes on
 purpose, and it writes a row for each part.
 
-The write only moves forward, so a late request of another device changes nothing. It does not send a live
+The position has its own route, `PUT /api/v1/chats/:id/seen-position` with `seq` and `parts`. The route of the marker takes only an ended Run, and a position moves while a Run is live. The write only moves forward, so a late request of another device changes nothing. It does not send a live
 record: a line that moves on the desktop while the owner reads there helps nobody.
 
 ### D9. The line stays for one visit
@@ -184,8 +183,7 @@ The page moves the position to the end when the end is on the screen and rule 1 
 thus counts as seen, as its sidebar mark does. An owner who leaves during a Run finds the line where they
 left. When the older window does not hold the line, the button loads it first.
 
-`GET /api/v1/chats/:id/messages` returns the position with the newest window. The migration of D4 also
-sets it to the last message of each Chat, so no old Chat opens with a line.
+`GET /api/v1/chats/:id/messages` returns the position with the newest window. The migration of D4 also sets it to the end of the last message of each Chat, with the count of its parts, so no old Chat opens with a line.
 
 ## Risks / Trade-offs
 
