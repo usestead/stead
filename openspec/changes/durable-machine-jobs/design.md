@@ -112,6 +112,9 @@ the id can belong to another process by then. An empty group needs no kill. When
 when nobody recorded the process, the job is `lost` with `cancel_unproved`. That cause already keeps a Chat from a
 deletion.
 
+The same holds after an unproved stop. The result stays, but the daemon still waits for the end of the supervisor,
+and then it ends the command.
+
 After the proof the job is `lost` without a cause. `daemon_restarted` would be false. The protocol already has the value "unspecified", which today no daemon sends for a `lost` job. The API
 gets a text for it: the job ended without a result, and the reason is not known. A new value would raise the
 protocol version, and each hub and daemon would need the upgrade at the same time.
