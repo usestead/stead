@@ -3,8 +3,9 @@
 ### Requirement: The stop tool ends listed jobs
 
 `stop` MUST accept 1 to 16 locators, each of a job or of a subagent. `subagents` defines the stop of
-a subagent. When one locator names no job and no subagent of this Chat, `stop` MUST return `not_found`
-and MUST stop nothing. Otherwise it MUST stop each running job and return each state. Settled
+a subagent. A call that names a job needs a local Machine, as `tool-calling` defines. When one locator
+then names no job and no subagent of this Chat, `stop` MUST return `not_found` and MUST stop nothing.
+Otherwise it MUST stop each running job and return each state. Settled
 jobs MUST keep their states. A stopped job MUST name the stopper `assistant`. A settled state
 reported by `stop` MUST consume its notice in the transaction that records the result. After
 5 seconds without settlement, `stop` MUST report `running` and consume no notice.
