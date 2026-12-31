@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import * as Sentry from '@sentry/nestjs';
 
 import { failureKind } from '../../db/loggable-error';
 import type { TenantTransactionExecutor } from '../../db/tenant-db.service';
@@ -182,7 +183,17 @@ export class TelegramPoller {
     position: Position,
   ): Promise<BotAnswer | undefined | 'retry'> {
     try {
-      return await this.handler.handle(update, position);
+      // The trace of a poll is dropped, so the Run of a message needs its own.
+      return await Sentry.startNewTrace(() =>
+        Sentry.startSpan(
+          {
+            name: 'handle telegram update',
+            op: 'telegram.update',
+            forceTransaction: true,
+          },
+          () => this.handler.handle(update, position),
+        ),
+      );
     } catch (error) {
       if (error instanceof SupersededPollError) throw error;
 

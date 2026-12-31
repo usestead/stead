@@ -22,18 +22,16 @@ export class TelegramLinksService {
     private readonly instanceConfig: InstanceConfigReader,
   ) {}
 
+  /** The link shows without a bot too, so the owner can always remove it. */
   async read(ownerUserId: string): Promise<TelegramChannelResponse> {
     const botId = this.instanceConfig.config.channels.telegram?.botId;
 
-    if (botId === undefined)
-      return { available: false, botUsername: null, link: null };
-
     return this.tenantDb.runAs(ownerUserId, async (tx) => {
       const link = await new TelegramLinksRepository(tx, ownerUserId).find();
-      const bot = await readBot(tx, botId);
+      const bot = botId === undefined ? undefined : await readBot(tx, botId);
 
       return {
-        available: true,
+        available: botId !== undefined,
         botUsername: bot?.username ?? null,
         link: link
           ? { displayName: link.displayName, createdAt: link.createdAt }

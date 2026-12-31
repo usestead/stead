@@ -230,9 +230,11 @@ channels:
       rate limit. The job id derives from the Run, the part, and the count of
       rate limits, so a repeated job starts no second chain. The consumer reads
       the Run, its replies, and the link under the Owner's scope. Only an API
-      process consumes it.
+      process consumes it. The repeats cover about 15 minutes, so a short
+      outage loses no reply.
     x-stead-queue:
       retryLimit: 5
+      retryDelay: 30
       retryBackoff: true
     messages:
       telegramReplyJob:
@@ -496,6 +498,11 @@ components:
           type: integer
           minimum: 0
           description: How many times Telegram limited this part.
+        named:
+          type: boolean
+          description: |
+            Whether the messages start with the title of their Chat. The first
+            part decides it, so its job has no value.
     TelegramPoll:
       type: object
       required: [botId]

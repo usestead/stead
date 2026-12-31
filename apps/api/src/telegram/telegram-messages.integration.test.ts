@@ -14,6 +14,7 @@ import { chatDeliveries, chats, messages, runs, users } from '../db/schema';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
 import { ModelNotAvailableError } from '../models/models.service';
 import { RunDispatchService } from '../runs/run-dispatch.service';
+import { RunSettlement } from '../runs/execution/run-settlement.service';
 import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 import {
   registerOwner,
@@ -348,7 +349,78 @@ describe('messages from Telegram', () => {
         settings: { permissionMode: 'default' },
       }),
     ]);
-    expect(run.permissionMode).toBe('bypass');
+
+    // The end of that Run starts one of its own, with its own mode.
+    app.models.client.responses = ['Deleted'];
+    await app.app.get(RunSettlement, { strict: false }).finishRun({
+      runId: run.id,
+      userId: owner.id,
+      status: 'completed',
+    });
+    await vi.waitFor(() => {
+      expect(owner.heard().at(-1)).toBe('Deleted');
+    }, WAIT);
+    expect((await owner.runs()).at(-1)).toMatchObject({
+      permissionMode: 'default',
+      status: 'completed',
+    });
+  });
+
+  it('lets the signed-in owner steer a bypass Run with a waiting message', async () => {
+    const owner = await linkedOwner({ session: true });
+    owner.say('Hello');
+    await owner.hears('fake assistant');
+    const chatId = await owner.current();
+    await liveRun(owner, chatId, 'bypass');
+    owner.say('Delete it');
+    await vi.waitFor(() => {
+      expect(owner.heard()).toHaveLength(2);
+    }, WAIT);
+
+    const [item] = await owner.as((tx) =>
+      tx.select({ id: chatDeliveries.id }).from(chatDeliveries),
+    );
+
+    const changed = await request(app.http)
+      .patch(`/api/v1/chats/${chatId}/deliveries/${item?.id}`)
+      .set('Cookie', owner.cookie)
+      .send({ mode: 'steer' })
+      .expect(200);
+
+    expect(changed.body).toMatchObject({ mode: 'steer', state: 'pending' });
+  });
+
+  it('starts nothing for a message after /unlink', async () => {
+    const owner = await linkedOwner();
+    owner.say('/unlink');
+    owner.say('Hello');
+    await owner.hears('The link to Stead is removed.');
+
+    // The updates of one bot are handled in order, so this one is the last.
+    const other = await linkedOwner();
+    other.say('Hello');
+    await other.hears('fake assistant');
+    expect(owner.heard()).toHaveLength(1);
+    expect(await owner.chats()).toEqual([]);
+  });
+
+  it('puts the message after a bare /new in another Chat', async () => {
+    const owner = await linkedOwner();
+    owner.say('Hello');
+    await owner.hears('fake assistant');
+    const first = await owner.current();
+
+    owner.say('/new');
+    owner.say('Hello again');
+    await vi.waitFor(() => {
+      expect(owner.heard()).toHaveLength(3);
+    }, WAIT);
+
+    expect(await owner.current()).not.toBe(first);
+    expect(await owner.texts(first)).toEqual([
+      'user: Hello',
+      'assistant: fake assistant',
+    ]);
   });
 
   it('joins a live Run of its own mode without an answer', async () => {

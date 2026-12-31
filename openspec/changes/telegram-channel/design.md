@@ -70,7 +70,7 @@ A refusal for good, such as a send with no usable model, moves the offset and an
 error rolls back, and the next job repeats the update. After three failures Stead logs the kind of the
 failure, moves on, and tells a linked owner that the message was not accepted. When the datastore is down, that count cannot be stored, so nothing is skipped.
 
-The bot sends its own answers after the commit, one attempt each, and nothing waits for them. A lost
+The bot sends its own answers after the commit, one attempt each, and no update of the poll waits for them. A lost
 answer is better than a stalled chain.
 
 ### D3. The owner starts the link, Telegram proves the account
@@ -122,7 +122,8 @@ and enqueues the Run there. The HTTP route keeps its own path over the same admi
 The send has the permission mode `default`, which each configuration enables. A steer takes the mode of the live
 Run, so a steer into a `bypass` Run would act with `bypass`. Under the slot lock, admission therefore
 stores the message as a queue item when the live Run has more authority than the send. The bot says that
-the message waits. The replies of that live Run then go to Telegram too, because the owner is there now. A phone is easier to lose than a signed-in browser. An owner setting can come later.
+the message waits. The signed-in owner can still choose "Steer now" on it in the web client. That is an act
+of the owner on a text they see, as when they paste it. The replies of that live Run then go to Telegram too, because the owner is there now. A phone is easier to lose than a signed-in browser. An owner setting can come later.
 
 ### D6. Which Runs answer
 
@@ -149,7 +150,9 @@ then the final reply is cut, and its last message says that the rest is in Stead
 
 One job sends one part and enqueues the next. The id of a job derives from the Run, the part, and the
 count of rate limits, so a repeated job cannot start a second chain. Telegram has no idempotency key: a
-crash after a send and before the job completes sends that part again. A 429 enqueues the same part for
+crash after a send and before the job completes sends that part again. The job carries whether the
+messages name their Chat, and the division leaves room for the longest title. So `/new` or a new title
+between two parts moves no cut. A 429 enqueues the same part for
 the time that Telegram names, under the next count. The replies of two Chats can alternate. A 403 means that the owner blocked the bot, and it ends the
 reply. Each job reads the link again, so an unlink stops the parts that remain.
 
@@ -179,7 +182,8 @@ starts with a slash, such as a path, is a message.
 - **T2. A code is guessed or replayed.** → 128 random bits, a hash at rest, ten minutes, one use.
 - **T3. Another owner's Chat is reached.** → The identity resolves to one owner, and each later read and
   write runs under that owner's RLS. A negative test covers the link, the send, and the reply.
-- **T4. A lost phone.** → No message from Telegram acts with `bypass` (D5), and the owner removes the link
+- **T4. A lost phone.** → No message from Telegram acts with `bypass` without an act of the signed-in
+  owner (D5), and the owner removes the link
   in Settings. The removal takes effect for the next update and for a reply part that is not sent yet.
 - **T5. The token leaks.** → D8, with a test that fails a request and reads the error, the log, and what
   Sentry would send.
