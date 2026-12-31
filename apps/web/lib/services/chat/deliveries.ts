@@ -123,6 +123,28 @@ export type DeliverySendResult =
   | { kind: "command"; command: "rename"; title: string }
   | { kind: "command"; command: "compact"; runId: string };
 
+type ChatCommandName = Extract<
+  DeliverySendResult,
+  { kind: "command" }
+>["command"];
+
+/** The commands that the API runs on an existing Chat, for the completion of
+ *  the composer. The API alone parses them, and a name that is not here still
+ *  reaches it. */
+export const CHAT_COMMANDS = {
+  rename: {
+    argument: "[title]",
+    description: "Rename this Chat, or let a model name it.",
+  },
+  compact: {
+    argument: "[focus]",
+    description: "Replace earlier messages with a summary.",
+  },
+} as const satisfies Record<
+  ChatCommandName,
+  { argument: string; description: string }
+>;
+
 const commandResultSchema = z.discriminatedUnion("command", [
   z.object({
     type: z.literal("command"),

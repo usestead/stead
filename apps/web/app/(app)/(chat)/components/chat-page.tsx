@@ -489,6 +489,7 @@ function ChatSessionComposer({
     <ComposerPlacement
       start={start}
       chatId={chatId}
+      chatStored={composer.chatStored}
       input={composer.input}
       onInputChange={composer.setInput}
       onSubmit={creates ? creation.onSubmit : composer.handleSubmit}

@@ -436,6 +436,7 @@ function buildComposerState(
   return {
     ...composerQuotaState(run, setup),
     ownerId: setup.ownerId,
+    chatStored: delivery.exists,
     input: actions.input,
     setInput: actions.setInput,
     captureDraft: actions.draftStorage.capture,

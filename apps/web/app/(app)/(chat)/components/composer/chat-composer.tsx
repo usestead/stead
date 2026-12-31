@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, type ReactNode } from "react";
+import { memo, type ReactNode, type RefObject } from "react";
 
 import type { ChatStatus } from "ai";
 import { LoaderCircleIcon, SendIcon, StopCircleIcon } from "lucide-react";
@@ -26,6 +26,7 @@ import {
   DeliverySendButton,
   type MenuDeliveryMode,
 } from "./composer-delivery-send";
+import { ComposerCompletionList } from "./composer-completion-list";
 import type { ComposerProject } from "./composer-project";
 import { ComposerControlSize } from "./composer-control-size";
 import {
@@ -36,6 +37,10 @@ import {
 import { ComposerStartRow } from "./composer-start-row";
 import { ComposerTooltip } from "./composer-tooltip";
 import type { ComposerAttachments } from "./use-composer-attachments";
+import {
+  useComposerCompletion,
+  type CompletionChat,
+} from "./use-composer-completion";
 import type { ComposerLocation } from "./use-composer-location";
 
 type ChatComposerSendButtonProps = {
@@ -179,6 +184,7 @@ type ChatComposerFormProps = {
   pendingStop: boolean;
   disabled: boolean;
   chatId: string;
+  chatStored: boolean;
   attachments: ComposerAttachments;
   project: ComposerProject | undefined;
   location: ComposerLocation | undefined;
@@ -254,23 +260,44 @@ function queueOnModEnter({
   return runActive ? () => onDeliver("queue") : undefined;
 }
 
-/** The message textarea, at its resting size or grown in place (see
- *  `useComposerExpand`). */
-function ComposerMessageField({
-  input,
-  onInputChange,
-  attachments,
-  onModEnter,
-  disabled,
-  expand,
-}: {
-  input: string;
-  onInputChange: (value: string) => void;
-  attachments: ComposerAttachments;
+type ComposerMessageFieldProps = Pick<
+  ChatComposerFormProps,
+  | "input"
+  | "onInputChange"
+  | "attachments"
+  | "disabled"
+  | "chatId"
+  | "chatStored"
+  | "location"
+> & {
   onModEnter: (() => void) | undefined;
-  disabled: boolean;
   expand: ComposerExpand;
-}) {
+  /** The form around the field, which the completion list sits above. */
+  card: RefObject<HTMLFormElement | null>;
+};
+
+/** What the completion of the draft depends on. */
+function completionChat({
+  chatId,
+  chatStored,
+  attachments,
+  location,
+}: ComposerMessageFieldProps): CompletionChat {
+  return {
+    chatId,
+    stored: chatStored,
+    attached: attachments.items.length > 0,
+    startsInDirectory: Boolean(location?.location.checkout),
+  };
+}
+
+/** The message textarea, at its resting size or grown in place (see
+ *  `useComposerExpand`), with the completion of commands and skills. */
+function ComposerMessageField(props: ComposerMessageFieldProps) {
+  const { input, attachments, onModEnter, disabled, expand } = props;
+  const chat = completionChat(props);
+  const { fieldProps, listProps } = useComposerCompletion({ ...props, chat });
+
   return (
     // The expand toggle sits over the field's top-right corner and stays
     // put while the text scrolls; the field reserves its width at every
@@ -283,7 +310,7 @@ function ComposerMessageField({
         data-corner-action
         name="message"
         value={input}
-        onChange={(e) => onInputChange(e.target.value)}
+        {...fieldProps}
         onPaste={pasteFilesInto(attachments.add)}
         onModEnter={onModEnter}
         placeholder="Describe a task or ask a question"
@@ -297,25 +324,20 @@ function ComposerMessageField({
       <div className="absolute top-1 right-3">
         <ComposerExpandToggle expand={expand} input={input} />
       </div>
+      <ComposerCompletionList {...listProps} />
     </div>
   );
 }
 
 /** Prompt chrome locked via fieldset while markdown chunks load. */
-function ChatComposerForm({
-  input,
-  onInputChange,
-  onSubmit,
-  disabled,
-  attachments,
-  chatId,
-  project,
-  location,
-  onDeliver,
-  ...toolbar
-}: ChatComposerFormProps) {
+function ChatComposerForm(props: ChatComposerFormProps) {
+  const { onSubmit, disabled, attachments, chatId, project, location } = props;
   const [expand, fieldArea] = useComposerExpand(!disabled);
-  const sends = { ...toolbar, onDeliver: expand.collapseAfter(onDeliver) };
+
+  const sends = {
+    ...props,
+    onDeliver: expand.collapseAfter(props.onDeliver),
+  };
 
   return (
     <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
@@ -326,18 +348,12 @@ function ChatComposerForm({
       >
         <ComposerAttachmentRow attachments={attachments} />
         <ComposerMessageField
-          input={input}
-          onInputChange={onInputChange}
-          attachments={attachments}
+          {...props}
           onModEnter={queueOnModEnter(sends)}
-          disabled={disabled}
           expand={expand}
+          card={fieldArea}
         />
-        <ChatComposerToolbar
-          {...sends}
-          attachments={attachments}
-          locked={disabled}
-        />
+        <ChatComposerToolbar {...sends} locked={disabled} />
       </PromptInput>
       <ChatComposerEnvironmentRow {...{ chatId, project, location }} />
     </fieldset>
@@ -346,6 +362,9 @@ function ChatComposerForm({
 
 type ChatComposerProps = {
   chatId: string;
+  /** The API stored the Chat, so a send runs commands and the skills are
+   *  those of its Workspace too. Defaults to a Chat that does not exist. */
+  chatStored?: boolean;
   input: string;
   onInputChange: (value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -420,6 +439,7 @@ export function ChatComposerBody({
   notice = null,
   runActive = status === "streaming" || status === "submitted",
   onDeliver = noDeliver,
+  chatStored = false,
   ...form
 }: ChatComposerProps) {
   return (
@@ -433,6 +453,7 @@ export function ChatComposerBody({
       />
       <ChatComposerForm
         {...form}
+        chatStored={chatStored}
         runActive={runActive}
         onDeliver={onDeliver}
         pendingStop={pendingStop}

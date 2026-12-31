@@ -4860,6 +4860,89 @@ export const EscTwiceStopsEverything: Story = {
   },
 };
 
+const MENTIONS_ROUTE = "GET /api/v1/skills/mentions";
+
+/** The query of each request for the skills that a mention can load. */
+function mentionQueries() {
+  return fetchMock.mock.calls
+    .filter(([input]) => routeOf(input) === MENTIONS_ROUTE)
+    .map(([input]) => new URL(requestOf(input).url).search);
+}
+
+/**
+ * With a Run live, Esc first closes an open completion list, also one that
+ * only says that it loads, and the Run continues. The next Esc stops the Run.
+ *
+ * @summary Esc closes the completion list before it stops the Run
+ */
+export const EscClosesTheListBeforeTheRun: Story = {
+  tags: ["ai-generated"],
+  parameters: { latestRun: liveRun() } satisfies ChatPageParameters,
+  beforeEach: () => {
+    routeAlso({ [MENTIONS_ROUTE]: () => new Promise<Response>(() => {}) });
+    runIdToCancel.mockReturnValue(null);
+    cancelRun.mockResolvedValue(undefined);
+  },
+  play: async ({ canvasElement }) => {
+    const input = await openedLiveRun(canvasElement);
+    await expect(mentionQueries()).toEqual([]);
+    await userEvent.type(input, "use $");
+    await expect(
+      await screen.findByText("Loading skills…"),
+    ).toBeInTheDocument();
+    await expect(mentionQueries()).toEqual([`?chatId=${CHAT_ID}`]);
+
+    await userEvent.keyboard("{Escape}");
+    await expect(screen.queryByText("Loading skills…")).toBeNull();
+    await expect(cancelRun).not.toHaveBeenCalled();
+    await expect(input).toHaveValue("use $");
+
+    await userEvent.keyboard("{Escape}");
+    await expect(cancelRun).toHaveBeenCalledOnce();
+    await expect(cancelRun).toHaveBeenCalledWith(LIVE_RUN_ID);
+  },
+};
+
+/**
+ * The first message shows before the API stored the Chat. Until then `/`
+ * offers no command, and the request for the skills names no Chat.
+ *
+ * @summary completion waits for the stored Chat
+ */
+export const CompletionWaitsForTheStoredChat: Story = {
+  tags: ["ai-generated"],
+  args: { initialChatExists: false, initialDraftPhase: "fresh" },
+  beforeEach: () => {
+    routeAlso({
+      [MENTIONS_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            items: [
+              { name: "review", description: "Reviews", origin: "operator" },
+            ],
+            complete: true,
+          }),
+        ),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const input = await readyComposer(canvasElement);
+    await userEvent.type(input, "Hello{Enter}");
+    await transcriptShows(canvasElement, "Hello");
+    await waitFor(() => expect(sentRoutes()).toEqual([SEND_ROUTE]));
+
+    await userEvent.type(input, "/");
+    await expect(input).toHaveValue("/");
+    await expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.type(input, " $");
+    await expect(
+      await screen.findByRole("option", { name: /^\$review/ }),
+    ).toBeInTheDocument();
+    await expect(mentionQueries()).toEqual([""]);
+    await userEvent.keyboard("{Escape}");
+  },
+};
+
 /**
  * Both Stop controls belong to the live Run, not to independently running
  * background jobs in session details.
