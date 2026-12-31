@@ -31,6 +31,11 @@ export interface ChatListItemResponse {
    */
   modelSelection: ChatModelSelectionResponse | null;
   /**
+   * The Chat whose Run created this one as a subagent; null for any other Chat and after that Chat is deleted. Chat lists leave a subagent out.
+   * @nullable
+   */
+  spawnedByChatId: string | null;
+  /**
    * @maxLength 160
    * @nullable
    */

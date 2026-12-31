@@ -36,6 +36,7 @@ import type {
   ModelDomainErrorResponse,
   SearchChatsParams,
   SharedChatResponse,
+  SubagentsResponse,
   UpdateChatDto,
 } from "../models";
 
@@ -711,6 +712,45 @@ export const stopChatMonitor = async (
     throw err;
   }
   const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export type listSubagentsError = void | void | void;
+
+export const getListSubagentsUrl = (chatId: string) => {
+  return `/api/v1/chats/${chatId}/subagents`;
+};
+
+export const listSubagents = async (
+  chatId: string,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<SubagentsResponse> => {
+  const res = await fetchFn(getListSubagentsUrl(chatId), {
+    ...options,
+    method: "GET",
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: listSubagentsError;
+      status?: number;
+    } = new globalThis.Error(
+      `GET ${getListSubagentsUrl(chatId)} failed (${res.status})`,
+    );
+    const data: listSubagentsError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: SubagentsResponse = body ? JSON.parse(body) : {};
   return data;
 };
 

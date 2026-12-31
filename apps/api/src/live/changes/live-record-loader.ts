@@ -81,6 +81,9 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
         new ChatsRepository(tx).findByOwner(owner, {
           ids: [chatId],
           archived: 'with',
+          // An open page of a subagent stays live; the client keeps the record
+          // out of its lists by `spawnedByChatId`.
+          subagents: 'with',
         }),
         new MessagesRepository(tx).findLatestPerOwnedChat(owner, [chatId]),
         new ChatJobsRepository(tx).countRunning(owner),

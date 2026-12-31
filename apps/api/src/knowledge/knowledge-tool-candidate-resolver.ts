@@ -1,5 +1,6 @@
 import { bashTool } from '../tools/bash';
 import { stopTool } from '../tools/stop';
+import { taskTool } from '../tools/task';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { type Db } from '../db/tenant-db.service';
@@ -29,7 +30,7 @@ export type KnowledgeToolCandidateResolverPort = Pick<
 
 /**
  * Resolves the static code-owned tool catalog at Run acceptance. `stop` is
- * offered only when the operator also allowlists `bash`.
+ * offered only when the operator also allowlists `bash` or `task`.
  */
 @Injectable()
 export class KnowledgeToolCandidateResolver {
@@ -62,15 +63,17 @@ export class KnowledgeToolCandidateResolver {
    * per worker and never affects advertisement, so no worker advertises a
    * different catalog for the same config.
    *
-   * `stop` is advertised with `bash`: it ends the jobs a host `bash` call
-   * starts, so it is offered exactly when the operator allowlists `bash`.
+   * `stop` ends the jobs that `bash` starts and the subagents that `task`
+   * creates, so it is offered when the operator allowlists one of them.
    */
   private admitsHostCapability(
     tool: Tool,
     allowedToolRules: ReadonlyArray<string>,
   ): boolean {
     if (tool.id === stopTool.id)
-      return matchesCodeOwnedToolId(bashTool.id, allowedToolRules);
+      return [bashTool.id, taskTool.id].some((id) =>
+        matchesCodeOwnedToolId(id, allowedToolRules),
+      );
 
     return true;
   }

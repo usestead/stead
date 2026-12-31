@@ -128,11 +128,13 @@ still searches it. `GET /api/v1/chats/:chatId/subagents` lists the subagents of 
 with the state of the latest Run and the unseen outcome when that field ships. It has no page: the
 write chain bounds one action, and the list shows the newest 100.
 
-The Chat response holds `spawnedBy: { chatId, title } | null`, so a subagent's page can link back.
+The Chat response holds `spawnedByChatId`, so a subagent's page can link back. The client already reads
+a Chat by its id, so the response repeats no title.
 
 The live record loader reads through the list query. It skips the filter, so an open page of a subagent
 stays live, and the record names the source Chat. The client drops such a record from each cached list
-and raises no "Reply ready" notice for its Runs. The notify trigger watches `spawned_by_chat_id`, so
+and raises no "Reply ready" notice for its Runs, except one that the owner started. The Run response
+holds the `origin` for that. The notify trigger watches `spawned_by_chat_id`, so
 the deletion of the source moves its subagents into each open list. Until the control layer ships, the
 loader sends nothing for a subagent.
 

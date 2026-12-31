@@ -14,6 +14,7 @@ import {
 } from './knowledge-tool-candidate-resolver';
 import { bashTool } from '../tools/bash';
 import { stopTool } from '../tools/stop';
+import { taskTool } from '../tools/task';
 import { toolRegistry, resolveAdvertisedTools } from '../tools/registry';
 
 const OWNER_ID = 'owner-a';
@@ -216,7 +217,7 @@ describe('KnowledgeToolCandidateResolver', () => {
         new KnowledgeToolCandidateResolver({
           config: { ...BUILT_IN_DEFAULTS, ...overrides },
         }),
-        { allowedToolRules, codeOwnedTools: [bashTool, stopTool] },
+        { allowedToolRules, codeOwnedTools: [bashTool, stopTool, taskTool] },
       );
 
       return resolveAdvertisedTools(
@@ -231,12 +232,16 @@ describe('KnowledgeToolCandidateResolver', () => {
       expect(await advertised({}, ['bash', 'stop'])).toEqual(['bash', 'stop']);
     });
 
+    it('is offered with task, which creates what it can also stop', async () => {
+      expect(await advertised({}, ['task', 'stop'])).toEqual(['stop', 'task']);
+    });
+
     it('needs its own allowlist entry, apart from bash', async () => {
       expect(await advertised({}, ['bash'])).toEqual(['bash']);
       expect(await advertised({}, ['stop'])).toEqual([]);
     });
 
-    it('is not offered when bash is not allowlisted', async () => {
+    it('is not offered when neither bash nor task is allowlisted', async () => {
       expect(
         await advertised(
           {

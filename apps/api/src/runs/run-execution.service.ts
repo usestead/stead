@@ -202,6 +202,7 @@ import { RunDispatchService, type RunDispatcher } from './run-dispatch.service';
 
 import { retryRunTransaction } from './run-transaction';
 
+import { requestRunCancel } from './run-cancellation';
 import { RunWaitService } from './run-wait.service';
 
 import { BashJobRegistry } from '../jobs/bash-job-registry';
@@ -1566,6 +1567,14 @@ export class RunExecutionService {
     };
   }
 
+  /** The `cancelRun` port of a tool context, which calls it unbound. */
+  private readonly cancelRun: ToolContextServices['cancelRun'] = (tx, run) => {
+    if (this.runWait === undefined)
+      throw new Error('This process has no Run wait service.');
+
+    return requestRunCancel(tx, this.runWait, run);
+  };
+
   private toolContextServices(): ToolContextServices {
     return {
       workspaceMcp: this.workspaceMcp,
@@ -1577,6 +1586,7 @@ export class RunExecutionService {
       attachMonitor: this.monitorRuns?.attach,
       writeChatMessage: this.chatMessageWriter?.write,
       spawnSubagent: this.subagentSpawner?.spawn,
+      cancelRun: this.cancelRun,
       decisions: this.decisions,
       machines: this.machineConnector,
       machineStatus: this.machinesStatus,

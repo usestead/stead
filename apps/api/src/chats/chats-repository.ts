@@ -102,6 +102,8 @@ type ChatOwnerFilter = {
   excludeId?: string;
   ids?: ReadonlyArray<string>;
   titledOnly?: boolean;
+  /** Absent leaves subagents out. */
+  subagents?: 'with';
 };
 
 /** The columns the chat list and the recency digest read. */
@@ -119,6 +121,7 @@ const listedChatColumns = {
   workspaceGeneration: chats.workspaceGeneration,
   workspacePin: chats.workspacePin,
   modelSelection: chats.modelSelection,
+  spawnedByChatId: chats.spawnedByChatId,
 };
 
 export type ListedChat = Pick<Chat, keyof typeof listedChatColumns>;
@@ -141,7 +144,9 @@ export class ChatsRepository {
     const conditions: Array<SQL> = [eq(chats.ownerUserId, ownerUserId)];
 
     // A subagent is reached through the Chat that created it (subagents D6).
-    conditions.push(isNull(chats.spawnedByChatId));
+    if (filter.subagents !== 'with') {
+      conditions.push(isNull(chats.spawnedByChatId));
+    }
 
     if (filter.projectId !== undefined) {
       conditions.push(eq(chats.projectId, filter.projectId));

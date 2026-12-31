@@ -51,6 +51,7 @@ function runResponseFixture(
     selector: "system:openai:gpt-5.4-mini",
     modelId: "system:openai:gpt-5.4-mini",
     permissionMode: "default",
+    origin: "owner",
     error: null,
     quotaWait: null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -230,6 +231,7 @@ describe("ActiveRunsProvider — mount re-hydration (GET /me/runs?status=active)
             runId: "run-rehydrated",
             chatId: "chat-a",
             chatTitle: "Walk-away chat",
+            subagent: false,
             status: "running_model",
             quotaWait: null,
             createdAt: "2026-07-06T00:00:00.000Z",
@@ -273,6 +275,7 @@ describe("ActiveRunsProvider — mount re-hydration (GET /me/runs?status=active)
             runId: "run-awaiting",
             chatId: "chat-awaiting",
             chatTitle: "Background chat",
+            subagent: false,
             status: "awaiting_jobs",
             quotaWait: null,
             createdAt: "2026-07-06T00:00:00.000Z",
@@ -296,6 +299,52 @@ describe("ActiveRunsProvider — mount re-hydration (GET /me/runs?status=active)
     expect(screen.getByTestId("processing").textContent).toBe("true");
   });
 
+  it.each([
+    ["delegated work stays silent", "agent", "false"],
+    ["a Run that the owner started there is announced", "owner", "true"],
+  ] as const)("in a subagent, %s", async (_name, origin, announced) => {
+    stubActiveRunsNetwork();
+    activeRunsHandler = () =>
+      Promise.resolve(
+        jsonResponse<Array<ActiveRunResponse>>([
+          {
+            runId: "run-subagent",
+            chatId: "chat-subagent",
+            chatTitle: "Check hosts",
+            subagent: true,
+            status: "running_model",
+            quotaWait: null,
+            createdAt: "2026-07-06T00:00:00.000Z",
+          },
+        ]),
+      );
+    runHandler = (runId) =>
+      Promise.resolve(
+        jsonResponse(
+          runResponseFixture({ id: runId, status: "completed", origin }),
+        ),
+      );
+
+    renderProbe("chat-subagent");
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          (input instanceof Request ? input.url : String(input)).endsWith(
+            "/runs/run-subagent",
+          ),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("processing").textContent).toBe("false"),
+    );
+    expect(screen.getByTestId("unread").textContent).toBe(announced);
+    expect(screen.queryByText(/Reply ready/) !== null).toBe(
+      announced === "true",
+    );
+  });
+
   it("does not act on a stale cached snapshot before THIS mount's own fetch resolves (isFetchedAfterMount)", async () => {
     stubActiveRunsNetwork();
     const queryClient = new QueryClient();
@@ -308,6 +357,7 @@ describe("ActiveRunsProvider — mount re-hydration (GET /me/runs?status=active)
         runId: "run-stale",
         chatId: "chat-e",
         chatTitle: "Stale snapshot chat",
+        subagent: false,
         status: "running_model",
         quotaWait: null,
         createdAt: "2026-07-06T00:00:00.000Z",

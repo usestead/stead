@@ -40,6 +40,7 @@ function chat(
 ): ChatListItemResponse {
   return {
     workspaceGeneration: 0,
+    spawnedByChatId: null,
     id,
     ownerUserId: "user-a",
     title: `Chat ${id.slice(0, 1)}`,
@@ -335,6 +336,27 @@ describe("applyLiveMessage", () => {
     expect(ids(client, chatQueryKeys.infinite({ archived: "only" }))).toEqual(
       [],
     );
+  });
+
+  it("keeps a subagent out of each list until its creator is deleted", () => {
+    const client = seeded();
+    const at = "2026-10-06T00:00:00.000Z";
+
+    applyLiveMessage(client, {
+      type: "chat.upserted",
+      chat: chat(ID.c, at, { spawnedByChatId: ID.a }),
+    });
+    expect(ids(client, chatQueryKeys.infinite())).toEqual([ID.b, ID.a]);
+    // Its own page stays live.
+    expect(client.getQueryData(chatQueryKeys.detail(ID.c))).toMatchObject({
+      spawnedByChatId: ID.a,
+    });
+
+    applyLiveMessage(client, {
+      type: "chat.upserted",
+      chat: chat(ID.c, at),
+    });
+    expect(ids(client, chatQueryKeys.infinite())).toEqual([ID.c, ID.b, ID.a]);
   });
 
   it("moves an archived chat out of the default list and into the archive", () => {

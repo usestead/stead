@@ -303,6 +303,16 @@ export class ChatResponse {
       'The model selection the Chat stores for its next send; null when none.',
   })
   modelSelection!: ChatModelSelectionResponse | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The Chat whose Run created this one as a subagent; null for any other ' +
+      'Chat and after that Chat is deleted. Chat lists leave a subagent out.',
+  })
+  spawnedByChatId!: string | null;
 }
 
 function toChatModelSelectionResponse(
@@ -338,6 +348,7 @@ export function toChatResponse(chat: ListedChat): ChatResponse {
       chat.modelSelection === null
         ? null
         : toChatModelSelectionResponse(chat.modelSelection),
+    spawnedByChatId: chat.spawnedByChatId,
   };
 }
 

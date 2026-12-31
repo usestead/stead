@@ -40,7 +40,8 @@ import { NextCandidateService } from './control/next-candidate.service';
 import { NextCandidateUnavailableError } from '../models/models.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { SystemPromptReceiptsRepository } from './system-prompt-receipts.repository';
-import { isTerminalRunStatus, isWaitingRunStatus } from './run-status';
+import { requestRunCancel } from './run-cancellation';
+import { isTerminalRunStatus } from './run-status';
 import {
   ContextReceiptResponse,
   ListRunEventsQuery,
@@ -169,32 +170,9 @@ export class RunsController {
     @Body() input: UpdateRunDto,
   ): Promise<RunResponse> {
     const { requested, current } = await retryRunTransaction(() =>
-      this.tenantDb.runAs(userId, async (tx) => {
-        const runs = new RunsRepository(tx);
-        let responseRun = await runs.requestCancel(id, userId);
-        let current = responseRun ?? (await runs.findById(id, userId));
-
-        if (
-          current !== undefined &&
-          isWaitingRunStatus(current.status) &&
-          current.cancelRequestedAt !== null
-        ) {
-          const woke = await this.runWait.wakeInTransaction(tx, {
-            runId: current.id,
-            userId,
-            generation: current.wakeGeneration,
-            cause: 'cancelled',
-          });
-
-          if (woke) {
-            current = (await runs.findById(id, userId)) ?? current;
-
-            if (responseRun) responseRun = current;
-          }
-        }
-
-        return { requested: responseRun, current };
-      }),
+      this.tenantDb.runAs(userId, (tx) =>
+        requestRunCancel(tx, this.runWait, { runId: id, userId }),
+      ),
     );
 
     if (requested) {

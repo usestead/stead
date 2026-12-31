@@ -29,6 +29,7 @@ const chat: ChatResponse = {
   projectId: null,
   workspace: { root: "/srv/repo", pin: null },
   workspaceGeneration: 1,
+  spawnedByChatId: null,
   archivedAt: null,
 };
 

@@ -45,6 +45,7 @@ const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
   type: "chat.upserted",
   chat: {
     workspaceGeneration: 0,
+    spawnedByChatId: null,
     id: chatId,
     ownerUserId: "user-a",
     title: "hello",

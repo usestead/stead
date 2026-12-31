@@ -112,7 +112,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         '"id", "owner_user_id", "title", "visibility", "created_at", ' +
           '"updated_at", "archived_at", "project_id", "workspace_root", ' +
           '"workspace_executor_id", "workspace_generation", ' +
-          '"workspace_pin", "model_selection"',
+          '"workspace_pin", "model_selection", "spawned_by_chat_id"',
       );
     },
   );

@@ -169,6 +169,7 @@ const chatUpserted: Extract<LiveMessage, { type: "chat.upserted" }> = {
   type: "chat.upserted",
   chat: {
     workspaceGeneration: 0,
+    spawnedByChatId: null,
     id: chatId,
     ownerUserId: "user-a",
     title: "Pushed",
@@ -208,6 +209,7 @@ const runUpdated = (
     selector: "m",
     modelId: "m",
     permissionMode: "default",
+    origin: "owner",
     status,
     error: null,
     quotaWait: null,
@@ -979,6 +981,7 @@ describe("ActiveRunsProvider with live updates", () => {
             modelId: "m",
             effort: null,
             permissionMode: "default",
+            origin: "owner",
             error: null,
             errorCode: null,
             errorResetsAt: null,

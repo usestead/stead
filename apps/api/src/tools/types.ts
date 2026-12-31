@@ -1,9 +1,10 @@
 import type { AttachMonitor } from '../runs/monitor-source';
+import { type RunCancelRequest } from '../runs/run-cancellation';
 import { type WaitRequest } from '../runs/run-wait-suspension';
 import { type ToolResult, type UnknownRecord } from '@workspace/runtime-safety';
 import { type z } from 'zod';
 
-import { type OwnerRunner } from '../db/tenant-db.service';
+import { type Db, type OwnerRunner } from '../db/tenant-db.service';
 import { type BashJobRegistry } from '../jobs/bash-job-registry';
 import {
   type ChatDeliverySettings,
@@ -259,6 +260,14 @@ export interface ToolContext {
     context: ToolContext,
     input: { readonly title: string; readonly prompt: string },
   ) => Promise<ToolResult>;
+  /**
+   * Requests the end of another Run of the owner, in the caller's transaction.
+   * Absent in a process without the Run services, where `stop` fails closed.
+   */
+  readonly cancelRun?: (
+    tx: Db,
+    run: { readonly runId: string; readonly userId: string },
+  ) => Promise<RunCancelRequest>;
   /**
    * The settings a job this Run starts inherits: the Run's selector and
    * selection effort, frozen on the claim (design D8), never the served

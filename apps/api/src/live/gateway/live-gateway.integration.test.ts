@@ -26,6 +26,7 @@ import { AppModule } from '../../app.module';
 import { configureApp } from '../../app.setup';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
 import { QueuePauseRepository } from '../../chats/queue-pause-repository';
+import { SubagentsRepository } from '../../chats/subagents.repository';
 import {
   ChatsRepository,
   MessagesRepository,
@@ -322,6 +323,49 @@ describe('LiveGatewayService', () => {
     expect(seenByB).not.toContain(runId);
     expect(seenByB).not.toContain('Renamed live');
     expect(JSON.stringify(a.messages)).not.toContain(marker);
+  });
+
+  it('sends a subagent with its creator to the devices of its owner only', async () => {
+    const creatorId = await newChat(users.a.id);
+    const device = await connect(users.a.cookie);
+    const other = await connect(users.b.cookie);
+
+    const { id: chatId } = await tenantDb.runAs(users.a.id, async (tx) => {
+      const creator = await new ChatsRepository(tx).findById(
+        creatorId,
+        users.a.id,
+      );
+
+      if (!creator) throw new Error('The Chat was not found.');
+
+      return new SubagentsRepository(tx).create(creator, {
+        id: crypto.randomUUID(),
+        title: 'Check hosts',
+        modelSelection: null,
+        spawnedByRunId: crypto.randomUUID(),
+        spawnedByToolCallId: 'call-1',
+        spawnPermissionMode: 'default',
+      });
+    });
+
+    const recordWith = (spawnedByChatId: string | null) => (m: UnknownRecord) =>
+      isRecord(m['chat']) &&
+      m['chat']['id'] === chatId &&
+      m['chat']['spawnedByChatId'] === spawnedByChatId;
+
+    await waitForMessage(device, recordWith(creatorId));
+    // The deletion releases the subagent into the Chat list.
+    await tenantDb.runAs(users.a.id, (tx) =>
+      new ChatsRepository(tx).deleteById(creatorId, users.a.id),
+    );
+    await waitForMessage(device, recordWith(null));
+
+    const marker = await newChat(users.b.id);
+    await waitForMessage(
+      other,
+      (m) => isRecord(m['chat']) && m['chat']['id'] === marker,
+    );
+    expect(JSON.stringify(other.messages)).not.toContain(chatId);
   });
 
   it('A second tab sees a new item', async () => {

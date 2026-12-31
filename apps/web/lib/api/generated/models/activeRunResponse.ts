@@ -13,6 +13,8 @@ export interface ActiveRunResponse {
   chatId: string;
   /** @nullable */
   chatTitle: string | null;
+  /** Whether the Chat is a subagent of another. */
+  subagent: boolean;
   status: ActiveRunResponseStatus;
   createdAt: string;
   /** @nullable */

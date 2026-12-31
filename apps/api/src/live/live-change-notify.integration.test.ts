@@ -143,6 +143,35 @@ describeIfDb('llame_notify_change triggers', () => {
     );
   });
 
+  it('notifies a subagent when the deletion of its creator releases it', async () => {
+    const creator = await newChat(a, 'Creator');
+    const subagent = await newChat(a, 'Subagent');
+
+    await tenantDb.runAs(a, (tx) =>
+      tx
+        .update(chats)
+        .set({
+          spawnedByChatId: creator,
+          spawnedByRunId: crypto.randomUUID(),
+          spawnedByToolCallId: 'call-1',
+          spawnPermissionMode: 'default',
+        })
+        .where(eq(chats.id, subagent)),
+    );
+    await waitForPayload((p) => p['chat'] === subagent);
+    received.length = 0;
+
+    await tenantDb.runAs(a, (tx) =>
+      new ChatsRepository(tx).deleteById(creator, a),
+    );
+
+    expect(await waitForPayload((p) => p['chat'] === subagent)).toMatchObject({
+      k: 'chat',
+      owner: a,
+      deleted: false,
+    });
+  });
+
   it('notifies nothing for a rolled-back write', async () => {
     const chatId = crypto.randomUUID();
     await expect(

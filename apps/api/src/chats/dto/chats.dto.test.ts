@@ -882,6 +882,7 @@ describe('surfaces without model identity carry no effort', () => {
       id: 'run-1',
       chatId: 'chat-1',
       chatTitle: 'A chat',
+      chatSpawnedByChatId: null,
       status: 'queued',
       createdAt: new Date('2026-08-24T00:00:00.000Z'),
       awaiting: null,
@@ -894,8 +895,10 @@ describe('surfaces without model identity carry no effort', () => {
       'quotaWait',
       'runId',
       'status',
+      'subagent',
     ]);
     expect(dto.quotaWait).toBeNull();
+    expect(dto.subagent).toBe(false);
   });
 
   it('includes only the public quota wait fields for an awaiting run', () => {
@@ -903,6 +906,7 @@ describe('surfaces without model identity carry no effort', () => {
       id: 'run-2',
       chatId: 'chat-1',
       chatTitle: 'A chat',
+      chatSpawnedByChatId: 'chat-0',
       status: 'awaiting_quota',
       createdAt: new Date('2026-08-24T00:00:00.000Z'),
       awaiting: {
@@ -915,6 +919,7 @@ describe('surfaces without model identity carry no effort', () => {
       },
     });
 
+    expect(dto.subagent).toBe(true);
     expect(dto.quotaWait).toEqual({
       failureClass: 'quota_exhausted',
       resetsAt: '2026-11-20T12:00:00.000Z',

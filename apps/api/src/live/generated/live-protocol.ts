@@ -52,6 +52,13 @@ export const chatListItemResponseSchema = z.object({
   workspace: chatWorkspaceResponseSchema,
   workspaceGeneration: z.number().int().gte(0),
   modelSelection: chatModelSelectionResponseSchema.nullable(),
+  spawnedByChatId: z
+    .string()
+    .uuid()
+    .nullable()
+    .describe(
+      'The Chat whose Run created this one as a subagent; null for any other Chat and after that Chat is deleted. Chat lists leave a subagent out.',
+    ),
   lastMessage: z.string().max(160).nullable(),
   runningJobs: z.number().gte(0),
 });
@@ -314,6 +321,11 @@ export const runResponseSchema = z.object({
   chatId: z.string().uuid(),
   messageId: z.string().uuid().nullable(),
   kind: z.enum(['turn', 'compaction']),
+  origin: z
+    .enum(['owner', 'agent'])
+    .describe(
+      'What started the Run: the owner, or a Chat-to-Chat message of another Run.',
+    ),
   selector: z
     .string()
     .describe('The `@role` or model id the Run recorded when it was admitted.'),

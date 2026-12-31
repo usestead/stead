@@ -1665,6 +1665,53 @@
         "tags": ["chats"]
       }
     },
+    "/api/v1/chats/{chatId}/subagents": {
+      "get": {
+        "operationId": "listSubagents",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed chat id"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["chats"]
+      }
+    },
     "/api/v1/chats/{id}/creation-record": {
       "get": {
         "operationId": "getChatCreationRecord",
@@ -6896,6 +6943,12 @@
               }
             ]
           },
+          "spawnedByChatId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The Chat whose Run created this one as a subagent; null for any other Chat and after that Chat is deleted. Chat lists leave a subagent out."
+          },
           "lastMessage": {
             "type": "string",
             "nullable": true,
@@ -6918,6 +6971,7 @@
           "workspace",
           "workspaceGeneration",
           "modelSelection",
+          "spawnedByChatId",
           "lastMessage",
           "runningJobs"
         ]
@@ -7014,6 +7068,12 @@
                 "$ref": "#/components/schemas/ChatModelSelectionResponse"
               }
             ]
+          },
+          "spawnedByChatId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The Chat whose Run created this one as a subagent; null for any other Chat and after that Chat is deleted. Chat lists leave a subagent out."
           }
         },
         "required": [
@@ -7027,7 +7087,8 @@
           "projectId",
           "workspace",
           "workspaceGeneration",
-          "modelSelection"
+          "modelSelection",
+          "spawnedByChatId"
         ]
       },
       "CheckpointStatsResponse": {
@@ -8049,6 +8110,59 @@
         },
         "required": ["items"]
       },
+      "SubagentResponse": {
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "runStatus": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "resolving_config",
+              "retrieving_context",
+              "planning",
+              "waiting_for_approval",
+              "running_model",
+              "running_tool",
+              "running_sandbox",
+              "updating_artifact",
+              "summarizing",
+              "awaiting_jobs",
+              "awaiting_quota",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired"
+            ],
+            "description": "The status of the latest Run of the subagent."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": ["chatId", "title", "runStatus", "createdAt"]
+      },
+      "SubagentsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "The newest 100 subagents of the Chat, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubagentResponse"
+            }
+          }
+        },
+        "required": ["items"]
+      },
       "CreateChatWorktreeDto": {
         "type": "object",
         "properties": {
@@ -8549,6 +8663,10 @@
             "type": "string",
             "nullable": true
           },
+          "subagent": {
+            "type": "boolean",
+            "description": "Whether the Chat is a subagent of another."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -8588,6 +8706,7 @@
           "runId",
           "chatId",
           "chatTitle",
+          "subagent",
           "status",
           "createdAt",
           "quotaWait"
@@ -9470,6 +9589,11 @@
             "type": "string",
             "enum": ["turn", "compaction"]
           },
+          "origin": {
+            "type": "string",
+            "enum": ["owner", "agent"],
+            "description": "What started the Run: the owner, or a Chat-to-Chat message of another Run."
+          },
           "selector": {
             "type": "string",
             "description": "The `@role` or model id the Run recorded when it was admitted."
@@ -9540,6 +9664,7 @@
           "chatId",
           "messageId",
           "kind",
+          "origin",
           "selector",
           "modelId",
           "permissionMode",

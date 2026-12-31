@@ -1,8 +1,14 @@
 /** The Chats that `task` creates, by the Chat that created them (subagents). */
 
-import { and, countDistinct, eq } from 'drizzle-orm';
+import { and, countDistinct, desc, eq, sql } from 'drizzle-orm';
 
-import { chats, runs, type Chat } from '../db/schema';
+import {
+  chats,
+  runs,
+  type Chat,
+  type RunOrigin,
+  type RunStatus,
+} from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
 import { nonTerminalRun } from '../runs/run-status';
@@ -15,6 +21,21 @@ type NewSubagent = {
   readonly spawnedByToolCallId: string;
   readonly spawnPermissionMode: PermissionMode;
 };
+
+/** A subagent with its latest Run; one always exists, as `task` starts it. */
+export type SubagentState = {
+  readonly chatId: string;
+  readonly title: string | null;
+  readonly createdAt: Date;
+  readonly run: {
+    readonly id: string;
+    readonly status: RunStatus;
+    readonly origin: RunOrigin;
+  };
+};
+
+/** The most subagents one list holds. */
+const LIST_LIMIT = 100;
 
 export class SubagentsRepository {
   constructor(private readonly db: Db) {}
@@ -40,6 +61,41 @@ export class SubagentsRepository {
       .returning();
 
     return created;
+  }
+
+  /** The newest subagents of a Chat, or only the one `subagentId` names. */
+  async list(
+    chatId: string,
+    ownerUserId: string,
+    subagentId?: string,
+  ): Promise<Array<SubagentState>> {
+    const latest = this.db
+      .select({ id: runs.id, status: runs.status, origin: runs.origin })
+      .from(runs)
+      .where(eq(runs.chatId, chats.id))
+      // A live Run is the latest one, also when the clock stepped back.
+      .orderBy(desc(nonTerminalRun()), desc(runs.createdAt), desc(runs.id))
+      .limit(1)
+      .as('latest_run');
+
+    return this.db
+      .select({
+        chatId: chats.id,
+        title: chats.title,
+        createdAt: chats.createdAt,
+        run: { id: latest.id, status: latest.status, origin: latest.origin },
+      })
+      .from(chats)
+      .innerJoinLateral(latest, sql`true`)
+      .where(
+        and(
+          eq(chats.spawnedByChatId, chatId),
+          eq(chats.ownerUserId, ownerUserId),
+          subagentId === undefined ? undefined : eq(chats.id, subagentId),
+        ),
+      )
+      .orderBy(desc(chats.createdAt), desc(chats.id))
+      .limit(LIST_LIMIT);
   }
 
   /** The subagents of a Chat with a Run that is not terminal. */

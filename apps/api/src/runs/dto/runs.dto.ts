@@ -5,10 +5,12 @@ import { IsIn, IsInt, IsOptional, Min } from 'class-validator';
 import {
   modelContextPromptSource,
   runKinds,
+  runOrigin,
   runStatus,
   type Run,
   type RunEvent,
   type RunKind,
+  type RunOrigin,
   type RunStatus,
   type SystemPromptReceipt,
 } from '../../db/schema';
@@ -59,6 +61,13 @@ export class RunResponse {
 
   @ApiProperty({ enum: runKinds })
   kind!: RunKind;
+
+  @ApiProperty({
+    enum: runOrigin.enumValues,
+    description:
+      'What started the Run: the owner, or a Chat-to-Chat message of another Run.',
+  })
+  origin!: RunOrigin;
 
   @ApiProperty({
     description:
@@ -204,6 +213,7 @@ export function toRunResponse(run: Run): RunResponse {
     chatId: run.chatId,
     messageId: run.messageId,
     kind: run.kind,
+    origin: run.origin,
     selector: run.selector,
     modelId: run.modelId,
     permissionMode: run.permissionMode,
