@@ -66,6 +66,8 @@ import {
   PERMISSION_PROMPT_MARKER,
   REPORT_DESCRIPTION,
   REPORT_PROMPT_MARKER,
+  SCHEDULE_CALL,
+  SCHEDULE_PROMPT_MARKER,
   STDIO_PROMPT_MARKER,
 } from "./model-server-client";
 
@@ -1295,10 +1297,29 @@ function tryReportFirstTurn(ctx: ChunkContext): boolean {
   return true;
 }
 
+// `schedule` first turn. The answer falls through to the ordinary tool answer.
+function tryScheduleFirstTurn(ctx: ChunkContext): boolean {
+  if (
+    !ctx.lastUserContent.includes(SCHEDULE_PROMPT_MARKER) ||
+    ctx.hasCurrentTurnToolResult
+  ) {
+    return false;
+  }
+
+  writeToolCall(ctx.res, {
+    id: "call_schedule_e2e",
+    name: "schedule",
+    arguments: SCHEDULE_CALL,
+  });
+
+  return true;
+}
+
 function tryHostBashTurn(ctx: ChunkContext): boolean {
   return (
     tryBashFirstTurn(ctx) ||
     tryReportFirstTurn(ctx) ||
+    tryScheduleFirstTurn(ctx) ||
     tryBackgroundJobFirstTurn(ctx) ||
     tryBackgroundJobHostAnswer(ctx)
   );
