@@ -32,15 +32,15 @@ estimates.
 
 ## 1. `bounded-chat-history/tool-bodies` (closes #2510)
 
-- [ ] 1.1 Add the label projection to the owner history response (D1); verify with unit tests: a large and a small part, an `edit` that keeps its path, an input that contains `\u0000`, and a failed `bash` with a large environment that keeps its command and `exitCode`. Add a property test: the previews are at most 4 KiB, and the projection never changes its argument.
-- [ ] 1.2 Omit `data.text` of context items from the owner history; verify that a checkpoint keeps its summary and that replay still reads the stored text.
-- [ ] 1.3 Add the tool body read and the context item read (D2); verify in integration tests the full body, the thumbnail, the exact context text, the removed server-only fields, and the not-found result for a running reply, after a Regenerate, and after a Regenerate that reuses the same `toolCallId`; and the full body of an old reply that names no Run.
-- [ ] 1.4 Add negative isolation tests for both reads: another owner, a message under the wrong Chat, and a non-owner on a public Chat, each equal to the response for random ids.
-- [ ] 1.5 Regenerate the OpenAPI document and the web client; verify `pnpm lint:openapi` and a clean second generation.
-- [ ] 1.6 Load the body when a tool row opens, with a loading state, an error state, and a retry; verify with stories, and with one that asserts no body request while all rows are closed.
-- [ ] 1.7 Check each tool renderer with a label: one test per tool compares its closed summary with that of the full part.
-- [ ] 1.8 Seed the body cache when stored history replaces the live reply (D5); verify with a `chat-page` story that an open row keeps its output and sends no request.
-- [ ] 1.9 Name the context item read in the inspection sentences of `docs/product/operator/repositories.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/context-documents.md`, and add `.changeset/bounded-chat-history.md`. Run the API and web `lint`, `typecheck`, and focused tests, and the `chat-page` stories.
+- [x] 1.1 Add the label projection to the owner history response (D1); verify with unit tests: a large and a small part, an `edit` that keeps its path, an input that contains `\u0000`, and a failed `bash` with a large environment that keeps its command and `exitCode`. Add a property test: the previews are at most 4 KiB, and the projection never changes its argument.
+- [x] 1.2 Omit `data.text` of context items from the owner history; verify that a checkpoint keeps its summary and that replay still reads the stored text.
+- [x] 1.3 Add the tool body read and the context item read (D2); verify in integration tests the full body, the thumbnail, the exact context text, the removed server-only fields, and the not-found result for a running reply, after a Regenerate, and after a Regenerate that reuses the same `toolCallId`; and the full body of an old reply that names no Run.
+- [x] 1.4 Add negative isolation tests for both reads: another owner, a message under the wrong Chat, and a non-owner on a public Chat, each equal to the response for random ids.
+- [x] 1.5 Regenerate the OpenAPI document and the web client; verify `pnpm lint:openapi` and a clean second generation.
+- [x] 1.6 Load the body when a tool row opens, with a loading state, an error state, and a retry; verify with stories, and with one that asserts no body request while all rows are closed.
+- [x] 1.7 Check each tool renderer with a label: one test per tool compares its closed summary with that of the full part.
+- [x] 1.8 Seed the body cache when stored history replaces the live reply (D5); verify with a `chat-page` story that an open row keeps its output and sends no request.
+- [x] 1.9 Name the context item read in the inspection sentences of `docs/product/operator/repositories.md`, `docs/product/reference/locators/chat.md`, and `docs/product/reference/context-documents.md`, and add `.changeset/bounded-chat-history.md`. Run the API and web `lint`, `typecheck`, and focused tests, and the `chat-page` stories.
 
 ## 2. `bounded-chat-history/page-budget` (closes #2511 and #2455)
 

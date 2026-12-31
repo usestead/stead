@@ -3183,6 +3183,131 @@ export const PastWorkspaceEntryKeepsCard: Story = {
   },
 };
 
+const LONG_RUN_OUTPUT = Array.from(
+  { length: 300 },
+  (_, line) => `line ${line + 1}`,
+).join("\n");
+
+/** A reply whose command prints a long result, and which ends when released. */
+function longCommandReply(runId: string, ended: Promise<void>) {
+  const run = new AgUiRunEvents(runId);
+
+  return agUiStreamResponse(async (writer) => {
+    writer.write([
+      run.started(),
+      ...run.toolCall("bash-1", "bash", { command: "pnpm test" }),
+      run.toolResult("bash-1", {
+        status: "success",
+        exitCode: 0,
+        stdout: LONG_RUN_OUTPUT,
+        stderr: "",
+      }),
+      run.textStart(),
+      run.textDelta("The tests passed."),
+    ]);
+    await ended;
+    writer.write([run.textEnd(), run.finished()]);
+  });
+}
+
+const LONG_RUN_ID = "66666666-6666-4666-8666-666666666666";
+
+/** The command as the history returns it, without its long output. */
+const LONG_COMMAND_LABEL = {
+  type: "tool-bash" as const,
+  toolCallId: "bash-1",
+  state: "output-available" as const,
+  bodyDeferred: true,
+  input: { command: "pnpm test" },
+  output: { exitCode: 0, stdout: "line 1" },
+};
+
+// Released by the story once the owner opened the command.
+let endLongRun: () => void = () => {};
+
+/**
+ * The stored reply that replaces a live one holds large results as labels. A
+ * command that the owner opened during the Run keeps showing its output, with
+ * no loading state and no request.
+ *
+ * @summary an open tool row keeps its output when the Run ends
+ */
+export const OpenToolRowSurvivesTheEndOfItsRun: Story = {
+  tags: ["ai-generated"],
+  beforeEach: () => {
+    const ended = new Promise<void>((resolve) => {
+      endLongRun = resolve;
+    });
+
+    let sentId = "";
+    let finished = false;
+    void ended.then(() => {
+      finished = true;
+    });
+
+    routeAlso({
+      [SEND_ROUTE]: async (input) => {
+        const body: { message: { id: string } } = await requestOf(input)
+          .clone()
+          .json();
+
+        sentId = body.message.id;
+
+        return longCommandReply(LONG_RUN_ID, ended);
+      },
+      [HISTORY_ROUTE]: () =>
+        Promise.resolve(
+          jsonResponse({
+            droppedMessages: [],
+            latestRun: null,
+            messages: finished
+              ? [
+                  ...HISTORY,
+                  rawChatMessage({
+                    id: sentId,
+                    chatId: CHAT_ID,
+                    role: "user",
+                    seq: 2,
+                    parts: [{ type: "text", text: "Run the tests" }],
+                  }),
+                  rawChatMessage({
+                    id: "stored-long-reply",
+                    chatId: CHAT_ID,
+                    role: "assistant",
+                    seq: 3,
+                    usage: { runId: LONG_RUN_ID, status: "completed" },
+                    parts: [
+                      LONG_COMMAND_LABEL,
+                      { type: "text", text: "The tests passed." },
+                    ],
+                  }),
+                ]
+              : HISTORY,
+          }),
+        ),
+    });
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await settledChat(canvasElement, OPEN_CHAT_ROUTES, "Hello from history");
+    await sendFollowUp(canvasElement);
+    await transcriptShows(canvasElement, "The tests passed.");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /pnpm test/ }),
+    );
+    await expect(await canvas.findByText(/line 300/)).toBeVisible();
+
+    endLongRun();
+    // The stored row brings the anchor that a live reply does not have.
+    await waitFor(() =>
+      expect(canvasElement.querySelector("#msg-3")).not.toBeNull(),
+    );
+    await expect(canvas.getByText(/line 300/)).toBeVisible();
+    await expect(canvas.queryByLabelText("Loading result")).toBeNull();
+    await expect(chatRoutes().join("\n")).not.toContain("tool-calls");
+  },
+};
+
 const TURN_RUN_ID = "11111111-1111-4111-8111-111111111111";
 const NEXT_TURN_RUN_ID = "22222222-2222-4222-8222-222222222222";
 const QUOTA_STORY_NOW = Date.parse("2026-11-19T09:00:00.000Z");

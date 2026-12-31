@@ -524,7 +524,6 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
                 v: 1,
                 producer: 'prompt-imports',
                 form: 'notice',
-                text: 'Imported 1 target.',
                 payload: {
                   imports: [
                     {
