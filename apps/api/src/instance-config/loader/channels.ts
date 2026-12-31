@@ -1,7 +1,11 @@
 import { InstanceConfigError } from '@workspace/config-interpolation';
 
 import type { RawInstanceConfig, SteadConfig } from '../stead-config';
-import { type LoaderContext, resolveWholeValueSecret } from './primitives';
+import {
+  type LoaderContext,
+  resolveInterpolatedString,
+  resolveWholeValueSecret,
+} from './primitives';
 
 const TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
 
@@ -35,7 +39,13 @@ export function resolveChannelsConfig(
     telegram: {
       token,
       botId,
-      apiOrigin: resolveOrigin(telegram.apiOrigin ?? TELEGRAM_API_ORIGIN),
+      apiOrigin: resolveOrigin(
+        resolveInterpolatedString(
+          telegram.apiOrigin ?? TELEGRAM_API_ORIGIN,
+          'channels.telegram.apiOrigin',
+          context.env,
+        ),
+      ),
     },
   };
 }
