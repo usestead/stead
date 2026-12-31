@@ -403,7 +403,11 @@ describe('LiveGatewayService', () => {
 
   it('clears an unseen outcome on each device when a Run starts without a send', async () => {
     const chatId = await newChat(users.a.id);
-    const device = await connect(users.a.cookie);
+
+    const devices = [
+      await connect(users.a.cookie),
+      await connect(users.a.cookie),
+    ];
 
     // A job notice or a monitor starts a Run this way: no `chats` row changes,
     // so only `run.created` can tell the devices.
@@ -435,11 +439,17 @@ describe('LiveGatewayService', () => {
       await new RunsRepository(tx).markFinished(first, users.a.id, 'completed');
       await new RunEventsRepository(tx).append(first, 'run.completed', {});
     });
-    await waitForMessage(device, unseenRunIs(first));
-    device.messages.length = 0;
+
+    for (const device of devices) {
+      await waitForMessage(device, unseenRunIs(first));
+      device.messages.length = 0;
+    }
 
     await startRun();
-    await waitForMessage(device, unseenRunIs(undefined));
+
+    for (const device of devices) {
+      await waitForMessage(device, unseenRunIs(undefined));
+    }
   });
 
   it('A second tab sees a new item', async () => {
