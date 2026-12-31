@@ -251,6 +251,18 @@ describe('resume', () => {
     ).toMatchObject({ nextAt: schedule.nextAt, pausedAt: null });
   });
 
+  it('keeps the pause when the expression has no next time', async () => {
+    const { ownerUserId, schedule, stored } = await setup({
+      cron: '0 8 30 2 *',
+      pausedAt: ago(1),
+    });
+
+    await expect(
+      service.setPaused(schedule.id, ownerUserId, false),
+    ).rejects.toThrow('The schedule has no next time.');
+    expect(await stored()).toEqual(schedule);
+  });
+
   it('changes nothing for an active schedule', async () => {
     const { ownerUserId, schedule, stored } = await setup({
       problem: 'no_model',

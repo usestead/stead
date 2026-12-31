@@ -172,6 +172,7 @@ export const scheduleItem = {
     payload: {
       number: 2,
       title: "Pull requests",
+      instruction: "Summarize my open pull requests.",
       plannedAt: "2027-01-04T07:00:00.000Z",
       timeZone: "Europe/Madrid",
     },

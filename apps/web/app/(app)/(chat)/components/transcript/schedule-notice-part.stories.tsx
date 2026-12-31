@@ -24,7 +24,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * The turn starts with the title of the schedule and the time it was planned for, in the zone of the schedule. The text the model reads never shows.
+ * The turn starts with the title of the schedule and the time it was planned for, in the zone of the schedule. The instruction and the text the model reads do not show.
  *
  * @summary the start of a turn that a schedule started
  */
@@ -34,7 +34,7 @@ export const Planned: Story = {
     await expect(canvas.getByText(/^Schedule:/u)).toHaveTextContent(
       "Schedule: Pull requests, planned for 2027-01-04 08:00 GMT+1",
     );
-    await expect(canvas.queryByText(/model-facing text/u)).toBeNull();
+    await expect(canvas.queryByText(/model-facing text|Summarize/u)).toBeNull();
   },
 };
 
