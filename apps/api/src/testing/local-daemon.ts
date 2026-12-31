@@ -56,6 +56,8 @@ export type LocalDaemonOptions = {
 export type LocalDaemon = {
   readonly connector: MachineConnector;
   readonly name: string;
+  /** Holds the daemon's lock and its job directories. */
+  readonly stateDir: string;
   /** The canonical Machine locator of one absolute path on this daemon. */
   locator(path: string): string;
   /** Close every session and delete the temporary configuration directory. */
@@ -174,6 +176,7 @@ export function startLocalDaemon(options: LocalDaemonOptions): LocalDaemon {
   return {
     connector,
     name,
+    stateDir,
     locator: (path) => daemonLocator(name, path),
     dispose() {
       connector.onModuleDestroy();

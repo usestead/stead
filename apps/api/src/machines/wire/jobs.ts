@@ -3,12 +3,12 @@ import { randomBytes } from 'node:crypto';
 import {
   BASH_BOUNDS,
   JobState,
-  LostCause,
   OutputStream,
   type Job,
   type ProcBashResult,
 } from '@workspace/machine-protocol';
 import { sanitizeKnownResultAtBound } from '../../jobs/bash-contract';
+import { lostCauseText } from '../../jobs/lost-cause';
 
 import { type Handler } from './index';
 
@@ -173,12 +173,4 @@ function elapsedMs(job: Job): number {
       : Number(job.endedAt.seconds) * 1000 + job.endedAt.nanos / 1_000_000;
 
   return Math.max(0, end - start);
-}
-
-function lostCauseText(cause: LostCause): string {
-  if (cause === LostCause.MACHINE_REBOOTED) return 'Machine rebooted';
-
-  if (cause === LostCause.CANCEL_UNPROVED) return 'stop not proved';
-
-  return 'daemon restarted';
 }

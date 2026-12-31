@@ -3,7 +3,6 @@ import {
   BASH_BOUNDS,
   JobState,
   MachineProtocolError,
-  LostCause,
   OutputStream,
   JobService,
   type Job,
@@ -19,6 +18,7 @@ import { type ChatJob } from '../../db/schema';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import type { MachineRequestOptions } from '../../machines/machine-session';
 import { mapMachineRefusal } from '../../machines/machine-session-errors';
+import { lostCauseText } from '../lost-cause';
 
 type JobsClient = Client<typeof JobService>;
 
@@ -273,14 +273,6 @@ async function readOutput(input: {
   }
 
   return { text: Buffer.concat(chunks).toString('utf8'), truncated };
-}
-
-function lostCauseText(cause: LostCause): string {
-  if (cause === LostCause.MACHINE_REBOOTED) return 'Machine rebooted';
-
-  if (cause === LostCause.CANCEL_UNPROVED) return 'stop not proved';
-
-  return 'daemon restarted';
 }
 
 function elapsedMs(job: Job): number {

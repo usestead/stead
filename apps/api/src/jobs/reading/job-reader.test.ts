@@ -208,6 +208,27 @@ describe('readJob record listing', () => {
     expect(content).toContain('artifact:');
   });
 
+  it.each([
+    ['daemon_restarted', 'the Machine daemon restarted'],
+    ['machine_rebooted', 'the Machine rebooted'],
+    ['stop_unproved', 'the stop was not proved'],
+    ['unspecified', 'the job ended without a result, for an unknown reason'],
+  ])('names the cause %s of a lost job', async (cause, text) => {
+    const result = await readJob(
+      contextOf(outputAt(''), {
+        settledAt: new Date('2025-01-01T00:00:05.000Z'),
+        state: 'lost',
+        result: { outcomeUnknown: true, cause },
+      }),
+      'read',
+      'job://bash-1',
+    );
+
+    expect(contentOf(result)).toContain(
+      `outcome: unknown (${text}). Check the environment before you run the command again.`,
+    );
+  });
+
   // The owner names jobs by their intent, so the model must find it here
   // after compaction drops its own earlier call.
   it('names the intent and the exact command in the record', async () => {

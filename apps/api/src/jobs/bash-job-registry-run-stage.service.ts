@@ -10,7 +10,7 @@ import { TenantDbService, type TenantRunner } from '../db/tenant-db.service';
 import { hostFilesEnabled } from '../tools/artifacts';
 import { type JobSettlement } from './chat-jobs.repository';
 import { settleBashJob } from './bash-registry/bash-job-store';
-import { lostCause } from './bash-registry/bash-job-registry-shared';
+import { lostCause } from './lost-cause';
 
 @Injectable()
 export class BashJobRegistryRunStageService {

@@ -367,9 +367,11 @@ function appendJobOutcome(lines: Array<string>, job: ChatJob): void {
         ? 'the Machine rebooted'
         : result.cause === 'stop_unproved'
           ? 'the stop was not proved'
-          : 'the Machine daemon restarted';
+          : 'the job ended without a result, for an unknown reason';
 
-  lines.push(`outcome: unknown (${causeText})`);
+  lines.push(
+    `outcome: unknown (${causeText}). Check the environment before you run the command again.`,
+  );
 }
 
 /** The intent on one line, so it cannot break a listing or record line. */
