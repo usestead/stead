@@ -126,6 +126,10 @@ message of the owner for that Run is the proof, and a command is none.
 
 Each Run can remove a schedule, because "stop when the release is out" is a normal instruction.
 
+Both tools have the classification `read_only`. A tool with a write class is offered only with a Machine, and a
+reminder needs none. `monitor`, `link`, and `report` have the same answer. A `read-only` Run can thus make a
+schedule, and D7 limits what it starts.
+
 An identical call returns the schedule that exists, as `link` does. A redelivered Run can repeat a tool loop
 that has no native attempt, and this keeps the repeat harmless. A model that words the instruction differently
 the second time makes a second schedule. The owner sees both.
@@ -142,8 +146,9 @@ it. The reverse already happens: a set without a connector starts again for a Ru
 
 That alone is not a boundary. A message to another Chat starts an `agent` Run, and a monitor starts an `owner`
 Run. Both use owner Credentials, and the second one can make schedules. So a scheduled Run can call neither
-`monitor`, nor `bash` with a monitor, nor `write` on a Chat locator. One predicate on the origin decides it
-before the permission rules, so `bypass` cannot pass it. When `subagents` lands, its tool `task` starts an
+`monitor`, nor `bash` with a monitor, nor `write` on a Chat locator. The
+attempt gives such a Run a tool context whose ports for a monitor and for a Chat message refuse, and `bash`
+refuses the flag. No permission mode reaches past that. When `subagents` lands, its tool `task` starts an
 `agent` Run and joins the list. The later of the two changes adds it.
 
 An unattended Run that reads the web and holds the external accounts of the owner is a decision for Leo. So is
