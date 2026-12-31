@@ -9,7 +9,7 @@ The layers are stacked. The surfaces read the table and the routes read the stor
 | Layer      | Contents                                                                              | Estimate                        |
 | ---------- | ------------------------------------------------------------------------------------- | ------------------------------- |
 | `proposal` | This change                                                                           | 700 lines                       |
-| `core`     | Table, times, tools, due job, origin, context item                                    | 2,200 lines, half of them tests |
+| `core`     | Table, times, tools, look, origin, context item                                       | 2,200 lines, half of them tests |
 | `surfaces` | Owner routes, Session details, Settings, transcript row, operator and reference pages | 1,700 lines                     |
 | `finalize` | Spec sync and archive                                                                 | moves only                      |
 
@@ -17,7 +17,7 @@ The scenarios of `scheduled-runs` are the acceptance of #2538.
 
 ## 1. `scheduled-runs/core`
 
-- [ ] 1.1 Add the table, the counter, and the origin `schedule` (D2). Add `stead_due_schedules()` and its provisioning. Decide the origin in the failover matrix and in the Credential map. Verify that `pnpm db:generate` then reports no change and `db:check` passes, and verify each scenario of the `model-failover` delta and of "A scheduled Run uses no owner Credential".
+- [ ] 1.1 Add the table, the counter, and the origin `schedule` (D2). Add `stead_due_schedules()` and its provisioning. Decide the origin in the failover matrix and in the Credential map. Verify that `pnpm db:generate` then reports no change and `db:check` passes, and verify each scenario of the `model-failover` delta. Restart a Workspace client set whose owner connector the origin may not use, and verify each scenario of "A scheduled Run uses no owner Credential", with a Run of the owner before it. Call the function as the provisioned role.
 - [ ] 1.2 Add the time rules over `cron-parser` (D5). Verify each scenario of "The time rule is one instant or a cron expression", "A clock change does not lose or double a time", and the gap of "Schedules have limits" with unit tests in fixed zones, also for a next time that counts from a planned time in a repeated hour. Compare the gap rule with a list of real next times over a year for generated expressions.
 - [ ] 1.3 Add `schedule` and `unschedule` with their descriptions and failures (D6). Verify each scenario of the tool requirements, of "A repeated call makes no second schedule", and of the two limits, with two calls at the same time from two Chats.
 - [ ] 1.4 Add the look and the fire (D2, D3). Verify each scenario of "A due schedule starts a Run in its Chat", "A due schedule is not lost with the queue", "A due schedule waits for the Chat", "Missed times fire one time", "A failure does not stop a schedule", and "An archived Chat pauses its schedules" with integration tests over the real queue and a Run worker.

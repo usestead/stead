@@ -86,7 +86,8 @@ above a limit MUST fail with `limit`. Two calls at the same time MUST NOT exceed
 
 ### Requirement: Only a Run of the owner makes a schedule
 
-`schedule` MUST succeed only in a Run whose origin is `owner`, or in a live Run that an owner message reached. In
+`schedule` MUST succeed only in a Run whose origin is `owner`, or in a live Run that an
+owner message reached. A command such as `/compact` is no such message. In
 each other Run it MUST fail with `not_allowed`. It MUST fail with `archived` when the Chat is archived. The tools
 `schedule` and `unschedule` MUST have the classification `write_low_risk`, so a `read-only` Run cannot use them.
 The general rules for tool permissions MUST apply to both.
@@ -98,7 +99,7 @@ The general rules for tool permissions MUST apply to both.
 
 #### Scenario: A message of another Chat asks for a schedule
 
-- **WHEN** a Run with the origin `agent` calls `schedule`
+- **WHEN** a Run with the origin `agent` calls `schedule`, and no owner message reached that Run
 - **THEN** the call fails with `not_allowed`
 
 #### Scenario: The owner moves a schedule while it runs
@@ -171,7 +172,8 @@ Chat MUST go with that Run.
 
 Stead MUST find a due schedule from its stored next time alone. A lost queue job, a restore of the application
 tables without the queue, or a failed attempt MUST NOT stop a schedule. When the lookup is not provisioned,
-Stead MUST log it at each start of a worker. A fault in one schedule MUST NOT hold back another.
+Stead MUST log it at each start of a worker. A fault in one schedule, or a Chat that is
+locked, MUST NOT hold back another.
 
 #### Scenario: The queue is empty after a restore
 
@@ -239,12 +241,19 @@ in force when the Run executes MUST apply. A schedule MUST NOT store a mode or a
 ### Requirement: A scheduled Run uses no owner Credential
 
 A scheduled Run MUST NOT use an owner grant or an owner header value, as `mcp-oauth` requires for a new
-origin. Servers of the operator MUST stay available to it.
+origin. Servers of the operator MUST stay available to it. A server that a Run of the
+owner connected with an owner grant MUST NOT stay available to a scheduled Run that follows it.
 
 #### Scenario: An owner-declared server
 
 - **WHEN** an owner declared an MCP server with OAuth, and a schedule of theirs fires
 - **THEN** the Run offers no tool of that server, and no request leaves with the grant
+
+#### Scenario: A Workspace server that the owner just used
+
+- **WHEN** a Run of the owner uses a Workspace server with an owner grant, and a schedule of that Chat fires a minute later
+- **THEN** the scheduled Run offers no tool of that server, and no request leaves with the grant
+- **AND** the next Run of the owner can use that server again
 
 ### Requirement: A scheduled Run starts no Run of another origin
 
@@ -337,7 +346,7 @@ succeed. An entry whose next time passed MUST say since when it is due.
 
 Schedules MUST be under forced row-level security for their owner. Another user MUST NOT list or change one,
 and MUST get `not_found`. A fork and a public share MUST NOT copy or show a
-schedule. A shared fork and a public share MUST NOT show its context item. A deleted Chat MUST take its schedules with it, and a queued job of it MUST then do nothing.
+schedule. A shared fork and a public share MUST NOT show its context item. A deleted Chat MUST take its schedules with it.
 Logs MUST NOT hold a title or an instruction.
 
 #### Scenario: Another owner
@@ -348,4 +357,4 @@ Logs MUST NOT hold a title or an instruction.
 #### Scenario: A deleted Chat
 
 - **WHEN** a Chat with a due schedule is deleted
-- **THEN** no Run starts, and the queued job ends without an error
+- **THEN** no Run starts, also when a worker found the schedule before the delete

@@ -38,8 +38,11 @@ for the schedule in a Chat of its own.
 A pg-boss cron runs each minute in a worker that takes Runs. It calls `stead_due_schedules()`, a P3 function.
 The function returns the id and the owner of each schedule that is due, is not paused, and whose Chat has no
 live Run, the earliest first. It leaves out one whose `problem_at` is less than 15 minutes old. For each row the
-worker then acts as that owner, in a transaction of its own. An error is logged by its kind, and the next row
-follows.
+worker then acts as that owner, in a transaction of its own. It waits at most two seconds for the lock of the
+Chat. An error is logged by its kind, and the next row follows. All times come from the database.
+
+The function reads `chat_schedules` and `runs`, so the migration grants `app_rls` a `SELECT` on their columns that
+it needs. A test runs it after the provisioning. The cron queue has the policy `standard`.
 
 The row is the only state. So a pause, a removal, a lost job, and a restore without the queue need no code of
 their own. The first draft kept one delayed job for each schedule. A review showed that a lost one leaves a
@@ -62,7 +65,7 @@ In one transaction, under the Chat lock:
    notices with it. Then set `next_at`, or remove an `at` row, and clear the `problem`.
 
 The next time counts from the planned time, not from now: the first planned time after it that is in the
-future. A count from now would give the second 02:30 of an autumn night to a schedule that waited behind a Run.
+future. The count starts at most two days back, because only a clock change makes the start matter. A count from now would give the second 02:30 of an autumn night to a schedule that waited behind a Run.
 
 Step 5 stores the next time together with the Run. A Run that restarts its host therefore cannot fire the
 schedule again. Every time that passed is one fire, because the row holds one `next_at`.
@@ -103,9 +106,11 @@ model. The row stores the zone, so a later change of the server moves nothing.
 `cron-parser` computes the times of an expression. pg-boss already brings the same version. It also takes an empty
 string, four or six fields, `@daily`, `L`, and `#`, so a check of the form comes first. A check of the zone does
 too, because the parser reports an unknown one badly. In a zone with a clock change of half an hour, it can
-leave out the day of the change. The spec promises only a change of an hour.
+leave out the day of the change. The spec promises only a change of an hour. When the rules of a zone change, the
+stored next time stays for one fire.
 
-For `at`, the same parser gets `M H D Mo *`. It returns the first of two equal local times. A result whose
+For `at`, the same parser gets `M H D Mo *` from one day before the requested date. It returns the first of two
+equal local times. A result whose
 local time differs from the request is a skipped one, and the call fails.
 
 The smallest gap is checked on the parsed minutes: each two of them, across the hour too, are 15 minutes
@@ -116,8 +121,8 @@ never meet, such as `0,50 8,20 * * *`. It is simple, and it never lets a close p
 
 Only a Run with the origin `owner`, or one that an owner message reached. A schedule that makes schedules would
 let one instruction grow without the owner. Hermes and OpenClaw have the same limit. A steer such as "do this at
-9 from now on" is an owner request, so that Run can do it. A delivered item of the owner for that Run is the
-proof.
+9 from now on" is an owner request, so that Run can do it. A delivered
+message of the owner for that Run is the proof, and a command is none.
 
 Each Run can remove a schedule, because "stop when the release is out" is a normal instruction.
 
@@ -130,6 +135,10 @@ the second time makes a second schedule. The owner sees both.
 The mode is computed at the fire with `messageRunMode('default', accepted, enabled)`. A stored grant would go
 stale, as OpenClaw found. The origin uses no owner Credential, which `mcp-oauth` requires until a change allows
 it.
+
+A Workspace client set outlives a Run, and today the next Run of its Chat gets it as it is. A set that holds an
+owner connector is therefore stopped and started again without one when the origin of the next Run may not use
+it. The reverse already happens: a set without a connector starts again for a Run that may use one.
 
 That alone is not a boundary. A message to another Chat starts an `agent` Run, and a monitor starts an `owner`
 Run. Both use owner Credentials, and the second one can make schedules. So a scheduled Run can call neither
@@ -162,8 +171,9 @@ A schedule has no edit form. The owner asks the assistant to change it.
 - **T3. A runaway schedule.** → 15 minutes, 10 in a Chat, 50 for an owner, one live Run in a Chat, and the
   limits that each Run has.
 - **T4. The instruction in a log or a queue row.** → The cron job holds nothing. Errors name their kind.
-- **T5. A monitor that the owner armed earlier in the Chat.** → It wakes an `owner` Run with the scheduled turn
-  in its history. The threat model accepts that for messages today ([#2496](https://github.com/usestead/stead/issues/2496)).
+- **T5. A later Run of another origin in the same Chat.** → A monitor that the owner armed earlier, a message of
+  another Chat, or a job notice of an owner Run that waited longest starts it. It has the scheduled turn in its
+  history. The threat model accepts that for messages today ([#2496](https://github.com/usestead/stead/issues/2496)).
 
 ## Risks / Trade-offs
 
@@ -172,6 +182,7 @@ A schedule has no edit form. The owner asks the assistant to change it.
 - **A Chat whose Run waits for a quota blocks its schedules for days.** → The schedule fires one time after it.
 - **Two open stacks also have a migration with this parent.** → The one that merges later regenerates its
   snapshot.
+- **A schedule whose model came back waits up to 15 minutes.** → A resume clears the `problem`.
 - **A reminder can be a minute late.** → A shorter look costs more queries for no benefit that an owner sees.
 - **An operator who skips the provisioning step has schedules that never fire.** → The log at each start, the
   operator page, and "due since" in Settings.
