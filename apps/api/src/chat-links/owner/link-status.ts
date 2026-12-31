@@ -4,6 +4,8 @@ import {
   type PullRequestStatus,
   type PullRequestStatusDeps,
 } from '../../github/pull-request-status';
+import { parseMergeRequestLink } from '../../gitlab/merge-request-link';
+import { readMergeRequestStatuses } from '../../gitlab/merge-request-status';
 import {
   DEFAULT_PERMISSION_MODE,
   admitDerivedCall,
@@ -14,6 +16,8 @@ import type { WebFetchFailure } from '../../web/web-adapters';
 /** How long one API process serves a Chat's last status result. */
 export const STATUS_WINDOW_MS = 60_000;
 
+type Forge = 'GitHub' | 'GitLab';
+
 type StatusLink = Pick<ChatLink, 'id' | 'url' | 'linkKey'>;
 
 /** The statuses of one list, by link id. A link without one has no entry. */
@@ -23,9 +27,16 @@ export type LinkStatusDeps = Omit<
   PullRequestStatusDeps,
   'token' | 'onFailure'
 > & {
-  readonly token: string | undefined;
+  readonly githubToken: string | undefined;
+  /** The enabled `gitlab` web adapter's entry. Turning that adapter off also
+   *  stops the status of merge requests; its token is optional. */
+  readonly gitlab: { readonly token?: string } | undefined;
   /** Hears a failed request and how many admitted links it covered. */
-  readonly onFailure: (failure: WebFetchFailure, links: number) => void;
+  readonly onFailure: (
+    failure: WebFetchFailure,
+    links: number,
+    forge: Forge,
+  ) => void;
   /** Whether the operator offers `read` (the `artifactReadable` rule). */
   readonly readOffered: boolean;
 };
@@ -39,11 +50,12 @@ export type LinkStatusDeps = Omit<
 export function statusFailureLog(
   failure: WebFetchFailure,
   links: number,
+  forge: Forge,
 ): string {
   const status =
     failure.httpStatus === undefined ? '' : ` ${String(failure.httpStatus)}`;
 
-  return `Chat link status read failed for ${String(links)} link(s): ${failure.type}${status}.`;
+  return `Chat link status read failed for ${String(links)} ${forge} link(s): ${failure.type}${status}.`;
 }
 
 /** `read` admits the URL in `default` mode, whatever any Run of the Chat uses. */
@@ -60,44 +72,87 @@ function admits(
   );
 }
 
+/** One forge's statuses, in the order of its URLs. */
+type StatusRead = (
+  urls: ReadonlyArray<string>,
+) => Promise<ReadonlyArray<PullRequestStatus | undefined>>;
+
+/** How each forge reads its statuses, or nothing when it may send no request. */
+function statusReads(
+  deps: LinkStatusDeps,
+): Readonly<Record<Forge, StatusRead | undefined>> {
+  const { githubToken, gitlab } = deps;
+
+  return {
+    GitHub:
+      githubToken === undefined
+        ? undefined
+        : (urls) =>
+            readPullRequestStatuses(urls, {
+              ...deps,
+              token: githubToken,
+              onFailure: (failure) =>
+                deps.onFailure(failure, urls.length, 'GitHub'),
+            }),
+    GitLab:
+      gitlab === undefined
+        ? undefined
+        : (urls) =>
+            readMergeRequestStatuses(urls, {
+              ...deps,
+              token: gitlab.token,
+              onFailure: (failure, links) =>
+                deps.onFailure(failure, links, 'GitLab'),
+            }),
+  };
+}
+
 /**
  * The status of each link `read` admits, before the request for the stored
- * URL and its link key, and after it for the URL GitHub returns (chat-links
- * design D5). No token, no `read`, or no admitted link sends nothing.
+ * URL and its link key, and after it for the URL the forge returns
+ * (chat-links design D5). No `read` or no admitted link sends nothing, and one
+ * forge's failure keeps the other's statuses.
  */
 export async function readLinkStatuses(
   context: ToolContext,
   links: ReadonlyArray<StatusLink>,
   deps: LinkStatusDeps,
 ): Promise<LinkStatuses> {
-  const { token } = deps;
+  if (!deps.readOffered) return new Map();
 
-  if (token === undefined || !deps.readOffered) return new Map();
+  const admitted: Record<Forge, Array<StatusLink>> = { GitHub: [], GitLab: [] };
 
-  const admitted = links.filter((link) =>
-    admits(context, link.url, [link.linkKey]),
-  );
+  for (const link of links) {
+    if (!admits(context, link.url, [link.linkKey])) continue;
 
-  if (admitted.length === 0) return new Map();
+    admitted[
+      parseMergeRequestLink(link.url) === undefined ? 'GitHub' : 'GitLab'
+    ].push(link);
+  }
 
-  const statuses = await readPullRequestStatuses(
-    admitted.map(({ url }) => url),
-    {
-      ...deps,
-      token,
-      onFailure: (failure) => deps.onFailure(failure, admitted.length),
-    },
-  );
+  const reads = statusReads(deps);
 
-  return new Map(
-    admitted.flatMap((link, index) => {
-      const status = statuses[index];
+  const found = await Promise.all(
+    (['GitHub', 'GitLab'] as const).map(async (forge) => {
+      const forgeLinks = admitted[forge];
 
-      return status !== undefined && admits(context, status.url)
-        ? [[link.id, status] as const]
-        : [];
+      if (forgeLinks.length === 0) return [];
+
+      const statuses = await reads[forge]?.(
+        forgeLinks.map(({ url }) => url),
+      ).catch(() => undefined);
+
+      return forgeLinks.flatMap((link, index) => {
+        const status = statuses?.[index];
+
+        return status !== undefined && admits(context, status.url)
+          ? [[link.id, status] as const]
+          : [];
+      });
     }),
   );
+
+  return new Map(found.flat());
 }
 
 type WindowEntry = {

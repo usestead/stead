@@ -51,7 +51,7 @@ test("a linked pull request shows in the Changes section", async ({
   if (await showDetails.isVisible()) await showDetails.click();
 
   const row = page
-    .getByRole("list", { name: "Linked pull requests" })
+    .getByRole("list", { name: "Linked changes" })
     .getByRole("link", {
       name: "Pull request usestead/stead#7, opens in a new tab",
     });

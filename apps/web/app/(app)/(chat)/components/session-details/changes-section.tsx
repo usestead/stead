@@ -41,21 +41,29 @@ import {
   useRemoveChatLink,
 } from "@/lib/services/chat-links/queries";
 import {
-  parsePullRequestUrl,
-  pullRequestReference,
-} from "@/lib/services/chat-links/pull-request-url";
+  changeReference,
+  parseChangeUrl,
+} from "@/lib/services/chat-links/change-url";
 
 import { JobsLoadError } from "./job-display";
-import { LinkPullRequestItem } from "./link-pull-request";
+import { LinkChangeItem } from "./link-change";
 import type { SectionView } from "./section-list";
 
-function changesSummary(count: number): string {
-  if (count === 0) return "No pull requests";
+/** The number of links, by the word of their forge when they share one. */
+function changesSummary(links: ReadonlyArray<ChatLinkResponse>): string {
+  if (links.length === 0) return "None linked";
 
-  return count === 1 ? "1 pull request" : `${String(count)} pull requests`;
+  const [kind, ...others] = new Set(links.map(({ url }) => changeKind(url)));
+  const noun = others.length === 0 ? kind : "change";
+
+  return `${String(links.length)} ${noun}${links.length === 1 ? "" : "s"}`;
 }
 
-/** The Changes section: the Chat's linked pull requests. */
+function changeKind(url: string) {
+  return parseChangeUrl(url)?.kind ?? "pull request";
+}
+
+/** The Changes section: the Chat's linked pull requests and merge requests. */
 export function useChangesSection(
   chatId: string,
   enabled: boolean,
@@ -70,7 +78,7 @@ export function useChangesSection(
 
   return {
     title: "Changes",
-    summary: changesSummary(items.length),
+    summary: changesSummary(items),
     content: (
       <ChangesSectionView
         key={chatId}
@@ -107,7 +115,7 @@ export interface ChangesSectionViewProps {
   adding?: boolean;
   /** The server's sentence for the last failed add. */
   addError?: string;
-  /** Adds a pull request URL; `onAdded` closes the field once it is linked. */
+  /** Adds a URL; `onAdded` closes the field once it is linked. */
   onAdd: (url: string, onAdded: () => void) => void;
   removingId?: string;
   /** The server's sentence for the last failed remove. */
@@ -115,7 +123,7 @@ export interface ChangesSectionViewProps {
   onRemove: (linkId: string) => void;
 }
 
-/** The linked pull requests, each with its unlink control, then the row that links another. */
+/** The linked changes, each with its unlink control, then the row that links another. */
 export function ChangesSectionView({
   links,
   loading = false,
@@ -130,7 +138,7 @@ export function ChangesSectionView({
       <JobsLoadError
         error={error}
         onRetry={onRetry}
-        label="Pull requests could not be loaded"
+        label="Linked changes could not be loaded"
       />
     );
   }
@@ -144,7 +152,7 @@ function LinkList({
 }: Omit<ChangesSectionViewProps, "loading" | "error" | "onRetry">) {
   return (
     <div className="flex flex-col gap-1 pb-1">
-      <SidebarMenu aria-label="Linked pull requests">
+      <SidebarMenu aria-label="Linked changes">
         {links.map((link) => (
           <LinkRow
             key={link.id}
@@ -153,7 +161,7 @@ function LinkList({
             onRemove={controls.onRemove}
           />
         ))}
-        <LinkPullRequestItem
+        <LinkChangeItem
           adding={controls.adding ?? false}
           addError={controls.addError}
           onAdd={controls.onAdd}
@@ -173,7 +181,7 @@ function ChangesLoading() {
   return (
     <output
       className="flex flex-col gap-1 pb-1"
-      aria-label="Loading pull requests"
+      aria-label="Loading linked changes"
     >
       <SkeletonRow wide />
       <SkeletonRow />
@@ -198,8 +206,8 @@ function SkeletonRow({ wide = false }: { wide?: boolean }) {
 }
 
 /**
- * One linked pull request, in the chat list's row shape: the whole row opens
- * the pull request, and Unlink appears in flow on hover or keyboard focus.
+ * One linked change, in the chat list's row shape: the whole row opens its
+ * page on the forge, and Unlink appears in flow on hover or keyboard focus.
  */
 function LinkRow({
   link,
@@ -240,21 +248,27 @@ function pullRequestState({
   return isDraft ? "draft" : "open";
 }
 
-/** GitHub's short reference, from the URL the API stored. */
-function linkReference({ url, number }: ChatLinkResponse): string {
-  const pullRequest = parsePullRequestUrl(url);
+/** The forge's full reference, from the URL the API stored. */
+function linkReference(link: ChatLinkResponse): string {
+  const change = parseChangeUrl(link.url);
 
-  return pullRequest ? pullRequestReference(pullRequest) : `#${String(number)}`;
+  return change ? changeReference(change) : shortReference(link);
+}
+
+/** `#7` for a pull request, `!7` for a merge request. */
+function shortReference({ url, number }: ChatLinkResponse): string {
+  return parseChangeUrl(url)?.shortReference ?? `#${String(number)}`;
 }
 
 /** The row's name: the state and the title, or the reference without status. */
 function linkName(link: ChatLinkResponse): string {
-  const { status, number } = link;
+  const { status } = link;
+  const kind = changeKind(link.url);
 
   const subject =
     status === null
-      ? `Pull request ${linkReference(link)}`
-      : `${PULL_REQUEST_STATES[pullRequestState(status)].label} pull request #${String(number)}: ${status.title}`;
+      ? `${kind === "merge request" ? "Merge request" : "Pull request"} ${linkReference(link)}`
+      : `${PULL_REQUEST_STATES[pullRequestState(status)].label} ${kind} ${shortReference(link)}: ${status.title}`;
 
   return `${subject}, opens in a new tab`;
 }
@@ -285,7 +299,7 @@ function LinkRowAnchor({ link }: { link: ChatLinkResponse }) {
         <UnreadLinkText link={link} />
       ) : (
         <StatusLinkText
-          number={link.number}
+          reference={shortReference(link)}
           status={link.status}
           detailsId={detailsId}
         />
@@ -302,11 +316,11 @@ const STATE_ICON_CLASS = "mt-0.5 self-start text-muted-foreground";
  * the CI rollup. The title is author-controlled, so it renders as a text node.
  */
 function StatusLinkText({
-  number,
+  reference,
   status,
   detailsId,
 }: {
-  number: number;
+  reference: string;
   status: ChatLinkStatusResponse;
   detailsId: string;
 }) {
@@ -326,7 +340,7 @@ function StatusLinkText({
           id={detailsId}
           className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
         >
-          <span className="shrink-0">#{number}</span>
+          <span className="shrink-0">{reference}</span>
           <span aria-hidden="true">·</span>
           <LineCounts
             additions={status.additions}
@@ -412,24 +426,20 @@ function CiMark({ ci }: { ci: ChatLinkCiResponse }) {
 }
 
 /**
- * A link without status: GitHub's short reference stands in for the title,
+ * A link without status: the forge's short reference stands in for the title,
  * and the URL, of which a row shows only the start, sits below it. A long
  * repository name fades; the number after it stays whole, as a badge does.
  */
 function UnreadLinkText({ link }: { link: ChatLinkResponse }) {
-  const pullRequest = parsePullRequestUrl(link.url);
+  const change = parseChangeUrl(link.url);
 
   return (
     <>
       <GitPullRequestIcon aria-hidden="true" className={STATE_ICON_CLASS} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0">
-          {pullRequest && (
-            <SidebarRowTitle
-              text={`${pullRequest.owner}/${pullRequest.repo}`}
-            />
-          )}
-          <span className="shrink-0">#{link.number}</span>
+          {change && <SidebarRowTitle text={change.repository} />}
+          <span className="shrink-0">{shortReference(link)}</span>
         </span>
         <span className="truncate text-xs text-muted-foreground">
           {link.url.replace(/^https:\/\//u, "")}
@@ -460,7 +470,7 @@ function UnlinkButton({
               size="icon-xs"
               // Inside the reveal's track, so the gap collapses with it.
               className="ml-1"
-              aria-label={`Unlink #${String(link.number)}`}
+              aria-label={`Unlink ${shortReference(link)}`}
               disabled={removing}
               onClick={() => onRemove(link.id)}
             />

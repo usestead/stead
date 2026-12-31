@@ -69,3 +69,48 @@ it("keeps a failed add in the Chat where it happened", async () => {
   expect(viewProps(result.current).addError).toBeUndefined();
   expect(viewProps(result.current).adding).toBe(false);
 });
+
+it.each([
+  [[], "None linked"],
+  [["https://github.com/o/r/pull/7"], "1 pull request"],
+  [
+    [
+      "https://gitlab.com/g/p/-/merge_requests/7",
+      "https://gitlab.com/g/p/-/merge_requests/8",
+    ],
+    "2 merge requests",
+  ],
+  [
+    [
+      "https://github.com/o/r/pull/7",
+      "https://gitlab.com/g/p/-/merge_requests/7",
+    ],
+    "2 changes",
+  ],
+])("sums up the links %j as %s", async (urls, summary) => {
+  fetchMock.mockImplementation(async () =>
+    jsonResponse({
+      items: urls.map((url, index) => ({
+        id: `link-${String(index)}`,
+        url,
+        number: 7,
+        origin: "owner",
+        createdAt: "2026-12-31T00:00:00.000Z",
+        status: null,
+      })),
+    }),
+  );
+
+  const queryClient = new QueryClient();
+
+  const { result } = renderHook(() => useChangesSection("chat-a", true), {
+    wrapper: ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+
+  await waitFor(() => {
+    expect(viewProps(result.current).loading).toBe(false);
+  });
+  expect(result.current.summary).toBe(summary);
+});

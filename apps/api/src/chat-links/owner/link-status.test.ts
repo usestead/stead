@@ -1,6 +1,7 @@
 import { bindOwnerRunner } from '../../db/tenant-db.service';
 import { INSTALLATION_CREDENTIAL_KEY } from '../../github/api/client';
 import { githubBackoff } from '../../github/rate-limit/backoff';
+import { gitlabBackoff } from '../../gitlab/api/client';
 import {
   pullRequestNode,
   scriptedGithubApi,
@@ -78,11 +79,17 @@ function setup(
     respond?: (call: GraphqlCall) => ApiReply;
     readGroup?: ToolPermissionMap[string];
     token?: string;
+    gitlab?: { readonly token?: string };
     readOffered?: boolean;
   } = {},
 ) {
   const api = scriptedGithubApi(options.respond ?? answer);
-  const failures: Array<{ failure: WebFetchFailure; links: number }> = [];
+
+  const failures: Array<{
+    failure: WebFetchFailure;
+    links: number;
+    forge: string;
+  }> = [];
 
   const permissionPolicy = compileToolPermissionMap(
     { read: options.readGroup ?? { allow: true } },
@@ -100,12 +107,14 @@ function setup(
   };
 
   const deps: LinkStatusDeps = {
-    token: 'token' in options ? options.token : 'secret',
+    githubToken: 'token' in options ? options.token : 'secret',
+    gitlab: options.gitlab,
     readOffered: options.readOffered ?? true,
     userAgent: 'test',
     permissionPolicy,
     createFetch: api.createFetch,
-    onFailure: (failure, links) => failures.push({ failure, links }),
+    onFailure: (failure, links, forge) =>
+      failures.push({ failure, links, forge }),
   };
 
   return {
@@ -339,6 +348,103 @@ describe('readLinkStatuses', () => {
   });
 });
 
+describe('merge request links', () => {
+  const MR = 'https://gitlab.com/g/p/-/merge_requests/7';
+  const mergeRequest = { id: 'mr-7', url: MR, linkKey: MR };
+
+  const project = (webUrl = MR) => ({
+    p0: {
+      mergeRequests: {
+        nodes: [
+          {
+            iid: '7',
+            title: 'Merge me',
+            webUrl,
+            state: 'opened',
+            draft: false,
+            diffStatsSummary: { additions: 1, deletions: 2 },
+            headPipeline: null,
+          },
+        ],
+      },
+    },
+  });
+
+  const both = (call: GraphqlCall): ApiReply =>
+    'o0' in call.variables ? answer(call) : { data: project() };
+
+  afterEach(() => {
+    gitlabBackoff.reset();
+  });
+
+  it('reads both forges and keeps each link with its own status', async () => {
+    const { api, read } = setup({ respond: both, gitlab: {} });
+    const statuses = await read([mergeRequest, link(8)]);
+
+    expect(statuses.get('mr-7')?.title).toBe('Merge me');
+    expect(statuses.get('link-8')?.title).toBe('Title 8');
+    expect(api.calls).toHaveLength(2);
+  });
+
+  it('needs no token of either forge', async () => {
+    const { read } = setup({ respond: both, gitlab: {}, token: undefined });
+    const statuses = await read([mergeRequest, link(8)]);
+
+    expect([...statuses.keys()]).toEqual(['mr-7']);
+  });
+
+  it('sends nothing while the gitlab adapter is off', async () => {
+    const { api, read } = setup({ respond: both });
+
+    expect((await read([mergeRequest])).size).toBe(0);
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('keeps the pull requests when GitLab fails', async () => {
+    const { failures, read } = setup({
+      gitlab: {},
+      respond: (call) =>
+        'o0' in call.variables
+          ? answer(call)
+          : { type: 'http_status', message: 'HTTP 503', httpStatus: 503 },
+    });
+
+    expect([...(await read([mergeRequest, link(8)])).keys()]).toEqual([
+      'link-8',
+    ]);
+    expect(failures).toMatchObject([{ links: 1, forge: 'GitLab' }]);
+  });
+
+  it('sends nothing for a merge request that read rejects', async () => {
+    const { api, read } = setup({
+      respond: both,
+      gitlab: {},
+      readGroup: {
+        allow: true,
+        reject: [{ field: 'path', regex: '^https://gitlab\\.com/g/' }],
+      },
+    });
+
+    expect((await read([mergeRequest])).size).toBe(0);
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('hides a merge request whose returned URL read rejects', async () => {
+    const { read } = setup({
+      respond: () => ({
+        data: project('https://gitlab.com/secret/p/-/merge_requests/7'),
+      }),
+      gitlab: {},
+      readGroup: {
+        allow: true,
+        reject: [{ field: 'path', regex: '^https://gitlab\\.com/secret/' }],
+      },
+    });
+
+    expect((await read([mergeRequest])).size).toBe(0);
+  });
+});
+
 describe('statusFailureLog', () => {
   it('names the failure class and status and leaves out upstream text', () => {
     const line = statusFailureLog(
@@ -350,10 +456,11 @@ describe('statusFailureLog', () => {
         rejectedUrl: 'https://api.github.com/private/path',
       },
       3,
+      'GitHub',
     );
 
     expect(line).toBe(
-      'Chat link status read failed for 3 link(s): http_status 429.',
+      'Chat link status read failed for 3 GitHub link(s): http_status 429.',
     );
     expect(line).not.toContain('upstream-text');
     expect(line).not.toContain('ghp_leaked');
@@ -365,8 +472,9 @@ describe('statusFailureLog', () => {
       statusFailureLog(
         { type: 'parse', message: 'The GitHub GraphQL response had no data.' },
         1,
+        'GitLab',
       ),
-    ).toBe('Chat link status read failed for 1 link(s): parse.');
+    ).toBe('Chat link status read failed for 1 GitLab link(s): parse.');
   });
 });
 

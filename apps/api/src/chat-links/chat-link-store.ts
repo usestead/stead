@@ -12,7 +12,7 @@ type ChatLinkScope = {
 };
 
 /** A parsed link: the first-add spelling and its link key. */
-type ChatLinkTarget = {
+export type ChatLinkTarget = {
   readonly url: string;
   readonly linkKey: string;
 };

@@ -70,7 +70,7 @@ export class ChatLinksController {
   })
   @ApiBadRequestResponse({ description: 'Malformed id or body' })
   @ApiUnprocessableEntityResponse({
-    description: 'Not a pull request URL (`invalid_path`)',
+    description: 'Not a pull request or merge request URL (`invalid_path`)',
   })
   @ApiConflictResponse({
     description:

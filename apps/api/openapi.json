@@ -3817,7 +3817,7 @@
             "description": "The request body is larger than the server accepts."
           },
           "422": {
-            "description": "Not a pull request URL (`invalid_path`)"
+            "description": "Not a pull request or merge request URL (`invalid_path`)"
           }
         },
         "security": [
@@ -10108,7 +10108,7 @@
           },
           "total": {
             "type": "number",
-            "description": "Check runs and status contexts of the head."
+            "description": "The checks or pipeline jobs of the head that run."
           },
           "passed": {
             "type": "number",
@@ -10182,7 +10182,7 @@
           },
           "status": {
             "nullable": true,
-            "description": "Null without a GitHub token, without `read`, when `read` refuses the URL, or when GitHub returned no pull request.",
+            "description": "Null without `read`, when `read` refuses the URL, or when the forge returned nothing. A pull request also needs the GitHub token, and a merge request the `gitlab` web adapter.",
             "type": "object",
             "allOf": [
               {
@@ -10214,7 +10214,7 @@
             "minLength": 1,
             "maxLength": 2048,
             "example": "https://github.com/usestead/stead/pull/7",
-            "description": "A pull request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`."
+            "description": "A GitHub pull request or GitLab merge request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`."
           }
         },
         "required": ["url"],

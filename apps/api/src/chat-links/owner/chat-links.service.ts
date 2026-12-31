@@ -14,7 +14,6 @@ import {
   bindOwnerRunner,
   type TenantRunner,
 } from '../../db/tenant-db.service';
-import { parsePullRequestLink } from '../../github/pull-request-link';
 import { configuredCredentials } from '../../instance-config/configured-credentials';
 import {
   InstanceConfigService,
@@ -26,11 +25,13 @@ import type { CompiledPolicy } from '../../tools/permissions';
 import type { ToolContext } from '../../tools/types';
 import { createApiFetch } from '../../web/api-fetch';
 import { ChatLinkStore } from '../chat-link-store';
+import { parseChatLinkTarget } from '../chat-link-target';
 import type { ChatLinkResponse } from '../dto/chat-links.dto';
 import {
   LinkStatusWindow,
   readLinkStatuses,
   statusFailureLog,
+  type LinkStatusDeps,
 } from './link-status';
 
 type Scope = { readonly chatId: string; readonly ownerUserId: string };
@@ -39,7 +40,8 @@ const refusals = {
   invalid_path: () =>
     new UnprocessableEntityException({
       statusCode: 422,
-      message: 'Only a GitHub pull request URL can be linked.',
+      message:
+        'Only a GitHub pull request or GitLab merge request URL can be linked.',
       code: 'invalid_path',
     }),
   limit: () =>
@@ -107,15 +109,7 @@ export class ChatLinksService {
     if (links === undefined) throw refusals.not_found();
 
     const statuses = await this.window.statuses(scope.chatId, links, () =>
-      readLinkStatuses(this.context(scope), links, {
-        token: this.config.config.github.token,
-        readOffered: this.config.config.tools.allowed.includes('read'),
-        userAgent: this.config.productUserAgent,
-        permissionPolicy: this.policy,
-        createFetch: createApiFetch,
-        onFailure: (failure, admitted) =>
-          this.logger.warn(statusFailureLog(failure, admitted)),
-      }),
+      readLinkStatuses(this.context(scope), links, this.statusDeps()),
     );
 
     return links.map((link) => {
@@ -142,7 +136,7 @@ export class ChatLinksService {
     scope: Scope,
     url: string,
   ): Promise<{ created: boolean; link: ChatLinkResponse }> {
-    const target = parsePullRequestLink(url);
+    const target = parseChatLinkTarget(url);
 
     if (target === undefined) throw refusals.invalid_path();
 
@@ -171,6 +165,21 @@ export class ChatLinksService {
     );
 
     if (!('link' in result)) throw refusals[result.status]();
+  }
+
+  private statusDeps(): LinkStatusDeps {
+    const { github, tools } = this.config.config;
+
+    return {
+      githubToken: github.token,
+      gitlab: tools.webAdapters.find((adapter) => adapter.use === 'gitlab'),
+      readOffered: tools.allowed.includes('read'),
+      userAgent: this.config.productUserAgent,
+      permissionPolicy: this.policy,
+      createFetch: createApiFetch,
+      onFailure: (failure, admitted, forge) =>
+        this.logger.warn(statusFailureLog(failure, admitted, forge)),
+    };
   }
 
   /** An ownerless context for the Chat, as the monitor source builds one. */

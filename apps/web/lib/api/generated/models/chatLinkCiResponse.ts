@@ -9,7 +9,7 @@
 export interface ChatLinkCiResponse {
   /** The CI rollup state. */
   state: string;
-  /** Check runs and status contexts of the head. */
+  /** The checks or pipeline jobs of the head that run. */
   total: number;
   /** The checks among them that passed. */
   passed: number;
