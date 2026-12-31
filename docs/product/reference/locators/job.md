@@ -66,10 +66,22 @@ locator, and one `<name>: <value>` line follows for each field:
 | `exit_code`         | the exit code, when the job has one                                   |
 | `signal`            | the signal that ended the work, when there is one                     |
 | `truncated`         | the outputs that the byte bound cut                                   |
-| `outcome`           | `unknown` for a `lost` job                                            |
+| `outcome`           | `unknown` with the cause, for a `lost` job                            |
 | `artifact`          | the `artifact://` locator, when the output is stored as one           |
 
-A daemon reports a job `lost` when the process did not survive daemon restart.
+A job survives a restart of the Machine daemon. Its
+[job supervisor](../../glossary.md) keeps recording, and the next daemon reports
+the real result. A job is `lost` when no one can know its result, and `outcome`
+names one of these causes:
+
+| Cause                                                   | Meaning                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------ |
+| `the Machine rebooted`                                  | the Machine restarted before the job ended                   |
+| `the stop was not proved`                               | a process of the job survived the stop                       |
+| `the Machine daemon restarted`                          | a daemon from before the job supervisors ran the job         |
+| `the job ended without a result, for an unknown reason` | the job supervisor was killed, and the command can still run |
+
+`outcome` then says to check the environment before the command runs again.
 A read finds this state and settles the job before it answers. Output retained
 by the daemon stays readable while the job runs. If the daemon cannot return
 output, the read says `output unavailable right now`. The hub stores settled

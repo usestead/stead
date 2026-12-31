@@ -137,7 +137,9 @@ owners. A stop thus reaches the process group, as
 ## Risks / Trade-offs
 
 - **One more process for each job,** also for a short foreground command. The binary starts in about 1.2 ms, and
-  its peak was 14 MB as measured today. The tasks measure the real supervisor.
+  its peak was 14 MB as measured today. The real supervisor, measured with a debug build on WSL2: 4.1 ms from its
+  start to its answer, where `setsid bash` starts in 0.7 ms. A run of `true` takes 11.2 ms instead of 2.9 ms. The
+  supervisor has one thread and 13 MB resident, of which 1.6 MB is not backed by the binary.
 - **A manager that ends the whole control group** ends the supervisor too: a container, a `systemd` service with
   the default `KillMode`, or a login session with `KillUserProcesses`. The job is then `lost`. The operator page
   names the settings.

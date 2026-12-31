@@ -207,6 +207,9 @@ tool execution crosses to a Machine.
   confine what a process can reach.
 - The host Machine daemon gets only a base environment, so a Workspace
   declaration cannot read a worker-only variable by name.
+- A job supervisor receives the command and its environment through a pipe.
+  Neither is in its arguments, and the environment is in no file. The job
+  directory is open to the Machine's OS user only.
 
 Owned by [Machines](operator/machines.md#threats) and the
 [`remote-machines`](../../openspec/specs/remote-machines/spec.md) and
@@ -550,6 +553,12 @@ the detail.
   ([#2496](https://github.com/usestead/stead/issues/2496)).
 - **Entering a writable Workspace equals code execution.** Any tool that can
   write a repository's `.mcp.json` can start a server on the next entry.
+- **A command outlives the daemon that started it.** The end of a Machine
+  daemon does not end its jobs. A stop reaches the process group of the
+  command, so a process that left the group survives it. When a job supervisor
+  is killed, its command can go on without a lifetime.
+- **A process of the same OS user can change a job.** It can stop the job through
+  the job directory or a signal, and it can write a false result or output there.
 - **The host daemon runs as the worker's OS user** unless the operator runs it
   as a separate user. It can read files and process environments that user
   can read.

@@ -421,9 +421,42 @@ job_output_bytes = 67108864
 `max_running_jobs` refuses a new job with `limit_reached` while that many jobs
 run. It protects against a Run that starts commands in a loop; it does not
 control load. `job_output_bytes` is the most each output stream of a job writes
-to disk. Past the cap, the daemon stops recording that stream and the command
+to disk. Past the cap, Stead stops recording that stream and the command
 keeps running. **Breaking:** `tools.bash.maxProcesses` is removed from
 installation configuration, and an existing config with that key fails startup.
+
+## What ends a job
+
+Each job runs under a [job supervisor](../glossary.md), a second process of the
+`stead-machine` binary. The supervisor starts the command, records its output,
+enforces its lifetime, and writes its result. A daemon that stops, crashes, or
+is replaced leaves its jobs running, and the next daemon takes them over. Jobs
+from before a restart count toward `max_running_jobs`.
+
+To end a job, stop it in Stead. Stopping the daemon does not.
+
+A manager that ends every process around the daemon ends the supervisors too.
+The jobs are then `lost`. Check these settings on each box:
+
+- **A container.** Its stop ends every process in it. Let jobs finish before you
+  stop or replace the container.
+- **A `systemd` service.** The default `KillMode=control-group` ends every process
+  of the unit at a stop or a restart. Set `KillMode=process`. The default
+  `OOMPolicy=stop` stops the whole unit when the kernel kills one command for
+  its memory. Set `OOMPolicy=continue`.
+- **A login session.** `KillUserProcesses=yes` in `logind.conf` ends the daemon
+  and its jobs when the user logs out. Set it to `no`, its upstream default, or run
+  the daemon as a service.
+
+A restart of the box ends every job.
+
+When only the supervisor is killed, the job is `lost` for an unknown reason and
+its command can still run. Look for its processes before you start the command
+again. The daemon does not kill them, because another process can have their
+process group id by then.
+
+`stead-machine supervise-job <job directory>` in the process list is one
+supervisor. The path ends with the job id that the daemon uses.
 
 ## Permissions
 

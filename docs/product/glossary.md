@@ -282,6 +282,12 @@ Work started by a tool call that outlives that call, owned by its Chat and
 addressed by a `job://` locator.
 _Avoid_: job (unqualified, where a queue job could be meant), task, process
 
+**Job supervisor**:
+The process on a Machine that runs one `bash` job: it starts the command,
+records its output, enforces its lifetime, and writes its result. It ends with
+its job, not with the Machine daemon.
+_Avoid_: runner, watcher, shim
+
 **Job state**:
 Where a background job is: `running`, or settled as `succeeded`, `failed`,
 `cancelled`, `timed_out`, or `lost`. A settled job never changes.
