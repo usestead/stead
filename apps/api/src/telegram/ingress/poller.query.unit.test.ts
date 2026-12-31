@@ -1,4 +1,5 @@
 import { ConflictException, Logger } from '@nestjs/common';
+import * as Sentry from '@sentry/nestjs';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
@@ -15,6 +16,7 @@ import {
 import { TenantDbService, type Db } from '../../db/tenant-db.service';
 import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
 import { startMigratedPostgres } from '../../testing/migrated-postgres';
+import { requestsUnderSentry } from '../../testing/sentry-requests';
 import {
   startTelegramBotApi,
   TELEGRAM_BOT_ID,
@@ -760,6 +762,34 @@ describe('the poll chain', () => {
     // One process reads the name one time.
     api.refuse('getMe', { status: 401 });
     expect(await poller.poll()).toBe(0);
+  });
+
+  it('goes on within five minutes after a process stops in a poll', () => {
+    // The queue looks for expired jobs each minute, and the cron runs each
+    // minute, as the last test of this group asserts.
+    const { expireInSeconds = Infinity } = TELEGRAM_POLL_QUEUE.options ?? {};
+
+    expect(expireInSeconds + 60 + 60).toBeLessThanOrEqual(300);
+  });
+
+  it('gives each update a trace of its own, and the poll none', async () => {
+    const { poller } = makePoller();
+    await poller.poll();
+    api.receive(newAccount(), { text: '/start' });
+    const name = `process ${TELEGRAM_POLL_QUEUE.name}`;
+
+    const reported = await requestsUnderSentry(() =>
+      Sentry.startSpan(
+        { name, forceTransaction: true, parentSpan: null },
+        async () => {
+          await poller.poll();
+        },
+      ),
+    );
+
+    expect(reported).toContain('"transaction":"handle telegram update"');
+    expect(reported).toContain('"value":"telegram.update"');
+    expect(reported).not.toContain(name);
   });
 
   it('starts at once and enqueues one successor for its own bot, also after an error', async () => {
