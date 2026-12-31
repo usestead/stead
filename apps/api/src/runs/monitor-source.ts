@@ -27,7 +27,8 @@ export type MonitorAttachmentFailure =
   | 'unavailable'
   | 'permission_denied'
   | 'source_changed'
-  | 'pr_closed';
+  | 'pr_closed'
+  | 'not_allowed';
 
 export type AttachMonitor = (
   context: ToolContext,

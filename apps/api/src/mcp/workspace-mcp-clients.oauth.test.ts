@@ -734,6 +734,27 @@ describe('WorkspaceMcpClients with a Workspace entry that turns OAuth on', () =>
     expect(sent.every(({ auth }) => auth === null)).toBe(true);
   });
 
+  it('A scheduled Run does not get a set that a Run of the owner still connects', async () => {
+    const { clients, repository, bindings, hubConfigs } = await setup({
+      delayedHub: true,
+    });
+
+    await seedOwnerGrant(repository, OWNER);
+    bindings.push(binding());
+
+    // The Run of the owner ends while its set connects.
+    const connecting = clients.startForChat(KEY, SCOPE);
+    await vi.waitFor(() => expect(hubConfigs).toHaveLength(1), { interval: 1 });
+    await clients.startForChat(KEY, { ...SCOPE, origin: 'schedule' });
+    await connecting;
+
+    const state = clients.stateForKey(KEY);
+    expect(state && serverState(state, 'docs')).toMatchObject({
+      state: 'unavailable',
+      reason: 'auth',
+    });
+  });
+
   it('A Run of the owner after a scheduled one gets the server again', async () => {
     const { clients, repository, bindings } = await setup({ fakeHub: true });
     await seedOwnerGrant(repository, OWNER);

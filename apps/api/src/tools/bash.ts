@@ -106,6 +106,10 @@ export const bashTool: Tool<BashInput> = hostCapabilityTool({
     if (input.monitor === true && input.async !== true)
       return bashMonitorRefusal('requires-async');
 
+    // Its progress would start a Run of the owner's origin (scheduled-runs D7).
+    if (input.monitor === true && context.jobSettings?.origin === 'schedule')
+      return bashMonitorRefusal('not-allowed');
+
     const routed = bashTarget(context, input);
 
     if ('status' in routed) return routed;

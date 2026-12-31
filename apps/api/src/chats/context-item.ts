@@ -48,7 +48,8 @@ export type ContextItemForm = (typeof CONTEXT_ITEM_FORMS)[number];
  * - 100s: markers that explain why the previous response stopped. An
  *   interrupt's notice leads its delivered message; a provider failure follows
  *   it and precedes job settlement notices.
- * - 200s: settlement, a message from another Chat, and the continuation,
+ * - 200s: settlement, a message from another Chat, a due schedule, and the
+ *   continuation,
  *   ahead of every other state item.
  * - 300s: the switch that names the model making the attempt, then a
  *   Regenerate's disclosure of the calls it discarded, which says what the new
@@ -69,6 +70,7 @@ export const CONTEXT_ITEM_RAIL = [
   { id: 'job', order: 200 },
   { id: 'monitor', order: 205 },
   { id: 'chat-message', order: 207 },
+  { id: 'schedule', order: 208 },
   { id: 'compaction', order: 210 },
   { id: 'effective-context-change', order: 300 },
   { id: 'regenerate', order: 310 },

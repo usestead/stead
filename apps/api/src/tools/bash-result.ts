@@ -113,6 +113,7 @@ const NO_OUTPUT = '(no output)';
 
 const monitorRefusalType = {
   'requires-async': 'invalid_input',
+  'not-allowed': 'not_allowed',
   denied: 'permission_denied',
   unavailable: 'executor_unavailable',
   'not-reserved': 'executor_unavailable',
@@ -120,6 +121,7 @@ const monitorRefusalType = {
 
 const renderMonitorRefusal = loadPackagedTemplate<{
   requiresAsync: boolean;
+  notAllowed: boolean;
   denied: boolean;
   unavailable: boolean;
 }>(__dirname, 'bash-monitor-refusal');
@@ -132,6 +134,7 @@ export function bashMonitorRefusal(
     type: monitorRefusalType[reason],
     message: renderMonitorRefusal({
       requiresAsync: reason === 'requires-async',
+      notAllowed: reason === 'not-allowed',
       denied: reason === 'denied',
       unavailable: reason === 'unavailable',
     }),

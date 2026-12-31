@@ -41,6 +41,7 @@ export const monitorTool: Tool<MonitorInput> = {
         permission_denied: type === 'permission_denied',
         source_changed: type === 'source_changed',
         pr_closed: type === 'pr_closed',
+        not_allowed: type === 'not_allowed',
       }),
     };
   },
