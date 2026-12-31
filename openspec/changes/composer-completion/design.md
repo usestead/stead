@@ -90,13 +90,12 @@ diagnostics, and unavailable entries. The composer needs none of them, and it st
 ### D4. The API lists the commands
 
 `GET /api/v1/commands` returns `items` with `name`, `argument`, `description`, and `origin`. The parser of the
-message route reads its names from the same table, so a listed command and a recognized one cannot differ. With
-`chatId` it holds the commands of that Chat. `origin` is `built-in` for both commands of today.
+message route reads its names from the same table, so a listed command and a recognized one cannot differ. `origin` is `built-in` for both commands of today. The list is the same for each Chat. The client reads it when the Chat opens and not at the first `/`, because Enter on a part of a name sends it while there is no list.
 
 The first version of this design made the commands a constant of the web client, because there were two. Leo
 rejected that in his review: plugins will add commands ([#1489](https://github.com/usestead/stead/issues/1489)),
 and a list that is compiled into the client cannot hold them. The result of a command has the same limit
-today. A client that does not know the command of a result shows the text that the API sends with it.
+today. A client that does not know the command of a result says only that the command completed.
 
 The list holds commands only when a send would run them: the Chat exists, it is not archived, and the draft has
 no attachment.
@@ -141,12 +140,12 @@ does not open it. The handler marks the event as handled, so the shortcuts of th
 `complete`. The commands and the skills are short lists that the client filters. A Workspace can hold 100,000
 paths, so the server must filter them. A common route would need both modes and would wait for the slowest source.
 
-- **Query.** Without a query it lists the root. A query that ends with `/` lists that directory. Another one
-  matches a part of a name, at any depth below the directory that it names. The letter case has no meaning.
+- **Query.** Without a query it lists the root. A query that ends with `/` lists that directory. Another one searches at any depth below the directory that it names. The search is fuzzy: `chattr` finds `chat-transcript.tsx`. The letter case has no meaning.
 - **One walk.** The daemon matches a pattern with its case and knows no letter classes. The route therefore asks
   once for all paths, keeps them for 30 seconds for that Chat and Workspace root, and filters them itself. A key
   then costs no call to the Machine. The process keeps the paths of at most 20 Chats.
-- **Order.** The start of a name comes first, then a shorter path, then the name. The list has at most 50
+- **Matching.** `fuzzysort` compares the name of the file and then its path, and its score gives the order. In a probe over the 6,600 files of this repository it put the expected file first for 8 of 9 queries, in at most 13 ms. Over the path alone it did not find `chat-transcript.tsx` for `chattranscript`, `ufuzzy` found 4 of the 9, and `fzf` took up to 192 ms. A typo finds nothing. An index in the daemon with [fff](https://github.com/dmtrKovalenko/fff) can solve that later ([#2560](https://github.com/usestead/stead/issues/2560)).
+- **Size.** The list has at most 50
   entries, and it says when there are more.
 - **Bounds.** A walk ends after 50,000 entries or 5 seconds, which are the limits of the daemon, and the result
   then is not complete. This repository has 8,800 entries. The walk policy skips what `.gitignore` excludes. The
