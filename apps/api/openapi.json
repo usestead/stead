@@ -8663,10 +8663,6 @@
             "type": "string",
             "nullable": true
           },
-          "subagent": {
-            "type": "boolean",
-            "description": "Whether the Chat is a subagent of another."
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -8706,7 +8702,6 @@
           "runId",
           "chatId",
           "chatTitle",
-          "subagent",
           "status",
           "createdAt",
           "quotaWait"
@@ -9589,10 +9584,9 @@
             "type": "string",
             "enum": ["turn", "compaction"]
           },
-          "origin": {
-            "type": "string",
-            "enum": ["owner", "agent"],
-            "description": "What started the Run: the owner, or a Chat-to-Chat message of another Run."
+          "delegated": {
+            "type": "boolean",
+            "description": "Whether the Run is work of a subagent that the owner did not start. Its result goes to the Chat that created the subagent."
           },
           "selector": {
             "type": "string",
@@ -9664,7 +9658,7 @@
           "chatId",
           "messageId",
           "kind",
-          "origin",
+          "delegated",
           "selector",
           "modelId",
           "permissionMode",

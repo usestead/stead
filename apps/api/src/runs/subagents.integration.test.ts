@@ -14,6 +14,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { ChatReadRepository } from '../chats/chat-read-repository';
 import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { ChatsService } from '../chats/management/chats.service';
+import { literalChats } from '../chats/search-adapter/chat-search-adapter-producers';
 import { chatDeliveries, chats, runs, type Chat, type Run } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { InstanceConfigService } from '../instance-config/instance-config.service';
@@ -23,12 +24,12 @@ import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fix
 import { answer, call } from '../testing/run-segments.test-fixture';
 import { noopEmbedDispatch } from '../testing/search-embed-dispatch.stub';
 import { noopReindexDispatch } from '../testing/search-reindex-dispatch.stub';
-import { createUser } from '../testing/worker-harness';
+import { createUser, dispatchRun } from '../testing/worker-harness';
 import { taskTool } from '../tools/task';
 import { type ToolContext, type ToolResult } from '../tools/types';
 import { SubagentSpawner } from './chat-messages/subagent-spawner.service';
 import { taskRefusal } from './chat-messages/task-refusal';
-import { RunsRepository } from './runs-repository';
+import { RunEventsRepository, RunsRepository } from './runs-repository';
 
 if (!process.env['TEST_DATABASE_URL']) {
   throw new Error(
@@ -416,8 +417,25 @@ describe('a task call', () => {
       expect(dated).not.toContain(chat.id);
     });
 
-    it('leaves a subagent out of a search of all Chats only', async () => {
+    it('keeps a subagent out of the digest and its counts', async () => {
       const { run, chat } = await spawned();
+      const scope = { pinned: 'with', excludeId: run.chatId } as const;
+
+      const [rows, count] = await t.fx.db((tx) => {
+        const repository = new ChatsRepository(tx);
+
+        return Promise.all([
+          repository.findByOwner(t.fx.userId, { ...scope, titledOnly: true }),
+          repository.countByOwner(t.fx.userId, scope),
+        ]);
+      });
+
+      expect(rows.map(({ id }) => id)).not.toContain(chat.id);
+      expect(count).toBe(rows.length);
+    });
+
+    it('leaves a subagent out of a search of all Chats only', async () => {
+      const { run, chat, context } = await spawned();
       const word = `needle${randomUUID().replaceAll('-', '')}`;
       const index = new SearchIndexService(t.fx.harness.tenantDb);
 
@@ -443,8 +461,41 @@ describe('a task call', () => {
           )
         ).map(({ id }) => id);
 
+      const matched = async (chatId?: string) =>
+        JSON.stringify(
+          await literalChats(
+            { chatId, timeRange: undefined },
+            {
+              context,
+              scope: 'chat://',
+              index: 0,
+              args: { patterns: [word], literal: true, ignoreCase: false },
+              budget: {
+                files: null,
+                entries: null,
+                bytes: null,
+                maxFileBytes: null,
+                deadlineMs: 10_000,
+                limit: 20,
+                pageUnits: 20_000,
+                fixedReserve: 0,
+              },
+              deadlineAt: Date.now() + 10_000,
+              admission: {
+                admit: () => true,
+                allows: () => true,
+                refused: 0,
+                recordRefusals: () => {},
+              },
+            },
+          ),
+        );
+
       expect(await found()).toEqual([run.chatId]);
       expect(await found(chat.id)).toEqual([chat.id]);
+      expect(await matched()).toContain(run.chatId);
+      expect(await matched()).not.toContain(chat.id);
+      expect(await matched(chat.id)).toContain(chat.id);
     });
 
     it('gives a fork no spawn record', async () => {
@@ -495,6 +546,17 @@ describe('a task call', () => {
     });
   });
 
+  it('sends nothing for a Run that the owner stopped', async () => {
+    const { chat, first } = await spawned();
+    await t.fx.db((tx) =>
+      new RunsRepository(tx).requestCancel(first.id, first.userId),
+    );
+    await t.settle(first, 'cancelled');
+
+    expect(await t.replyJobs(first)).toHaveLength(0);
+    expect(await t.chatOf(chat.id)).toBeDefined();
+  });
+
   it('refuses a spawn record that crosses owners', async () => {
     const { run } = await source();
     const { harness } = t.fx;
@@ -525,12 +587,18 @@ describe('a subagent in the model loop', () => {
 
   const modelOf = (chat: Chat) => chat.modelSelection?.selector ?? '';
 
-  it('returns its final reply to the Chat that created it', async () => {
+  /** The model that each subagent of the case uses. */
+  async function subagentModel(): Promise<string> {
+    const model = modelOf(await t.createChat());
+    t.service(InstanceConfigService).config.defaults.subagentSelector = model;
+
+    return model;
+  }
+
+  /** A Chat whose next Run delegates once and whose later Runs only answer. */
+  async function delegate(): Promise<Chat> {
     const chat = await t.createChat();
     const { models } = t.fx.harness;
-    const worker = await t.createChat();
-    t.service(InstanceConfigService).config.defaults.subagentSelector =
-      modelOf(worker);
 
     models.register(modelOf(chat), {
       kind: 'step-script',
@@ -542,22 +610,34 @@ describe('a subagent in the model loop', () => {
         return Promise.resolve();
       },
     });
-    models.register(modelOf(worker), {
-      kind: 'complete',
-      text: 'web-2 is down.',
-    });
-
     await t.send(chat.id);
-    await vi.waitFor(
+
+    return chat;
+  }
+
+  const answerOf = (chatId: string) =>
+    vi.waitFor(
       async () => {
-        const relay = (await receivedIn(t, chat.id)).at(0);
-        expect(relay).toMatchObject({
-          messageKind: 'relay',
-          messageBody: 'web-2 is down.',
-        });
+        const [received] = await receivedIn(t, chatId);
+
+        if (received === undefined) throw new Error('No answer arrived.');
+
+        return received;
       },
       { timeout: 30_000, interval: 100 },
     );
+
+  it('returns its final reply to the Chat that created it', async () => {
+    t.fx.harness.models.register(await subagentModel(), {
+      kind: 'complete',
+      text: 'web-2 is down.',
+    });
+    const chat = await delegate();
+
+    expect(await answerOf(chat.id)).toMatchObject({
+      messageKind: 'relay',
+      messageBody: 'web-2 is down.',
+    });
 
     const subagent = only(await subagentsOf(t, chat.id));
     const [task] = await t.fx.messages(subagent.id);
@@ -566,5 +646,91 @@ describe('a subagent in the model loop', () => {
     expect(context).toContain(`chat://${chat.id}`);
     expect(context).toContain(TASK.prompt);
     expect(context).not.toMatch(/read-only|bypass|permission mode/);
+  });
+
+  it('returns a failure notice when its Run fails', async () => {
+    t.fx.harness.models.register(await subagentModel(), {
+      kind: 'provider-error',
+    });
+    const chat = await delegate();
+
+    expect(await answerOf(chat.id)).toMatchObject({
+      messageKind: 'failure',
+      endedRunStatus: 'failed',
+    });
+  });
+
+  it('is not offered `task`', async () => {
+    t.fx.harness.models.register(await subagentModel(), {
+      kind: 'step-script',
+      steps: [call('nested-1', 'task', TASK), answer('I did it myself.')],
+    });
+    const chat = await delegate();
+
+    expect(await answerOf(chat.id)).toMatchObject({
+      messageBody: 'I did it myself.',
+    });
+
+    const subagent = only(await subagentsOf(t, chat.id));
+    const run = await t.latestRun(subagent.id);
+
+    const nested = (await t.fx.events(run.id)).find(
+      ({ eventType }) => eventType === 'tool.completed',
+    );
+
+    expect(nested?.payload).toMatchObject({
+      output: { type: 'not_available' },
+    });
+    expect(await subagentsOf(t, subagent.id)).toEqual([]);
+  });
+
+  it('is created once when its creator loses the worker, and still answers', async () => {
+    t.fx.harness.models.register(await subagentModel(), {
+      kind: 'complete',
+      text: 'web-2 is down.',
+    });
+    const seeded = await t.fx.seed();
+    t.fx.harness.models.register(seeded.modelId, { kind: 'complete' });
+
+    // A worker claims the Run, spawns, and is lost: no queue job names it yet.
+    const run = await t.requireRun(seeded.runId);
+    const context = await t.claim(run);
+    await t.fx.db(async (tx) => {
+      const events = new RunEventsRepository(tx);
+      // What an owner send stores, so the Chat can take the answer.
+      await new ChatsRepository(tx).setModelSelection(run.chatId, run.userId, {
+        selector: seeded.modelId,
+        effort: null,
+        revision: 1,
+      });
+      await events.append(run.id, 'run.created', { messageId: run.messageId });
+      await events.append(run.id, 'tool.requested', {
+        toolCallId: 'spawn-1',
+        toolName: 'task',
+        input: TASK,
+      });
+    });
+    await taskTool.execute(
+      {
+        ...context,
+        toolCallId: 'spawn-1',
+        spawnSubagent: t.service(SubagentSpawner).spawn,
+      },
+      TASK,
+    );
+    await dispatchRun({
+      queue: t.fx.harness.queue,
+      ...seeded,
+      userId: t.fx.userId,
+    });
+
+    expect(await t.fx.terminal(run.id)).toMatchObject({
+      status: 'failed',
+      error: { code: 'outcome_unknown' },
+    });
+    expect(await answerOf(run.chatId)).toMatchObject({
+      messageBody: 'web-2 is down.',
+    });
+    expect(await subagentsOf(t, run.chatId)).toHaveLength(1);
   });
 });

@@ -3,7 +3,7 @@ Stop background jobs{{#if tools.task}} or subagents{{/if}} and report how each o
 <instruction>
 `jobs`: 1 to 16 job locators such as `job://bash-4`, each of a job in this Chat. Every job must exist in this Chat, or the whole call fails with `not_found` and stops nothing. A running job gets a stop request from you, and the call waits up to 5 seconds for all of them to settle. A job that already settled keeps its state.{{#if tools.task}}
 
-`jobs` also takes the locator of a subagent of this Chat, such as `chat://<uuid>`, under the same rules. Its current work ends. A Run that the owner started there continues, because it is the owner's work.{{/if}}
+`jobs` also takes the locator of a subagent of this Chat, such as `chat://<uuid>`, under the same rules. Its Run ends. Background jobs that it started continue, and you cannot stop them from here. A Run that the owner started there continues, because it is the owner's work.{{/if}}
 </instruction>
 
 <output>

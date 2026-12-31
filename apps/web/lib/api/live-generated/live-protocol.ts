@@ -321,10 +321,10 @@ export const runResponseSchema = z.object({
   chatId: z.string().uuid(),
   messageId: z.string().uuid().nullable(),
   kind: z.enum(["turn", "compaction"]),
-  origin: z
-    .enum(["owner", "agent"])
+  delegated: z
+    .boolean()
     .describe(
-      "What started the Run: the owner, or a Chat-to-Chat message of another Run.",
+      "Whether the Run is work of a subagent that the owner did not start. Its result goes to the Chat that created the subagent.",
     ),
   selector: z
     .string()

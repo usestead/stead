@@ -11,8 +11,9 @@ import { randomUUID } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 
 import { formatChatLocator } from '../chats/chat-locator';
-import { ChatsRepository } from '../chats/chats-repository';
+import { ChatsRepository, MessagesRepository } from '../chats/chats-repository';
 import { SubagentsController } from '../chats/subagents.controller';
+import { type Run } from '../db/schema';
 import { useChatMessageRunsFixture } from '../testing/chat-message-runs.test-fixture';
 import { createUser } from '../testing/worker-harness';
 import { stopTool } from '../tools/stop';
@@ -21,6 +22,8 @@ import { type ToolContext } from '../tools/types';
 import { SubagentSpawner } from './chat-messages/subagent-spawner.service';
 import { requestRunCancel } from './run-cancellation';
 import { RunWaitService } from './run-wait.service';
+import { RunEventsRepository, RunsRepository } from './runs-repository';
+import { isDelegatedRun } from './started-by-owner';
 
 if (!process.env['TEST_DATABASE_URL']) {
   throw new Error(
@@ -65,6 +68,46 @@ describe('the control of a subagent', () => {
   const stop = (context: ToolContext, ...jobs: Array<string>) =>
     Promise.resolve(stopTool.execute(context, { jobs }));
 
+  /** A Run on a host message with the origin `owner`, as a monitor starts it. */
+  const hostRun = ({ chatId, userId, modelId }: Run): Promise<Run> =>
+    t.fx.db(async (tx) => {
+      const message = await new MessagesRepository(tx).create({
+        chatId,
+        role: 'user',
+        senderUserId: null,
+        parts: [],
+      });
+
+      const run = await new RunsRepository(tx).create({
+        chatId,
+        messageId: message.id,
+        userId,
+        modelId,
+        origin: 'owner',
+      });
+
+      await new RunEventsRepository(tx).append(run.id, 'run.created', {
+        messageId: message.id,
+      });
+
+      return run;
+    });
+
+  it('marks each Run of a subagent that the owner did not start', async () => {
+    const { run, chatId, first } = await spawned();
+
+    const delegated = (of: Run) => t.fx.db((tx) => isDelegatedRun(tx, of));
+
+    expect(await delegated(run)).toBe(false);
+    expect(await delegated(first)).toBe(true);
+    await t.settle(first, 'completed');
+
+    const woken = await hostRun(first);
+    expect(await delegated(woken)).toBe(true);
+    await t.settle(woken, 'completed');
+    expect(await delegated(await t.send(chatId))).toBe(false);
+  });
+
   describe('stop', () => {
     it('requests the end of its Run and reports a Run that has not settled', async () => {
       const { context, chatId, first } = await spawned();
@@ -108,6 +151,19 @@ describe('the control of a subagent', () => {
         subagents: [{ state: 'running', owner_at_work: true }],
       });
       expect((await t.requireRun(owners.id)).cancelRequestedAt).toBeNull();
+    });
+
+    it('stops a Run that a monitor started, although its origin is the owner', async () => {
+      const { context, chatId, first } = await spawned();
+      await t.settle(first, 'completed');
+      const woken = await hostRun(first);
+
+      expect(await stop(context, formatChatLocator(chatId))).toEqual({
+        status: 'success',
+        jobs: [],
+        subagents: [{ subagent: formatChatLocator(chatId), state: 'running' }],
+      });
+      expect((await t.requireRun(woken.id)).cancelRequestedAt).not.toBeNull();
     });
 
     it('stops nothing when one locator names another Chat', async () => {

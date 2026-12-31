@@ -34,7 +34,7 @@ const updated = (
     selector: "m",
     modelId: "m",
     permissionMode: "default",
-    origin: "owner",
+    delegated: false,
     status,
     error: null,
     quotaWait: null,

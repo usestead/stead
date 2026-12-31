@@ -108,6 +108,7 @@ const DELIVERIES_ROUTE = `GET /api/v1/chats/${CHAT_ID}/deliveries`;
 const JOBS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/jobs`;
 const MONITORS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/monitors`;
 const LINKS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/links`;
+const SUBAGENTS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/subagents`;
 
 // The server page seeds an opened chat's history into the query cache, so the
 // browser only probes for a run to resume (204: none) and re-reads history
@@ -289,7 +290,12 @@ function routeOpenChat(
       return Promise.resolve(jsonResponse(deliveries));
     }
 
-    if (key === JOBS_ROUTE || key === MONITORS_ROUTE || key === LINKS_ROUTE) {
+    if (
+      key === JOBS_ROUTE ||
+      key === MONITORS_ROUTE ||
+      key === LINKS_ROUTE ||
+      key === SUBAGENTS_ROUTE
+    ) {
       return Promise.resolve(jsonResponse({ items: [] }));
     }
 
@@ -344,6 +350,7 @@ function sentRoutes() {
       route !== JOBS_ROUTE &&
       route !== MONITORS_ROUTE &&
       route !== LINKS_ROUTE &&
+      route !== SUBAGENTS_ROUTE &&
       !route.endsWith("/deliveries"),
   );
 }

@@ -70,7 +70,8 @@ A repeated call requests the stop again. `stop` records no native attempt.
 
 The call requests the cancellation of the live Run of a subagent, as the owner's
 Stop does, and waits for it in the same 5 seconds. A Run that the owner started
-in the subagent continues. A stopped subagent sends no final reply and no failure
+in the subagent continues, and so do the background jobs of the subagent: only the
+owner can stop those, on its page. A stopped subagent sends no final reply and no failure
 notice, and a `write` to it can start other work. A call that names only
 subagents needs no host Machine.
 

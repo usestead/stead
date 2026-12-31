@@ -52,7 +52,7 @@ describe('toContextReceiptResponse', () => {
   );
 
   it('reports the selector the Run recorded beside the served model', () => {
-    const response = toRunResponse(run);
+    const response = toRunResponse(run, false);
 
     expect(response.selector).toBe('system:openai:public-model');
     expect(response.modelId).toBe('system:openai:public-model');
@@ -71,9 +71,12 @@ describe('toContextReceiptResponse', () => {
   });
 
   it('omits a separate Run Workspace snapshot', () => {
-    const response = toRunResponse({
-      ...run,
-    });
+    const response = toRunResponse(
+      {
+        ...run,
+      },
+      false,
+    );
 
     expect(response).not.toHaveProperty('workspacePin');
   });
@@ -131,25 +134,28 @@ describe('toContextReceiptResponse', () => {
   it('includes the accepted bypass mode on both response shapes', () => {
     const bypassRun = { ...run, permissionMode: 'bypass' as const };
 
-    expect(toRunResponse(bypassRun).permissionMode).toBe('bypass');
+    expect(toRunResponse(bypassRun, false).permissionMode).toBe('bypass');
     expect(toContextReceiptResponse(bypassRun, [], []).permissionMode).toBe(
       'bypass',
     );
   });
 
   it('includes only the public quota wait fields on an awaiting Run', () => {
-    const response = toRunResponse({
-      ...run,
-      status: 'awaiting_quota',
-      awaiting: {
-        kind: 'quota',
-        failureClass: 'quota_exhausted',
-        resetsAt: '2026-11-20T12:00:00.000Z',
-        wakeAt: '2026-11-20T12:01:00.000Z',
-        resumeAt: 'request',
-        waitCount: 2,
+    const response = toRunResponse(
+      {
+        ...run,
+        status: 'awaiting_quota',
+        awaiting: {
+          kind: 'quota',
+          failureClass: 'quota_exhausted',
+          resetsAt: '2026-11-20T12:00:00.000Z',
+          wakeAt: '2026-11-20T12:01:00.000Z',
+          resumeAt: 'request',
+          waitCount: 2,
+        },
       },
-    });
+      false,
+    );
 
     expect(response.quotaWait).toEqual({
       failureClass: 'quota_exhausted',

@@ -16,7 +16,7 @@
 - `stop` also takes the `chat://` locator of a subagent and ends its Run, unless
   the owner started that Run. `GET /api/v1/chats/:chatId/subagents` lists the
   subagents of a Chat with their state, the Chat response names the creator in
-  `spawnedByChatId`, and a Run response has its `origin`.
+  `spawnedByChatId`, and `delegated` on a Run response marks work of a subagent.
 - Session details have a Subagents section: each row shows the state of a
   subagent and opens it, and the page of a subagent links back to its creator. The
   transcript shows each delegated task with its prompt and that link.

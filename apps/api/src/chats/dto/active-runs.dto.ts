@@ -31,9 +31,6 @@ export class ActiveRunResponse {
   @ApiProperty({ type: String, nullable: true })
   chatTitle!: string | null;
 
-  @ApiProperty({ description: 'Whether the Chat is a subagent of another.' })
-  subagent!: boolean;
-
   @ApiProperty({ enum: runStatus.enumValues })
   status!: RunStatus;
 
@@ -48,7 +45,6 @@ export function toActiveRunResponse(row: {
   id: string;
   chatId: string;
   chatTitle: string | null;
-  chatSpawnedByChatId: string | null;
   status: RunStatus;
   createdAt: Date;
   awaiting: RunAwaiting | null;
@@ -57,7 +53,6 @@ export function toActiveRunResponse(row: {
     runId: row.id,
     chatId: row.chatId,
     chatTitle: row.chatTitle,
-    subagent: row.chatSpawnedByChatId !== null,
     status: row.status,
     createdAt: row.createdAt,
     quotaWait: toQuotaWaitResponse(row.status, row.awaiting),

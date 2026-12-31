@@ -27,7 +27,7 @@ export const activeRunsQueryKeys = {
 
 export type Run = Pick<
   RunResponse,
-  "id" | "status" | "kind" | "origin" | "quotaWait" | "error"
+  "id" | "status" | "kind" | "delegated" | "quotaWait" | "error"
 >;
 
 /**
@@ -69,32 +69,6 @@ export function activeRunsToTrackArgs(
   runs: Array<ActiveRun>,
 ): Array<[string, string, string]> {
   return runs.map((r) => [r.runId, r.chatId, r.chatTitle ?? "New chat"]);
-}
-
-/**
- * Whether a Run is work that another Chat delegated to a subagent. Its result
- * goes to that Chat, so its end needs no notice; a Run that the owner started
- * in a subagent does. A live record fills the Chat detail, and after a reload
- * the list of active Runs knows the subagents that were at work.
- */
-export function isDelegatedRun(
-  queryClient: QueryClient,
-  chatId: string,
-  run: Pick<Run, "origin">,
-): boolean {
-  if (run.origin === "owner") return false;
-
-  const chat = queryClient.getQueryData<{ spawnedByChatId?: string | null }>(
-    chatQueryKeys.detail(chatId),
-  );
-
-  if (chat?.spawnedByChatId !== undefined) return chat.spawnedByChatId !== null;
-
-  return (
-    queryClient
-      .getQueryData<Array<ActiveRun>>(activeRunsQueryKeys.list())
-      ?.some((active) => active.chatId === chatId && active.subagent) ?? false
-  );
 }
 
 function nextLatestRunFromUpdate(

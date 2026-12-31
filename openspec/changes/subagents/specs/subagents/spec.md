@@ -180,6 +180,11 @@ need a Machine. Its description MUST say that a stopped subagent sends no reply.
 - **WHEN** the owner sent a message in a subagent, and a Run of the source Chat calls `stop` with its locator
 - **THEN** the Run that the owner started continues, and the result says that the owner is at work there
 
+#### Scenario: A monitor started the Run
+
+- **WHEN** a monitor of a subagent started its live Run, and a Run of the source Chat calls `stop` with its locator
+- **THEN** that Run ends `cancelled`
+
 ### Requirement: Subagents stay out of the lists of Chats
 
 These lists MUST omit a Chat while the Chat that created it exists: the Chat list, `chat://`, a date
