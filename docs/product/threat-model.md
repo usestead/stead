@@ -583,6 +583,12 @@ the detail.
   knows. With N API processes the bound is N times that, and many open
   Chats add up, so status reads draw on the budget that every owner's
   monitors share.
+- **The installation GitLab token reads for every owner.** `read` sends the
+  one `gitlab.instances` token of `gitlab.com` for every owner. Any owner
+  reaches the private projects, confidential issues, and internal notes that
+  the token can see. The document marks the last two. Without a token, Stead
+  sends anonymous requests. It follows no GitLab API redirect, because that
+  text hides a renamed project from the `read` group.
 - **A repository at a bound root inherits its binding.** A grant binding names
   the Machine, the root path, and the entry digest, not the repository. A
   different repository checked out at a bound root with an identical entry
