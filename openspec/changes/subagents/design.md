@@ -67,7 +67,8 @@ leaves no Chat. The result is recorded in the same transaction. Recovery never s
 whose worker stopped after the commit settles `outcome_unknown`, as after any native effect, and the
 answer of the subagent still arrives. It starts the next Run when the source Run ended before it. An
 answer that arrives while the dead Run still counts as live stays pending, because a failed Run starts no
-Run. The next message in that Chat then delivers it, as `chat-messaging` defines.
+Run. A later Run that can take it, or a later message, then delivers it, as `chat-messaging` defines: a
+Run with more authority than the answer does not take it.
 
 The child row copies the Project, the Workspace root, executor, and pin of the source Chat. It starts
 with no told state, so its first turn narrates the Workspace as any new Chat does. Its title is the
