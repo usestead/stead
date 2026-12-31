@@ -28,8 +28,8 @@ supervisor for the daemon itself.
 
 ### D1. The supervisor owns the job, and the daemon reads
 
-`stead-machine supervise-job` is a hidden command. For each job the daemon first makes the directory with
-`job.json`, the two output files, `supervisor.lock`, and the named pipe `control`. It then starts the supervisor
+`stead-machine supervise-job` is a hidden command. For each job the daemon first makes the directory with the two output files, `supervisor.lock`, the named pipe
+`control`, and `job.json`. That file is the last one, so a directory without it is not a job. It then starts the supervisor
 and writes the command, the environment, the lifetime, and the output ceiling as JSON to its stdin. Nothing of
 it is in the arguments, where each process of the computer could read it.
 
@@ -45,6 +45,9 @@ answer.
 
 On Linux the daemon starts `/proc/self/exe`. After an upgrade the path of the binary names another file or
 none, and a probe showed that a start by path then fails.
+
+The command shares the session of its supervisor and has a process group of its own. `setsid bash` gave it a session
+of its own, but `setsid` starts also when there is no `bash`, and the start then looks successful.
 
 The issue asks for a double fork. A session of its own is enough: the daemon reaps a supervisor that ends
 before it, and the kernel gives one that outlives it to another parent.
@@ -88,7 +91,8 @@ empty. A probe showed the cases: without a supervisor the open fails at once, a 
 the command does not inherit the pipe.
 
 The daemon opens the pipe without blocking. A full pipe holds a stop already, and that counts as delivered. A failed
-open or write is tried again until the second below ends or the lock is free. The supervisor looks for a stop
+open or write is tried again until the second below ends or the job has a result. A free lock does not end the tries, because a
+supervisor that starts does not have it yet. The supervisor looks for a stop
 immediately before it starts the command, and then writes `cancelled` without a start.
 
 There is no process id and no signal in it, so a stop cannot reach another process. `SIGTERM` keeps its normal
