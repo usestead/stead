@@ -1986,6 +1986,40 @@
         "tags": ["skills"]
       }
     },
+    "/api/v1/commands": {
+      "get": {
+        "operationId": "listChatCommands",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCommandCollectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the commands that a message can run",
+        "tags": ["chats"]
+      }
+    },
     "/api/v1/machines": {
       "get": {
         "operationId": "listMachines",
@@ -8724,6 +8758,39 @@
           }
         },
         "required": ["items", "complete"]
+      },
+      "ChatCommandResponse": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name after the slash."
+          },
+          "argument": {
+            "type": "string",
+            "description": "What the command takes, as in `[title]`."
+          },
+          "description": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": ["built-in"]
+          }
+        },
+        "required": ["name", "argument", "description", "origin"]
+      },
+      "ChatCommandCollectionResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatCommandResponse"
+            }
+          }
+        },
+        "required": ["items"]
       },
       "MachineDirectoryFilesystemResponse": {
         "type": "object",

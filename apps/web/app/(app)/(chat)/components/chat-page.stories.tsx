@@ -31,6 +31,7 @@ import {
 import { ChatProvider } from "@/contexts/chat-context";
 import { createAuthenticatedBrowserFetch } from "@/lib/api/fetch";
 import type {
+  ChatCommandResponse,
   ChatDeliveriesResponse,
   ChatDeliveryResponse,
   ChatJobResponse,
@@ -236,6 +237,25 @@ const DRAFT_CATALOG_ROUTES = [
   "GET /api/v1/repositories",
 ];
 
+// The composer of a stored Chat reads the commands for its completion list.
+// `sentRoutes` leaves this read out like the catalog.
+const COMMANDS_ROUTE = "GET /api/v1/commands";
+
+const COMMANDS: Array<ChatCommandResponse> = [
+  {
+    name: "rename",
+    argument: "[title]",
+    description: "Rename this Chat, or let a model name it.",
+    origin: "built-in",
+  },
+  {
+    name: "compact",
+    argument: "[focus]",
+    description: "Replace earlier messages with a summary.",
+    origin: "built-in",
+  },
+];
+
 // A draft's greeting reads the owner's name: their personalization, then
 // their account. They answer here, and `sentRoutes` leaves them out like the
 // catalog.
@@ -299,6 +319,10 @@ function routeOpenChat(
       return Promise.resolve(jsonResponse([]));
     }
 
+    if (key === COMMANDS_ROUTE) {
+      return Promise.resolve(jsonResponse({ items: COMMANDS }));
+    }
+
     const greetingRead = GREETING_READS.get(key);
 
     if (greetingRead !== undefined) {
@@ -341,6 +365,7 @@ function sentRoutes() {
     (route) =>
       !DRAFT_CATALOG_ROUTES.includes(route) &&
       !GREETING_READS.has(route) &&
+      route !== COMMANDS_ROUTE &&
       route !== JOBS_ROUTE &&
       route !== MONITORS_ROUTE &&
       route !== LINKS_ROUTE &&

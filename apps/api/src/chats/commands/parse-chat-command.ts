@@ -3,9 +3,11 @@ import type { ChatDelivery } from '../../db/schema';
 import { BadRequestException } from '@nestjs/common';
 import { isRecord, isString } from '@workspace/runtime-safety';
 
-export type ChatCommand =
-  | { name: 'rename'; argument: string }
-  | { name: 'compact'; argument: string };
+import { CHAT_COMMANDS, type ChatCommandName } from './chat-command-table';
+
+export type ChatCommand = {
+  [Name in ChatCommandName]: { name: Name; argument: string };
+}[ChatCommandName];
 
 export function parseChatCommand(
   parts: ReadonlyArray<unknown>,
@@ -24,11 +26,12 @@ export function parseChatCommand(
 
   const separator = text.search(/\s/);
   const name = text.slice(1, separator === -1 ? undefined : separator);
+  const command = CHAT_COMMANDS.find((known) => known.name === name);
 
-  if (name !== 'rename' && name !== 'compact') return null;
+  if (command === undefined) return null;
 
   return {
-    name,
+    name: command.name,
     argument: (separator === -1 ? '' : text.slice(separator)).trim(),
   };
 }

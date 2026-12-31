@@ -9,6 +9,9 @@
   the highlighted entry and sends nothing. Enter on a complete name sends, and
   Escape closes the list without stopping a live Run. The list says when it could
   not read some skills.
+- `GET /api/v1/commands` lists the commands that a message can run, with a name,
+  an argument, a description, and an origin. The composer reads its list from
+  there.
 - `GET /api/v1/skills/mentions` lists the skills that a `$skill` mention can
   load, with a name, a description, and the origin `operator` or `workspace`.
   With `chatId` it includes the skills of the Chat's Workspace. `complete` is
