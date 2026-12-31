@@ -29,6 +29,8 @@ export function useTelegramChannel({ waiting }: { waiting: boolean }) {
   return useQuery({
     queryKey: telegramQueryKeys.mine(),
     queryFn: () => getTelegramChannel(undefined, authenticatedFetch()),
+    // The owner can link or unlink in Telegram, so a fresh read can be wrong.
+    refetchOnWindowFocus: "always",
     refetchInterval: ({ state }) =>
       waiting && !state.data?.link ? WAIT_POLL_MS : false,
   });

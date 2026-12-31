@@ -70,7 +70,10 @@ const meta = {
     (Story) => (
       <QueryClientProvider
         client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          // The stale time of the app: a read of a minute ago counts as fresh.
+          new QueryClient({
+            defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+          })
         }
       >
         <Story />
