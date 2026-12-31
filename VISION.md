@@ -136,10 +136,11 @@ An Agent Profile may later package a prompt, model defaults, Skills, tool
 defaults, and optional memory. Invoking it creates a Run. A subagent uses the
 same architecture: an inspectable child Chat containing child Runs, not a second
 session system. Parent Runs may dispatch bounded children, and authorized users
-may inspect or steer them directly. Nesting, delegation, and budget details stay
-open until this slice is planned. Child-agent orchestration is deliberately
-behind the single-agent personal context and knowledge loop; it is not a
-prerequisite for that loop or for a first-party local Node.
+may inspect or steer them directly. One level of
+[subagents](docs/product/operator/subagents.md) ships. Nesting and budget
+accounting stay open until those slices are planned. Neither is a prerequisite
+for the single-agent personal context and knowledge loop or for a first-party
+local Node.
 
 As a meta-harness, Stead keeps ownership of Chat and Run identity, lifecycle,
 provenance, cancellation, and published results. External coding agents and
@@ -329,9 +330,9 @@ concurrent offline Chat continuation preserves both branches.
 4. Live foreign-authority mounts and policy-controlled shared replication, with
    offline shared writes last.
 5. Versioned Skills and agent-editable runtime configuration, installed Apps and
-   workflows, self-maintenance, multiple Agent Profiles, child-agent
-   orchestration, and external harness adapters as independently justified
-   capabilities rather than prerequisites for the personal system.
+   workflows, self-maintenance, multiple Agent Profiles, nested subagents, and
+   external harness adapters as independently justified capabilities rather than
+   prerequisites for the personal system.
 
 Each earlier mode remains supported rather than becoming a temporary migration
 stage. [ROADMAP.md](ROADMAP.md) owns the concrete cut and exit criteria; the
@@ -351,7 +352,7 @@ The current release sequence does not include:
 - a first-party CLI, standalone personal Nodes, Personal Realm synchronization,
   remote Workspace dispatch, or cross-node execution handoff in the immediate
   file-native cut;
-- child-agent orchestration, persistent per-agent machines, or external coding
+- nested subagents, persistent per-agent machines, or external coding
   harness dispatch;
 - multi-authority mounts or offline replication of shared resources;
 - workflow builders, autonomous email/calendar actions, multi-channel bots, or
