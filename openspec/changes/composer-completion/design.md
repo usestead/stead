@@ -144,7 +144,7 @@ paths, so the server must filter them. A common route would need both modes and 
 - **One walk.** The daemon matches a pattern with its case and knows no letter classes. The route therefore asks
   once for all paths, keeps them for 30 seconds for that Chat and Workspace root, and filters them itself. A key
   then costs no call to the Machine. The process keeps the paths of at most 20 Chats.
-- **Matching.** `fuzzysort` compares the name of the file and then its path, and its score gives the order. In a probe over the 6,600 files of this repository it put the expected file first for 8 of 9 queries, in at most 13 ms. Over the path alone it did not find `chat-transcript.tsx` for `chattranscript`, `ufuzzy` found 4 of the 9, and `fzf` took up to 192 ms. A typo finds nothing. An index in the daemon with [fff](https://github.com/dmtrKovalenko/fff) can solve that later ([#2560](https://github.com/usestead/stead/issues/2560)).
+- **Matching.** `fuzzysort` compares the name of the file and then its path, and its score gives the order. In a probe over the 6,600 files of this repository it put the expected file first for 8 of 9 queries, in at most 13 ms. Over the path alone it put other files before `chat-transcript.tsx` for `chattranscript`, `ufuzzy` found 4 of the 9, and `fzf` took up to 192 ms. A typo finds nothing. An index in the daemon with [fff](https://github.com/dmtrKovalenko/fff) can solve that later ([#2560](https://github.com/usestead/stead/issues/2560)).
 - **Size.** The list has at most 50
   entries, and it says when there are more.
 - **Bounds.** A walk ends after 50,000 entries or 5 seconds, which are the limits of the daemon, and the result
