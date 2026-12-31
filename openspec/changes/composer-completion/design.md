@@ -10,13 +10,16 @@ mentions, with a grammar that leaves out code, `\$`, and a `$` inside a word.
 A Run composes its skills from the operator directories and three directories of the Workspace root. The
 Workspace part comes through the Machine daemon in a bounded snapshot. Both parts work without a Run.
 
-| Product         | Trigger                        | Enter on an entry                  |
-| --------------- | ------------------------------ | ---------------------------------- |
-| [OMP][omp]      | `/`, `/skill:`                 | completes and sends a slash name   |
-| [OpenClaw][oc]  | `/`, and `$` outside code      | inserts a skill, can run a command |
-| [Codex][codex]  | `/`, `$`                       | inserts a skill, runs a command    |
-| [T3 Code][t3]   | `/`, `$`, and no money amounts | inserts, as Tab does               |
-| [OpenCode][oco] | `/` at the start, `@`          | inserts or runs                    |
+| Product         | Trigger                        |
+| --------------- | ------------------------------ |
+| [OMP][omp]      | `/`, `/skill:`                 |
+| [OpenClaw][oc]  | `/`, and `$` outside code      |
+| [Codex][codex]  | `/`, `$`                       |
+| [T3 Code][t3]   | `/`, `$`, and no money amounts |
+| [OpenCode][oco] | `/` at the start, `@`          |
+
+In all five, Enter on a highlighted entry inserts it. OMP then also sends a slash name at the end of the draft,
+and OpenClaw, Codex, and OpenCode can run a command from the list.
 
 [omp]: https://github.com/can1357/oh-my-pi/blob/cc0344ea0a28453457f40cc813260dd86b13c4a9/packages/coding-agent/src/ui/composer/composer.tsx#L2308
 [oc]: https://github.com/openclaw/openclaw/blob/f703d245243e6a4175d93d6fb94cf12e11f04c27/ui/src/components/composer-menu.ts
@@ -26,8 +29,7 @@ Workspace part comes through the Machine daemon in a bounded snapshot. Both part
 
 ## Goals / Non-Goals
 
-**Goals:** the owner finds a command or a skill without leaving the keyboard, a send never happens by
-accident, and the list never promises what a send would not do.
+**Goals:** the owner finds a command or a skill without leaving the keyboard, and a send never happens by accident.
 
 **Non-Goals:** a rich-text composer, and a registry of completion sources.
 
@@ -35,68 +37,76 @@ accident, and the list never promises what a send would not do.
 
 ### D1. Enter completes a part of a name, and sends a complete one
 
-Enter and Tab insert the highlighted entry. When the text already is the complete name of an entry, nothing is
-left to insert, and Enter keeps its normal meaning. `/compact` and Enter thus work as today. OMP and Codex run
-a command from the list. A steer that starts by accident is worse in a Chat with a live Run than one more
-key press.
+Enter and Tab insert the highlighted entry. When that entry already is the complete token, nothing is left to
+insert, and Enter keeps its normal meaning. `/compact` and Enter thus work as today. A list that runs a command
+from a part of its name can steer a live Run by accident, and one more key press costs less.
+
+A list that is not complete cannot know that `$deploy` is a complete name. Enter then sends, until the owner
+moves the highlight. Tab always chooses.
 
 On a touch keyboard Enter adds a line, also while the list is open. A tap chooses.
 
 ### D2. One parser decides where a mention is
 
-The code of `skill-mention.ts` moves to `@workspace/runtime-safety`, where the web client already takes the
-sanitizer from. It gains one function: the mention that the caret is in, also when its name is not complete.
-A second parser in the web client would drift, and the list would then open inside a code block.
+The code of `skill-mention.ts` and the name grammar move to `@workspace/runtime-safety`, where the web client
+already takes the sanitizer from. It gains one function: the mention that the caret is after, also when its name
+is not complete. A second parser in the web client would drift, and the list would then open inside a code block.
+A probe scanned 100 KB in 6 to 11 ms, and in 71 ms at worst.
+
+The token ends at the caret. The code regions come from the complete text, so a caret in a closed inline span
+opens nothing. A span that the owner did not close yet is no code for the API, and the list opens there.
 
 A command needs no parser. The rule is a `/` at index 0 and a caret inside the name.
 
-### D3. The route reports the skills of one Chat
+### D3. One route lists the skills for a mention
 
-`GET /api/v1/chats/:id/skills` returns `items` with `name`, `description`, and `origin` (`operator` or
-`workspace`), and `workspace` with `none`, `complete`, or `incomplete`.
+`GET /api/v1/skills/mentions` returns `items` with `name`, `description`, and `origin` (`operator` or
+`workspace`), and `complete`. With `chatId` it holds the skills of that Chat. A Chat that does not exist yet has
+no Workspace, and the client leaves `chatId` out.
 
 - It uses the same composition as a Run, so the precedence is the same. An unavailable entry is removed after
   that composition: a broken package of the Workspace also hides the operator package with its name in a Run.
 - A manual-only package is in the list, because a mention loads it.
 - Host paths and diagnostics stay out. The descriptions of a Workspace come from its files, so the client
   renders them as plain text.
-- Before it reads the Machine, it makes the checks of a Run: `read` is offered, the Machine is the one of the
-  binding, and `enter_workspace` accepts the root for an owner route. When one of them fails, `workspace` is
-  `none`, as the Run would detach.
-- The work has a deadline of 10 seconds, the handshake included. A full snapshot of a large Workspace needs
-  more than 100 calls. When the deadline, a limit, or an offline Machine stops it, the answer holds what was
-  read, and `workspace` is `incomplete`.
+- It reads a Workspace only after the checks of a Run in the mode `default`. A Run in the mode `bypass` keeps a
+  root that the rules reject, and the list then lacks its skills. The mode is a choice for each send, so the
+  route cannot know it.
+- `complete` is false when a source was not read completely. The snapshot reads `.stead/skills` last, and that
+  source has the highest precedence. An entry of an incomplete list can thus come from a lower source than the
+  one that a Run takes, and the list says that something is missing.
+- The work has a deadline of 10 seconds. The connector ignores its signal while it opens a session, so the
+  route races the two. A full snapshot of a large Workspace needs more than 100 calls.
 - It has the rate limit of the Git state route.
 
 A Run can still reject a listed skill: the permission mode and the `read` rules decide when it loads. The list
 is no permission.
 
-**Alternative: extend `GET /api/v1/skills`.** Its contract is an inspection of the operator catalog with
-source paths. It has no Chat, and it stays as it is.
-
-**A Chat that does not exist yet** has no Workspace. The client then reads `GET /api/v1/skills`, and the list
-says that the skills of the Workspace show after the first message.
+**Alternative: `GET /api/v1/skills`.** Its contract is an inspection of the operator catalog with source paths,
+diagnostics, and unavailable entries. The composer needs none of them, and it stays as it is.
 
 ### D4. The commands are a constant of the web client
 
-There are two. The client takes the names from the generated type of the command result, so a new command fails the type check until it has an entry. A route for
-two constants would be a registry before its second source. #1489 can add one.
+There are two. The client declares them beside `DeliverySendResult`, whose type names both. A command that the
+client does not know works as today and is not in the list. A route for two constants would be a registry before
+its second source. #1489 can add one.
 
 The list holds commands only when a send would run them: the Chat exists, it is not archived, and the draft has
 no attachment.
 
 ### D5. A listbox of our own, in a popover without focus
 
-`Autocomplete` of Base UI can take a textarea, but it needs a guard on each key while it is closed. Escape
-otherwise clears the whole draft
-([mui/base-ui#4245](https://github.com/mui/base-ui/issues/4245)). It hides the Send button from assistive
-technology while it is open ([#6071](https://github.com/mui/base-ui/issues/6071)), and it sets a role that HTML
-does not allow on a textarea. `cmdk` takes the arrow keys at all times.
+`Autocomplete` of Base UI can take a textarea with several overrides. While it is closed it takes the arrow
+keys, and Escape clears the draft
+([mui/base-ui#4245](https://github.com/mui/base-ui/issues/4245)). While it is open it hides the Send button from
+assistive technology ([#6071](https://github.com/mui/base-ui/issues/6071)). It also sets the role `combobox`,
+which HTML does not allow on a textarea. `cmdk` takes the arrow keys at all times.
 
 The list is a `listbox` in the popover of the design system, which places it above the message field and
 outside the card that cuts its overflow. The focus stays in the textarea. `aria-controls` and
 `aria-activedescendant` name the list and the highlighted entry. The textarea keeps its role. A live region
-says how many entries there are.
+says how many entries there are. The popup of Base UI has the role `dialog` and takes a press in the textarea as
+one outside. The composer overrides both.
 
 ### D6. An insertion is one step of the undo history
 
@@ -106,9 +116,12 @@ it returns `false`, the client sets the value.
 
 ### D7. Order and highlight
 
-An entry matches by its complete name, the start of its name, the start of a part after a hyphen, and then by a
-word of its description. The order of the list is that order, then the name. The first entry is highlighted,
-and each change of the text highlights the first one again. The list scrolls and holds each match.
+An entry matches by its complete name, the start of its name, and the start of a part after a hyphen. The order
+of the list is that order, then the name. The first entry is highlighted, and each change of the token highlights
+the first one again. The list scrolls and holds each match.
+
+A match in a description would put an entry first that the owner did not type, and Enter would insert it. The
+list without a filter shows each description, so a skill can still be found by reading.
 
 ### D8. Escape closes the list for that word
 
@@ -117,9 +130,9 @@ does not open it. The handler marks the event as handled, so the shortcuts of th
 
 ## Risks / Trade-offs
 
-- **A Workspace on a slow Machine** can stay `incomplete` for each request. The list says so, and typing the
-  whole name works.
-- **The API process may not reach a Machine that a worker reaches.** The list is then `incomplete`, as the Git
+- **A Workspace on a slow Machine** can stay incomplete for each request. The list says so, and Enter sends the
+  name that the owner typed.
+- **The API process may not reach a Machine that a worker reaches.** The list is then not complete, as the Git
   state is `unavailable` today.
 - **Threats.** Another owner's skills: the Chat is loaded in the owner's scope, and an unknown Chat is 404. A
   host path in the browser: the response type has no field for it. Text of a repository in the list: plain

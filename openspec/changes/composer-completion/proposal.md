@@ -11,8 +11,8 @@ the skills of the operator only.
 
 - `/` at the start of the message offers the commands of the Chat, with their arguments. `$` offers the skills
   that a send in this Chat can load. A choice changes the draft and never sends it.
-- An owner route lists the skills of one Chat: those of the operator and those of its bound Workspace. It
-  returns names, descriptions, and origins, and no host path.
+- An owner route lists the skills that a mention can load: those of the operator, and with a Chat also those of
+  its bound Workspace. It returns names, descriptions, and origins, and no host path.
 - The web client and the API use one parser for a skill mention, so the list opens exactly where a send would
   see a mention.
 
@@ -40,7 +40,7 @@ the skills of the operator only.
 
 ### Modified Capabilities
 
-- `agent-skills`: an owner can list the skills that a Chat can load.
+- `agent-skills`: an owner can list the skills that a mention can load.
 
 ## Impact
 
