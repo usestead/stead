@@ -7,7 +7,7 @@ import {
 import { useState } from "react";
 
 import { useOptionalLiveUpdates } from "@/contexts/live-updates-context";
-import { getApiErrorStatus, readApiFailure } from "../../api/errors";
+import { apiFailureMessage, getApiErrorStatus } from "../../api/errors";
 import {
   listChatJobs,
   listChatMonitors,
@@ -180,15 +180,6 @@ export function useChatJobOutput(
   });
 }
 
-/** The API's own sentence for a failed stop, else the transport's. */
-function stopFailureMessage(error: unknown): string {
-  const { message } = readApiFailure(error);
-
-  if (message !== undefined) return message;
-
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Stops each job on its own and names the jobs whose stop failed, by id, with
  * the reason. A 409 means the job settled before the stop arrived, so it is
@@ -211,7 +202,7 @@ async function stopJobs({
         (error: unknown) =>
           getApiErrorStatus(error) === 409
             ? []
-            : [[jobId, stopFailureMessage(error)] as const],
+            : [[jobId, apiFailureMessage(error)] as const],
       ),
     ),
   );

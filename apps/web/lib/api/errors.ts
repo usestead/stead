@@ -60,3 +60,12 @@ export function readApiFailure(error: unknown): ApiFailure {
     code: code.success ? code.data : undefined,
   };
 }
+
+/** The API's own sentence for a failed request, else the transport's. */
+export function apiFailureMessage(error: unknown): string {
+  const { message } = readApiFailure(error);
+
+  if (message !== undefined) return message;
+
+  return error instanceof Error ? error.message : String(error);
+}

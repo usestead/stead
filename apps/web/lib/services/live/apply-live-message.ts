@@ -22,6 +22,7 @@ import {
   projectQueryKeys,
 } from "../project/queries";
 import type { ProjectResponse } from "../project/types";
+import { schedulesQueryKeys } from "../schedules/queries";
 import type {
   ChatListItemResponse,
   LiveMessage,
@@ -37,7 +38,7 @@ import type {
  *   where it no longer does; lists re-sort by `updatedAt`, except
  *   pinned-only lists, which keep pin order;
  * - a chat upsert invalidates that Chat's jobs query, whose endpoint includes
- *   job state changed by the same transaction;
+ *   job state changed by the same transaction, and the schedule lists;
  * - pinned-item cards and search results take the new title or name;
  * - a deletion removes the record everywhere;
  * - `chat.deliveries` replaces the Chat's pending-item list and its queue pause;
@@ -87,8 +88,8 @@ export function applyLiveMessage(
   }
 }
 
-/** A changed Chat, and the jobs, monitors and links a Run of it may have
- *  changed. */
+/** A changed Chat, and the jobs, monitors, links and schedules a Run of it may
+ *  have changed. A schedule that fires changes its Chat too. */
 function applyChatUpserted(
   queryClient: QueryClient,
   chat: Extract<LiveMessage, { type: "chat.upserted" }>["chat"],
@@ -104,6 +105,14 @@ function applyChatUpserted(
   });
   void cancelAndRefetch(queryClient, {
     queryKey: chatLinksQueryKeys.chat(chat.id),
+    exact: true,
+  });
+  void cancelAndRefetch(queryClient, {
+    queryKey: schedulesQueryKeys.chat(chat.id),
+    exact: true,
+  });
+  void cancelAndRefetch(queryClient, {
+    queryKey: schedulesQueryKeys.mine(),
     exact: true,
   });
 }
@@ -139,6 +148,7 @@ export function invalidateOwnerLists(queryClient: QueryClient): void {
 
   void cancelAndRefetch(queryClient, { queryKey: chatMonitorsQueryKeys.all });
   void cancelAndRefetch(queryClient, { queryKey: chatLinksQueryKeys.all });
+  void cancelAndRefetch(queryClient, { queryKey: schedulesQueryKeys.all });
 }
 
 type PinFilter = "only" | "exclude" | "with" | undefined;
@@ -296,6 +306,11 @@ function removeChat(queryClient: QueryClient, chatId: string): void {
 
   updateSearchResults(queryClient, chatId, () => undefined);
   updatePinCards(queryClient, chatId, () => undefined);
+  // The schedules of the Chat are gone with it.
+  void cancelAndRefetch(queryClient, {
+    queryKey: schedulesQueryKeys.mine(),
+    exact: true,
+  });
 }
 
 function applyProject(

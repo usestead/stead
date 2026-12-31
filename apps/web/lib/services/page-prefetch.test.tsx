@@ -35,6 +35,7 @@ import {
   prefetchRepositories,
   prefetchAdministrationReports,
   prefetchReports,
+  prefetchSchedules,
 } from "./page-prefetch";
 import { usePermissionModesQuery } from "./permission-modes/queries";
 import { usePersonalizationQuery } from "./personalization/queries";
@@ -50,6 +51,7 @@ import {
   useAdministrationReportsQuery,
   useReportsQuery,
 } from "./reports/queries";
+import { useSchedulesQuery } from "./schedules/queries";
 import { prefetchShell } from "./shell/server";
 
 // Endpoints whose body is one object; every other read returns a list.
@@ -184,6 +186,11 @@ describe("server prefetches hydrate the browser queries", () => {
       () => ({ settings: useOwnerMcpSettings() }),
     ],
     ["reports", prefetchReports, () => ({ reports: useReportsQuery(null) })],
+    [
+      "schedules",
+      prefetchSchedules,
+      () => ({ schedules: useSchedulesQuery() }),
+    ],
     [
       "administration reports",
       prefetchAdministrationReports,
