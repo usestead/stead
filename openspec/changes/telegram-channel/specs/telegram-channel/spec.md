@@ -205,11 +205,11 @@ store nothing for it.
 - **WHEN** a linked owner sends a photo
 - **THEN** the bot says that it reads text only, and no Run starts
 
-### Requirement: A message from Telegram never acts with the mode bypass
+### Requirement: A message from Telegram starts no work with the mode bypass
 
 The permission mode of a send from Telegram MUST be `default`, which each configuration enables. A live Run with more authority than the send MUST NOT take the message. Stead MUST store the message as a
-queue item, and the bot MUST say that it waits. The signed-in owner can still steer or interrupt with that
-item in the web client, as with each queue item.
+queue item, and the bot MUST say that it waits. In the web client, the signed-in
+owner can still steer or interrupt with that item, and can Regenerate or Continue its turn in another mode.
 
 #### Scenario: The operator enables each mode
 
