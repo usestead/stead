@@ -4,6 +4,7 @@ import {
   InterpolationError,
   interpolateStringWithSubstitutions,
   type InterpolationResult,
+  WHOLE_VALUE_TOKEN_PATTERN,
 } from '@workspace/config-interpolation';
 import { ConfiguredCredentialCollector } from '../configured-credentials';
 import {
@@ -127,6 +128,35 @@ export function resolveInterpolatedWithSubstitutions(
 
     throw error;
   }
+}
+
+/**
+ * A credential that must be exactly one `{env:}`/`{path:}` token, so that no
+ * secret is ever written in the file. Its value joins the protected values.
+ */
+export function resolveWholeValueSecret(
+  configPath: string,
+  raw: string,
+  { env, credentials }: LoaderContext,
+): string {
+  if (!WHOLE_VALUE_TOKEN_PATTERN.test(raw)) {
+    throw new InstanceConfigError(
+      `${configPath}: must be a whole-value {env:}/{path:} token`,
+    );
+  }
+
+  const result = resolveInterpolatedWithSubstitutions(raw, configPath, env);
+  const resolved = result.value.trim();
+
+  if (resolved === '') {
+    throw new InstanceConfigError(
+      `${configPath}: must resolve to a nonblank string`,
+    );
+  }
+
+  credentials.addSecret(result);
+
+  return resolved;
 }
 
 export function resolveNullableString(opts: {

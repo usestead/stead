@@ -1,7 +1,4 @@
-import {
-  InstanceConfigError,
-  WHOLE_VALUE_TOKEN_PATTERN,
-} from '@workspace/config-interpolation';
+import { InstanceConfigError } from '@workspace/config-interpolation';
 import { isString } from '@workspace/runtime-safety';
 
 import type {
@@ -15,7 +12,7 @@ import {
   type LoaderContext,
   requireByteExactString,
   resolveInterpolatedString,
-  resolveInterpolatedWithSubstitutions,
+  resolveWholeValueSecret,
 } from './primitives';
 
 const MAX_PORT = 65_535;
@@ -92,29 +89,6 @@ function assertHttpsUrl(path: string, value: string): void {
   }
 }
 
-function resolveClientSecret(
-  path: string,
-  token: string,
-  { env, credentials }: LoaderContext,
-): string {
-  if (!WHOLE_VALUE_TOKEN_PATTERN.test(token)) {
-    throw new InstanceConfigError(
-      `${path}: must be a whole-value {env:}/{path:} token`,
-    );
-  }
-
-  const result = resolveInterpolatedWithSubstitutions(token, path, env);
-  const resolved = result.value.trim();
-
-  if (resolved === '') {
-    throw new InstanceConfigError(`${path}: must resolve to a nonblank string`);
-  }
-
-  credentials.addSecret(result);
-
-  return resolved;
-}
-
 /**
  * The issuer, client id, and redirect URI are public identifiers: they resolve
  * and validate, and are never added to the protected values.
@@ -165,7 +139,7 @@ function resolveClient(
   const clientSecret =
     entry.clientSecret === undefined
       ? undefined
-      : resolveClientSecret(
+      : resolveWholeValueSecret(
           `${path}.clientSecret`,
           entry.clientSecret,
           context,

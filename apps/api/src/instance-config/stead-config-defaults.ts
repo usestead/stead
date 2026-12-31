@@ -75,6 +75,7 @@ export const BUILT_IN_DEFAULTS: SteadConfig = {
     // until features install, and this value is built at module load.
     webAdapters: [],
   },
+  channels: {},
   github: {},
   mcpOAuth: { privateHosts: [], clientMetadataDocument: true, clients: [] },
   mcpOwnerServers: { allowCalls: false },

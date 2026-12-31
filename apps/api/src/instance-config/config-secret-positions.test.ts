@@ -43,6 +43,8 @@ const SECRET_POSITIONS: ReadonlyArray<SecretPosition> = [
   { pointer: '/webSearch/engines/*/key', semantics: 'whole' },
   // loader/github.ts: addSecret
   { pointer: '/github/token', semantics: 'whole' },
+  // loader/channels.ts: addSecret
+  { pointer: '/channels/telegram/token', semantics: 'whole' },
   // loader/runtime.ts: onSecret
   { pointer: '/credentialStore/keys/*', semantics: 'whole' },
   // loader/mcp-oauth.ts: addSecret
@@ -267,11 +269,12 @@ describe('instance configuration secret positions', () => {
         pointer: string,
         concrete: string,
         form: 'literal' | 'token' = 'literal',
+        prefix = '',
       ): string => {
         const position = SECRET_POSITIONS.find((p) => p.pointer === pointer);
 
         if (position === undefined) throw new Error(`undeclared ${pointer}`);
-        const marker = markerFor(concrete);
+        const marker = `${prefix}${markerFor(concrete)}`;
         markers.push(marker);
         reached.add(pointer);
 
@@ -328,6 +331,17 @@ describe('instance configuration secret positions', () => {
           keys: [0, 1].map((i) =>
             place('/credentialStore/keys/*', `/credentialStore/keys/${i}`),
           ),
+        },
+        channels: {
+          telegram: {
+            // The loader reads the bot id from the token.
+            token: place(
+              '/channels/telegram/token',
+              '/channels/telegram/token',
+              'token',
+              '42:',
+            ),
+          },
         },
         github: {
           token: place('/github/token', '/github/token', 'token'),

@@ -1,6 +1,9 @@
 import { parse } from 'node:path';
 
-import type { NodeOptions } from '@sentry/nestjs';
+import { nativeNodeFetchIntegration, type NodeOptions } from '@sentry/nestjs';
+
+/** The Bot API carries the bot token in the path: `/bot<id>:<secret>/`. */
+const BOT_TOKEN_IN_PATH = /\/bot\d+(?::|%3A)/iu;
 
 /** What instrument.ts hands over: the process's environment and the SDK. */
 export type SentrySetup = {
@@ -56,8 +59,16 @@ export function sentryOptions(
     // its polling and maintenance queries would pile up under that one trace
     // forever. Queue work is traced by the queue spans instead; application
     // queries go through postgres.js, which stays instrumented.
-    integrations: (defaults) =>
-      defaults.filter((integration) => integration.name !== 'Postgres'),
+    // A span and a breadcrumb of an outgoing request keep its path, so a request
+    // with a token in its path gets neither.
+    integrations: (defaults) => [
+      ...defaults.filter(
+        ({ name }) => name !== 'Postgres' && name !== 'NodeFetch',
+      ),
+      nativeNodeFetchIntegration({
+        ignoreOutgoingRequests: (url) => BOT_TOKEN_IN_PATH.test(url),
+      }),
+    ],
     // Request and stored data belong to their owners and may hold secrets, so
     // only structural data leaves the process. The one exception is model
     // traffic: agent tracing and its conversation transcripts need prompts,

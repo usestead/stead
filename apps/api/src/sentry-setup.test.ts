@@ -6,6 +6,7 @@ import { isRecord, isString } from '@workspace/runtime-safety';
 import type { NodeOptions } from '@sentry/nestjs';
 
 import { sentryOptions, setUpSentry } from './sentry-setup';
+import { requestsUnderSentry } from './testing/sentry-requests';
 
 const DSN = 'https://public@o0.ingest.sentry.io/1';
 
@@ -95,13 +96,37 @@ describe('sentryOptions', () => {
     });
   });
 
-  it('drops only the pg integration from the defaults', () => {
+  it('drops the pg integration and replaces the outgoing-request one', () => {
     const filter = integrationsOf(sentryOptions({ SENTRY_DSN: DSN }, 'main'));
-    const postgres = { name: 'Postgres' };
-    const postgresJs = { name: 'PostgresJs' };
-    const http = { name: 'Http' };
+    const fetchDefault = { name: 'NodeFetch' };
 
-    expect(filter([postgres, postgresJs, http])).toEqual([postgresJs, http]);
+    const kept = filter([
+      { name: 'Postgres' },
+      { name: 'PostgresJs' },
+      fetchDefault,
+      { name: 'Http' },
+    ]);
+
+    expect(kept.map(({ name }) => name)).toEqual([
+      'PostgresJs',
+      'Http',
+      'NodeFetch',
+    ]);
+    expect(kept).not.toContain(fetchDefault);
+  });
+
+  it('reports no request whose path holds a bot token', async () => {
+    // Built here, because an event also carries the source lines of its stack.
+    const secret = ['s3', 'cret'].join('');
+
+    const reported = await requestsUnderSentry([
+      `/bot4242:${secret}/getUpdates`,
+      `/bot4242%3A${secret}/getUpdates`,
+      '/another-path',
+    ]);
+
+    expect(reported).toContain('/another-path');
+    expect(reported).not.toContain(secret);
   });
 });
 

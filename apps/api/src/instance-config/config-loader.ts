@@ -9,6 +9,7 @@ import {
 } from './configured-credentials';
 import { createModelPromptLoader } from './prompt-loader';
 import { assertValidRaw, readRawConfig } from './loader/parse';
+import { resolveChannelsConfig } from './loader/channels';
 import { resolveGithubConfig } from './loader/github';
 import { resolveMcpOAuthConfig } from './loader/mcp-oauth';
 import { assertWebAdapterNames } from './loader/web-adapters';
@@ -214,6 +215,7 @@ function resolveSections(
   return {
     adminUserIds: resolveAdminUserIds(raw?.adminUserIds, env),
     ...resolveOperationalSections(raw, env, configPath),
+    channels: resolveChannelsConfig(raw, { env, credentials }),
     github: resolveGithubConfig(raw, { env, credentials }),
     mcpOAuth: resolveMcpOAuthConfig(raw, { env, credentials }),
     mcpOwnerServers: { allowCalls: raw?.mcpOwnerServers?.allowCalls ?? false },
