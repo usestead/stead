@@ -40,7 +40,7 @@ it.
 
 - [ ] 2.1 Give `chats` a root function that admits an owner send in the transaction of its caller and enqueues the Run there (D5). Write `owner_surface` for each owner send, also in the insert of a new Chat. Verify that the HTTP send and its tests do not change, and that a rolled-back caller leaves no message, Run, or job.
 - [ ] 2.2 Send a text message, keep the current Chat, and add `/new` and the answers (D5, D9). Verify each scenario of "An update has its effect one time", "A text message is an owner send", "The bot has three commands", "A message that is not text gets an answer", and "A message from Telegram never acts with the mode bypass" with integration tests.
-- [ ] 2.3 Enqueue and send the replies of an ended Run (D6, D7). Verify each scenario of "The replies of a Run return to Telegram", "A failed Run sends a notice", and "A long reply is divided" with integration tests, and the division with property tests: the parts hold the complete text, and no part exceeds the limit.
+- [ ] 2.3 Enqueue and send the replies of an ended Run (D6, D7). Verify each scenario of "The replies of a Run return to Telegram", "A failed Run sends a notice", and "A long reply is divided" with integration tests, and the division over seeded texts: the parts hold the complete text, and no part exceeds the limit.
 - [ ] 2.4 Prove the isolation of the send and the reply between two linked owners with negative integration tests.
 
 ## 3. `telegram-channel/settings`
