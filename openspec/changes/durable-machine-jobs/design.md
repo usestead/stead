@@ -101,12 +101,22 @@ the command ended changes nothing.
 
 ### D5. A `lost` job without a cause
 
-When the supervisor alone is killed, for example for memory, its command can go on. `daemon_restarted` would be
-false. The protocol already has the value "unspecified", which today no daemon sends for a `lost` job. The API
+When the supervisor alone is killed, for example for memory, its command can go on without a lifetime and without
+anyone who reads its output. The deletion of a Chat would take the `lost` job for a stopped one. The daemon thus
+ends the command.
+
+The supervisor makes `process.json` before it starts the command, and then writes the process id of the command and
+its start time into it. The daemon kills the process group only when the leader still has this start time, because
+the id can belong to another process by then. An empty group needs no kill. When the group is not proved empty, or
+when nobody recorded the process, the job is `lost` with `cancel_unproved`. That cause already keeps a Chat from a
+deletion.
+
+After the proof the job is `lost` without a cause. `daemon_restarted` would be false. The protocol already has the value "unspecified", which today no daemon sends for a `lost` job. The API
 gets a text for it: the job ended without a result, and the reason is not known. A new value would raise the
 protocol version, and each hub and daemon would need the upgrade at the same time.
 
-The daemon does not kill the process group of such a job. The group id can belong to another process by then.
+The start time is the only place where a process id has a meaning. It decides about a kill, and never about
+whether a supervisor is alive.
 
 ### D6. `attach` replaces a busy daemon
 

@@ -24,7 +24,8 @@ job that has a live supervisor.
 #### Scenario: A job without its supervisor is lost
 
 - **WHEN** the supervisor of a job is killed
-- **THEN** the job settles `lost`, and the read says that the job ended without a result for an unknown reason
+- **THEN** its command ends, the job settles `lost`, and the read says that the job ended without a result for an
+  unknown reason
 
 #### Scenario: A foreground command during a restart
 
