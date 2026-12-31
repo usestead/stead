@@ -220,7 +220,34 @@ channels:
     messages:
       telegramPoll:
         $ref: '#/components/messages/telegramPoll'
+  telegramReplies:
+    address: telegram-replies
+    title: Replies to Telegram
+    description: |
+      One request for each message that an ended Run sends to Telegram. The
+      transaction that ends the Run enqueues the first part under the Run id.
+      Each job sends one part and enqueues the next, or the same part after a
+      rate limit. The job id derives from the Run, the part, and the count of
+      rate limits, so a repeated job starts no second chain. The consumer reads
+      the Run, its replies, and the link under the Owner's scope. Only an API
+      process consumes it.
+    x-stead-queue:
+      retryLimit: 5
+      retryBackoff: true
+    messages:
+      telegramReplyJob:
+        $ref: '#/components/messages/telegramReplyJob'
 operations:
+  enqueueTelegramReply:
+    action: send
+    channel:
+      $ref: '#/channels/telegramReplies'
+    summary: The end of a Run, a sent part, or a rate limit requests one part.
+  consumeTelegramReply:
+    action: receive
+    channel:
+      $ref: '#/channels/telegramReplies'
+    summary: An API process sends one part of what a Run replied.
   scheduleTelegramPoll:
     action: send
     channel:
@@ -333,6 +360,19 @@ operations:
     summary: A runs worker compares a monitor with its snapshot, or tries to deliver its batch.
 components:
   messages:
+    telegramReplyJob:
+      name: telegramReplyJob
+      title: Telegram reply job
+      summary: Requests one message of the replies of an ended Run.
+      payload:
+        $ref: '#/components/schemas/TelegramReplyJob'
+      examples:
+        - name: first-part
+          payload:
+            runId: 3c1f9a2e-8b4d-4e6a-9f10-2d7c5b8e1a43
+            userId: usr_8Jq2mXv4Kp
+            part: 0
+            rateLimits: 0
     telegramPoll:
       name: telegramPoll
       title: Telegram poll
@@ -436,6 +476,26 @@ components:
         - name: tick
           payload: {}
   schemas:
+    TelegramReplyJob:
+      type: object
+      required: [runId, userId, part, rateLimits]
+      properties:
+        runId:
+          type: string
+          format: uuid
+          description: The Run that ended.
+        userId:
+          type: string
+          minLength: 1
+          description: The chat owner; the consumer acts under this identity.
+        part:
+          type: integer
+          minimum: 0
+          description: Which message of the replies this job sends, from 0.
+        rateLimits:
+          type: integer
+          minimum: 0
+          description: How many times Telegram limited this part.
     TelegramPoll:
       type: object
       required: [botId]

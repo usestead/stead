@@ -13,6 +13,8 @@ import {
   runsChannel,
   type ChatMessageReplyJob,
   type RunJob,
+  telegramRepliesChannel,
+  type TelegramReplyJob,
 } from '../queue/generated/queue-protocol';
 import { defineQueue, type QueueDefinition } from '../queue/queue';
 
@@ -32,6 +34,13 @@ export const CHAT_MESSAGE_REPLIES_QUEUE = defineQueue<ChatMessageReplyJob>({
   name: chatMessageRepliesChannel.address,
   options: chatMessageRepliesChannel.options,
   parse: (data) => chatMessageRepliesChannel.payload.parse(data),
+});
+
+/** What an ended Run sends to Telegram, one part for each job. */
+export const TELEGRAM_REPLIES_QUEUE = defineQueue<TelegramReplyJob>({
+  name: telegramRepliesChannel.address,
+  options: telegramRepliesChannel.options,
+  parse: (data) => telegramRepliesChannel.payload.parse(data),
 });
 
 /**

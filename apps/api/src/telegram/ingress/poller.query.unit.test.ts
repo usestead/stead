@@ -23,6 +23,7 @@ import { createApiFetch } from '../../web/api-fetch';
 import { createTelegramClient } from '../bot-api/client';
 import { TelegramLinksRepository } from '../links/telegram-links.repository';
 import { inChannelLane } from './channel-lane';
+import type { OwnerSend } from './owner-message';
 import { TelegramPoller } from './poller';
 import { TELEGRAM_POLL_QUEUE } from './queues';
 
@@ -59,7 +60,7 @@ afterEach(() => {
 const system = <T>(work: (tx: Db) => Promise<T>) =>
   drizzle({ client }).transaction((tx) => inChannelLane(tx, () => work(tx)));
 
-function makePoller() {
+function makePoller(send: OwnerSend = { send: vi.fn(), isOpen: vi.fn() }) {
   /** The handler that the poller registers. */
   let handle: (job: { botId: string }) => Promise<void>;
 
@@ -77,25 +78,28 @@ function makePoller() {
   const poller = new TelegramPoller(
     drizzle({ client }),
     queue,
-    TELEGRAM_BOT_ID,
-    async (send) => {
-      const session = createApiFetch({
-        origin: api.origin,
-        userAgent: 'stead/test',
-        admitAddress: () => true,
-      });
+    {
+      id: TELEGRAM_BOT_ID,
+      request: async (send) => {
+        const session = createApiFetch({
+          origin: api.origin,
+          userAgent: 'stead/test',
+          admitAddress: () => true,
+        });
 
-      try {
-        return await send(
-          createTelegramClient(
-            { token: TELEGRAM_TOKEN, apiOrigin: api.origin },
-            session.fetch,
-          ),
-        );
-      } finally {
-        session.dispose();
-      }
+        try {
+          return await send(
+            createTelegramClient(
+              { token: TELEGRAM_TOKEN, apiOrigin: api.origin },
+              session.fetch,
+            ),
+          );
+        } finally {
+          session.dispose();
+        }
+      },
     },
+    send,
   );
 
   return { poller, queue, run: (botId: string) => handle({ botId }) };

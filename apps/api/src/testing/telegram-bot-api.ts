@@ -84,7 +84,8 @@ function respond(state: State, url: string, body: string) {
  */
 export async function startTelegramBotApi() {
   const state = createState();
-  let nextUpdateId = 100;
+  // Above the ids of an earlier server, whose offset the database can hold.
+  let nextUpdateId = Math.floor(Date.now() / 1000);
 
   const server = createServer((request, response) => {
     void text(request).then((received) => {

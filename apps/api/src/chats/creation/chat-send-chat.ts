@@ -6,7 +6,7 @@
 
 import { NotFoundException } from '@nestjs/common';
 
-import { type Chat } from '../../db/schema';
+import { type Chat, type OwnerSurface } from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import { ChatsRepository } from '../chats-repository';
 import {
@@ -42,7 +42,7 @@ export async function takeCreationLock(
  */
 export async function resolveSendChat(
   chatsRepo: ChatsRepository,
-  input: { chatId: string; userId: string },
+  input: { chatId: string; userId: string; surface: OwnerSurface },
 ): Promise<{ chat: Chat; createdByUs: boolean }> {
   let chat = await chatsRepo.findById(input.chatId, input.userId);
 
@@ -51,6 +51,7 @@ export async function resolveSendChat(
   chat = await chatsRepo.createIfAbsent({
     id: input.chatId,
     ownerUserId: input.userId,
+    ownerSurface: input.surface,
   });
 
   if (chat) return { chat, createdByUs: true };

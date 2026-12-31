@@ -8,6 +8,10 @@
 import { ConflictException } from '@nestjs/common';
 
 import { type Run } from '../../db/schema';
+import {
+  PERMISSION_MODES_BY_AUTHORITY,
+  type PermissionMode,
+} from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
 import { type InstanceConfigReader } from '../../instance-config/instance-config.service';
 import { type RunDispatcher } from '../../runs/run-dispatch.service';
@@ -75,6 +79,16 @@ async function blockerIsLive(input: {
   );
 }
 
+type WithMode = { readonly permissionMode: PermissionMode };
+
+const authorityOf = ({ permissionMode }: WithMode) =>
+  PERMISSION_MODES_BY_AUTHORITY.indexOf(permissionMode);
+
+/** Whether the first can do more than the second. */
+export function hasMoreAuthority(first: WithMode, second: WithMode): boolean {
+  return authorityOf(first) > authorityOf(second);
+}
+
 type ActiveRunSlotInput = {
   tx: Db;
   chatId: string;
@@ -91,7 +105,7 @@ type ActiveRunSlotInput = {
  */
 export async function claimActiveRunSlot(
   input: ActiveRunSlotInput,
-): Promise<{ state: 'free' } | { state: 'blocked'; kind: Run['kind'] }> {
+): Promise<{ state: 'free' } | { state: 'blocked'; run: Run }> {
   const runsRepo = new RunsRepository(input.tx);
   const eventsRepo = new RunEventsRepository(input.tx);
 
@@ -110,7 +124,7 @@ export async function claimActiveRunSlot(
     const stillBlocking = await findActive();
 
     return stillBlocking
-      ? { state: 'blocked', kind: stillBlocking.kind }
+      ? { state: 'blocked', run: stillBlocking }
       : { state: 'free' };
   }
 

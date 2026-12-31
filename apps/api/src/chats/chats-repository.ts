@@ -34,6 +34,7 @@ import {
   type SkillCatalogTold,
   type ChatModelSelection,
   type McpLoginNotices,
+  type OwnerSurface,
 } from '../db/schema';
 
 import { type Db } from '../db/tenant-db.service';
@@ -539,6 +540,8 @@ export class ChatsRepository {
      * sets it in the same transaction that validates the project.
      */
     projectId?: string;
+    /** Where the first message comes from, when it is an owner send. */
+    ownerSurface?: OwnerSurface;
   }): Promise<Chat | undefined> {
     const [created] = await this.db
       .insert(chats)
@@ -548,6 +551,7 @@ export class ChatsRepository {
         title: input.title ?? null,
         visibility: DEFAULT_CHAT_VISIBILITY,
         ...(input.projectId !== undefined && { projectId: input.projectId }),
+        ownerSurface: input.ownerSurface,
       })
       .onConflictDoNothing({ target: chats.id })
       .returning();
@@ -708,7 +712,12 @@ export class ChatsRepository {
    * Bump a chat's updatedAt to mark recent activity (e.g. a new message turn), so
    * findByOwner (ordered by updatedAt) floats active chats to the top. Owner-scoped.
    */
-  async touch(chatId: string, ownerUserId: string): Promise<Chat | undefined> {
+  async touch(
+    chatId: string,
+    ownerUserId: string,
+    /** Where an owner send comes from. Other activity keeps the last one. */
+    ownerSurface?: OwnerSurface,
+  ): Promise<Chat | undefined> {
     // RETURNING, so the caller gets the post-lock row from the statement that
     // takes the lock. A separate SELECT afterwards would be equivalent in
     // content but would hold the chat row for an extra round trip, and this
@@ -717,7 +726,7 @@ export class ChatsRepository {
     // is measurable on the single-flight paths that race for it.
     const [updated] = await this.db
       .update(chats)
-      .set({ updatedAt: new Date() })
+      .set({ updatedAt: new Date(), ownerSurface })
       .where(and(eq(chats.id, chatId), eq(chats.ownerUserId, ownerUserId)))
       .returning();
 

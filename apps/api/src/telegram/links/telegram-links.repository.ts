@@ -76,6 +76,25 @@ export class TelegramLinksRepository {
     return link;
   }
 
+  /** The linked account, and the Chat that its next message goes to. */
+  async findAccount(): Promise<
+    { accountId: string; currentChatId: string | null } | undefined
+  > {
+    const [link] = await this.tx
+      .select({
+        accountId: externalIdentities.externalSubject,
+        currentChatId: telegramLinks.currentChatId,
+      })
+      .from(telegramLinks)
+      .innerJoin(
+        externalIdentities,
+        eq(externalIdentities.id, telegramLinks.identityId),
+      )
+      .where(eq(telegramLinks.ownerUserId, this.ownerUserId));
+
+    return link;
+  }
+
   /** Open a code, which replaces the last one. Only its hash is stored. */
   async createCode(now: Date): Promise<{ code: string; expiresAt: Date }> {
     const code = randomBytes(16).toString('base64url');
@@ -129,6 +148,17 @@ export class TelegramLinksRepository {
       identityId: identity.id,
       displayName: account.displayName,
     });
+  }
+
+  /** Where the next message goes. False when the link is gone. */
+  async setCurrentChat(chatId: string | null): Promise<boolean> {
+    const moved = await this.tx
+      .update(telegramLinks)
+      .set({ currentChatId: chatId })
+      .where(eq(telegramLinks.ownerUserId, this.ownerUserId))
+      .returning({ ownerUserId: telegramLinks.ownerUserId });
+
+    return moved.length > 0;
   }
 
   /** Remove the identity, and the link with it. */

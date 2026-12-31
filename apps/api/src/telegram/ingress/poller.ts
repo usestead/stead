@@ -8,6 +8,7 @@ import type {
   TelegramFailure,
   TelegramUpdate,
 } from '../bot-api/client';
+import type { OwnerSend } from './owner-message';
 import { TELEGRAM_POLL_QUEUE } from './queues';
 import {
   advance,
@@ -53,13 +54,16 @@ export class TelegramPoller {
       Queue,
       'enqueue' | 'ensureQueue' | 'consume' | 'schedule'
     >,
-    private readonly botId: string,
-    /** Runs one request in a session that is released after it. */
-    private readonly request: <T>(
-      send: (client: TelegramClient) => Promise<T>,
-    ) => Promise<T>,
+    private readonly bot: {
+      readonly id: string;
+      /** Runs one request in a session that is released after it. */
+      readonly request: <T>(
+        send: (client: TelegramClient) => Promise<T>,
+      ) => Promise<T>;
+    },
+    send: OwnerSend,
   ) {
-    this.handler = new TelegramUpdateHandler(database);
+    this.handler = new TelegramUpdateHandler(database, send);
   }
 
   async start(): Promise<void> {
@@ -72,8 +76,8 @@ export class TelegramPoller {
     await this.queue.schedule(
       TELEGRAM_POLL_QUEUE,
       POLL_CRON,
-      { botId: this.botId },
-      { singletonKey: this.botId },
+      { botId: this.bot.id },
+      { singletonKey: this.bot.id },
     );
     await this.enqueueNext(0);
   }
@@ -82,14 +86,14 @@ export class TelegramPoller {
   private async enqueueNext(startAfter: number): Promise<void> {
     await this.queue.enqueue(
       TELEGRAM_POLL_QUEUE,
-      { botId: this.botId },
-      { startAfter, singletonKey: this.botId },
+      { botId: this.bot.id },
+      { startAfter, singletonKey: this.bot.id },
     );
   }
 
   private async run(botId: string): Promise<void> {
     // A job of the bot that was configured before.
-    if (botId !== this.botId) return;
+    if (botId !== this.bot.id) return;
 
     const startAfter = await this.poll().catch((error: unknown) => {
       this.logger.error(`The Telegram poll failed: ${failureKind(error)}`);
@@ -106,7 +110,7 @@ export class TelegramPoller {
 
     if ('kind' in bot) return this.waitAfter('getMe', bot);
 
-    const updates = await this.request((client) =>
+    const updates = await this.bot.request((client) =>
       client.getUpdates(bot.nextOffset),
     );
 
@@ -116,7 +120,7 @@ export class TelegramPoller {
 
     if (bot.nextOffset !== null)
       await this.database.transaction((tx) =>
-        clearOffset(tx, this.botId, bot.revision),
+        clearOffset(tx, this.bot.id, bot.revision),
       );
 
     return this.handleAll(updates.value, bot.revision);
@@ -125,18 +129,18 @@ export class TelegramPoller {
   /** The state of the bot, read before the poll, so the fence covers it. */
   private async readBot(): Promise<BotState | TelegramFailure> {
     if (!this.greeted) {
-      const username = await this.request((client) => client.getUsername());
+      const username = await this.bot.request((client) => client.getUsername());
 
       if (!username.ok) return username.failure;
 
       await this.database.transaction((tx) =>
-        saveBot(tx, this.botId, username.value),
+        saveBot(tx, this.bot.id, username.value),
       );
       this.greeted = true;
     }
 
     const bot = await this.database.transaction((tx) =>
-      readBot(tx, this.botId),
+      readBot(tx, this.bot.id),
     );
 
     if (bot === undefined) throw new Error('The bot row is gone.');
@@ -153,7 +157,7 @@ export class TelegramPoller {
 
     try {
       for (const update of updates) {
-        const position = { botId: this.botId, revision };
+        const position = { botId: this.bot.id, revision };
         const outcome = await this.handleOne(update, position);
 
         if (outcome === 'retry') return FAILED_POLL_SECONDS;
@@ -205,11 +209,11 @@ export class TelegramPoller {
 
   /** One attempt. A lost answer of the bot must not hold the next update. */
   private async answer({ chatId, text }: BotAnswer): Promise<void> {
-    const sent = await this.request((client) =>
-      client.sendMessage(chatId, text),
-    ).catch((error: unknown) => {
-      this.logger.warn(`A Telegram answer failed: ${failureKind(error)}`);
-    });
+    const sent = await this.bot
+      .request((client) => client.sendMessage(chatId, text))
+      .catch((error: unknown) => {
+        this.logger.warn(`A Telegram answer failed: ${failureKind(error)}`);
+      });
 
     if (sent?.ok === false)
       this.logger.warn(`Telegram sendMessage failed: ${sent.failure.kind}`);

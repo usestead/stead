@@ -9,5 +9,13 @@ export const BOT_TEXTS = {
     'This Telegram account is linked to another Stead account. ' +
     'Send /unlink here first, then get a new link in the settings of Stead.',
   unlinked: 'The link to Stead is removed.',
+  commands:
+    'I know three commands: /new starts another Chat, /unlink removes the link ' +
+    'to Stead, and /start shows it. Use Stead for everything else.',
+  newChat: 'Your next message starts a new Chat.',
+  textOnly: 'I read text only.',
+  waits: 'Your message waits for the end of the work in this Chat.',
+  refused:
+    'Stead cannot start work with the settings of this Chat. Open Stead to see them.',
   notAccepted: 'Stead could not accept this message. Send it again later.',
 };

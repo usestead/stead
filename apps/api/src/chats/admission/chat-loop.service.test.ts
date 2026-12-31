@@ -635,6 +635,7 @@ describe('ChatLoopService.createMessageStream', () => {
     expect(createIfAbsent).toHaveBeenCalledWith({
       id: chat.id,
       ownerUserId: chat.ownerUserId,
+      ownerSurface: 'web',
     });
     expect(touch).not.toHaveBeenCalled();
     expect(dispatchRun).toHaveBeenCalledWith(
@@ -710,7 +711,7 @@ describe('ChatLoopService.createMessageStream', () => {
 
     await service.createMessageStream(input);
 
-    expect(touch).toHaveBeenCalledWith(chat.id, chat.ownerUserId);
+    expect(touch).toHaveBeenCalledWith(chat.id, chat.ownerUserId, 'web');
     expect(cancelActiveRunsForMessage).toHaveBeenCalledOnce();
   });
 
@@ -732,7 +733,7 @@ describe('ChatLoopService.createMessageStream', () => {
 
     await service.createMessageStream(input);
 
-    expect(touch).toHaveBeenCalledWith(chat.id, chat.ownerUserId);
+    expect(touch).toHaveBeenCalledWith(chat.id, chat.ownerUserId, 'web');
   });
 
   it('refuses a reused message id before writing a run', async () => {
@@ -1176,6 +1177,44 @@ describe('ChatLoopService.createDeliveryMessage', () => {
         ),
       ).toHaveLength(0);
       expect(made.runWait.wakeForChatInTransaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['telegram', 'bypass', 'default', 'queue'],
+    ['telegram', 'default', 'default', 'steer'],
+    ['telegram', 'read-only', 'default', 'steer'],
+    ['web', 'bypass', 'default', 'steer'],
+  ] as const)(
+    'stores a steer from %s into a %s Run with the mode %s as %s',
+    async (surface, live, permissionMode, mode) => {
+      const made = makeBlockedService();
+      made.findActiveByChatId.mockResolvedValue({
+        ...blocking,
+        permissionMode: live,
+      });
+
+      await made.service.admitUserMessageAndRun(
+        asDouble<Db>({ execute: made.execute }),
+        {
+          chatId: chat.id,
+          userId: chat.ownerUserId,
+          selector: undefined,
+          effort: undefined,
+          permissionMode,
+          message: { id: ids.id, parts: ids.parts },
+          parts: ids.parts,
+          delivery: 'steer',
+          surface,
+          targetRunId: run.id,
+          takeCreationLock: false,
+        },
+      );
+
+      expect(made.insertPending.mock.calls[0]?.[0]).toMatchObject({
+        mode,
+        settings: { permissionMode },
+      });
     },
   );
 

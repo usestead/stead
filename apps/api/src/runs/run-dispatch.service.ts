@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
+import { ChatsRepository } from '../chats/chats-repository';
 import { type Run } from '../db/schema';
 import { failureKind } from '../db/loggable-error';
 import { TenantDbService, type Db } from '../db/tenant-db.service';
@@ -16,6 +17,7 @@ import {
   CHAT_MESSAGE_REPLIES_QUEUE,
   RUNS_QUEUE,
   runsQueueDefinition,
+  TELEGRAM_REPLIES_QUEUE,
   type RunJob,
 } from './run-queues';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
@@ -116,14 +118,37 @@ export class RunDispatchService {
    * wrote first (chat-messaging D5), in the transaction that ended the Run. Its
    * id is the Run id, so one ended Run has one job. A Run that answers no
    * written message has none, and a Run that an owner send starts costs no
-   * query. The worker decides what goes out, a Stop included.
+   * query. The worker decides what goes out, a Stop included. A Run in a Chat
+   * that the owner last used from Telegram also owes its replies there.
    */
   async enqueueMessageReply(tx: Db, run: Run): Promise<void> {
-    if (run.status === 'cancelled' || !(await writtenTurnOf(tx, run))) return;
+    if (run.status === 'cancelled') return;
+
+    await this.enqueueTelegramReply(tx, run);
+
+    if (!(await writtenTurnOf(tx, run))) return;
 
     await this.queue.enqueue(
       CHAT_MESSAGE_REPLIES_QUEUE,
       { runId: run.id, userId: run.userId },
+      { tx, id: run.id },
+    );
+  }
+
+  private async enqueueTelegramReply(tx: Db, run: Run): Promise<void> {
+    if (
+      this.instanceConfig.config.channels.telegram === undefined ||
+      run.kind === 'compaction'
+    )
+      return;
+
+    const chat = await new ChatsRepository(tx).findById(run.chatId, run.userId);
+
+    if (chat?.ownerSurface !== 'telegram') return;
+
+    await this.queue.enqueue(
+      TELEGRAM_REPLIES_QUEUE,
+      { runId: run.id, userId: run.userId, part: 0, rateLimits: 0 },
       { tx, id: run.id },
     );
   }

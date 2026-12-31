@@ -45,13 +45,12 @@ import { storeSelectionUpdate } from '../selection-update';
 import { type ChangeableDeliveryMode } from '../dto/chat-deliveries.dto';
 import { RunWaitService } from '../../runs/run-wait.service';
 import { retryRunTransaction } from '../../runs/run-transaction';
-import type { Chat, Run } from '../../db/schema';
+import type { Chat } from '../../db/schema';
 
-function assertModeChangeAllowed(slot: {
-  state: 'free' | 'blocked';
-  kind?: Run['kind'];
-}): void {
-  if (slot.state === 'blocked' && slot.kind === 'compaction') {
+function assertModeChangeAllowed(
+  slot: Awaited<ReturnType<typeof claimActiveRunSlot>>,
+): void {
+  if (slot.state === 'blocked' && slot.run.kind === 'compaction') {
     throw new BadRequestException(
       'Pending items cannot be steered or interrupted during compaction',
     );

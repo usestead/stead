@@ -323,7 +323,7 @@ export class ChatCommandsService {
       items: new ChatDeliveriesRepository(tx),
       command: input,
       settings: { permissionMode: resolved.permissionMode },
-      kind: slot.kind,
+      kind: slot.run.kind,
       runWait: this.runWait,
     });
   }

@@ -4,17 +4,10 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 
+import { OwnerSendService } from '../../chats/owner-send.service';
 import type { TenantTransactionExecutor } from '../../db/tenant-db.service';
-import {
-  InstanceConfigService,
-  type InstanceConfigReader,
-} from '../../instance-config/instance-config.service';
 import { QUEUE, type Queue } from '../../queue/queue';
-import { TOOL_PERMISSION_POLICY } from '../../tools/permission-policy.module';
-import type { CompiledPolicy } from '../../tools/permissions';
-import { createAddressAdmission } from '../../web/admission';
-import { createApiFetch } from '../../web/api-fetch';
-import { createTelegramClient, type TelegramClient } from '../bot-api/client';
+import { TelegramBot } from '../bot-api/telegram-bot';
 import { TelegramPoller } from './poller';
 import { TELEGRAM_POLL_QUEUE } from './queues';
 
@@ -30,20 +23,18 @@ export class TelegramChannelService implements OnApplicationBootstrap {
       Queue,
       'enqueue' | 'ensureQueue' | 'consume' | 'schedule' | 'unschedule'
     >,
-    @Inject(InstanceConfigService)
-    private readonly instanceConfig: InstanceConfigReader & {
-      productUserAgent: string;
-    },
-    @Inject(TOOL_PERMISSION_POLICY)
-    private readonly policy: CompiledPolicy,
+    @Inject(TelegramBot)
+    private readonly bot: Pick<TelegramBot, 'configured' | 'request'>,
     @Inject('DB_DEV')
     private readonly database: TenantTransactionExecutor,
+    @Inject(OwnerSendService)
+    private readonly ownerSend: Pick<OwnerSendService, 'send' | 'isOpen'>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { telegram } = this.instanceConfig.config.channels;
+    const { configured } = this.bot;
 
-    if (telegram === undefined) {
+    if (configured === undefined) {
       await this.queue.unschedule(TELEGRAM_POLL_QUEUE);
 
       return;
@@ -52,26 +43,8 @@ export class TelegramChannelService implements OnApplicationBootstrap {
     await new TelegramPoller(
       this.database,
       this.queue,
-      telegram.botId,
-      (send) => this.request(telegram, send),
+      { id: configured.botId, request: (send) => this.bot.request(send) },
+      this.ownerSend,
     ).start();
-  }
-
-  /** The request is ownerless: the instance policy judges its addresses. */
-  private async request<T>(
-    telegram: { readonly token: string; readonly apiOrigin: string },
-    send: (client: TelegramClient) => Promise<T>,
-  ): Promise<T> {
-    const session = createApiFetch({
-      origin: telegram.apiOrigin,
-      userAgent: this.instanceConfig.productUserAgent,
-      admitAddress: createAddressAdmission({ permissionPolicy: this.policy }),
-    });
-
-    try {
-      return await send(createTelegramClient(telegram, session.fetch));
-    } finally {
-      session.dispose();
-    }
   }
 }
