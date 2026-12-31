@@ -3,13 +3,7 @@ import {
   Conversation,
   ConversationContent,
 } from "@workspace/ui/components/ai-elements/conversation";
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
 import { useStickToBottomContext } from "use-stick-to-bottom";
 
@@ -91,7 +85,6 @@ function select(
 const LOADED: OlderHistory = {
   hasOlder: false,
   isLoading: false,
-  isFetching: false,
   loadedAt: 1,
   load: fn(),
 };
@@ -275,7 +268,7 @@ export const KeepsAReverseSelectionFromOutside: Story = {
 };
 
 /** What the paged stories serve: each load answers with the next entry. */
-type PageAnswer = "rows" | "no new row" | "failure" | "cancelled by a reread";
+type PageAnswer = "rows" | "no new row" | "failure";
 
 const loads = fn<(answer: PageAnswer) => void>();
 
@@ -301,11 +294,11 @@ function PagedChat({
   streaming?: boolean;
   target?: boolean;
 }) {
-  const [{ asked, loadedAt, oldest, isFetching }, setPaging] = useState({
+  const [{ asked, loadedAt, oldest, isLoading }, setPaging] = useState({
     asked: 0,
     loadedAt: 1,
     oldest: 100,
-    isFetching: false,
+    isLoading: false,
   });
 
   const [replying, setReplying] = useState(streaming);
@@ -315,15 +308,14 @@ function PagedChat({
 
     if (answer === undefined) return;
     loads(answer);
-    setPaging((paging) => ({ ...paging, isFetching: true }));
+    setPaging((paging) => ({ ...paging, isLoading: true }));
     setTimeout(
       () =>
         setPaging((paging) => ({
           asked: paging.asked + 1,
-          // Each successful read moves this, also one that cancelled the load.
           loadedAt: paging.loadedAt + (answer === "failure" ? 0 : 1),
           oldest: paging.oldest - (answer === "rows" ? rowsPerPage : 0),
-          isFetching: false,
+          isLoading: false,
         })),
       20,
     );
@@ -332,12 +324,11 @@ function PagedChat({
   const history = useMemo<OlderHistory>(
     () => ({
       hasOlder: asked < answers.length || answers.includes("failure"),
-      isLoading: isFetching,
-      isFetching,
+      isLoading,
       loadedAt,
       load,
     }),
-    [answers, asked, isFetching, load, loadedAt],
+    [answers, asked, isLoading, load, loadedAt],
   );
 
   return (
@@ -484,31 +475,25 @@ export const GoesPastAPageWithoutANewMessage: Story = {
 };
 
 /**
- * A Chat reads its history again soon after it opens, which cancels a load that
- * is on its way. The load starts again after that read.
+ * A reader at the top gets past such a page too, without another scroll.
  *
- * @summary a load that another read cancelled starts again
+ * @summary at the top, a page without a new message leads to the next one
  */
-export const LoadsAgainAfterACancelledLoad: Story = {
+export const ScrollGoesPastAPageWithoutANewMessage: Story = {
   tags: ["ai-generated"],
   argTypes: PAGED_ARG_TYPES,
   render: () => (
-    <PagedChat
-      answers={[
-        "cancelled by a reread",
-        ...Array.from({ length: 12 }, () => "rows" as const),
-      ]}
-    />
+    <PagedChat rowsPerPage={12} answers={["rows", "no new row", "rows"]} />
   ),
   beforeEach: () => void loads.mockClear(),
   play: async ({ canvasElement }) => {
-    await waitFor(() =>
-      expect(overflows(pagedScroller(canvasElement))).toBe(true),
-    );
-    await expect(loads.mock.calls.slice(0, 2)).toEqual([
-      ["cancelled by a reread"],
-      ["rows"],
-    ]);
+    const scroller = pagedScroller(canvasElement);
+    await waitFor(() => expect(overflows(scroller)).toBe(true));
+    await landedAtBottom(scroller);
+    fireEvent.wheel(scroller, { deltaY: -120 });
+    scroller.scrollTop = 0;
+
+    await waitFor(() => expect(loads).toHaveBeenCalledTimes(3));
   },
 };
 
@@ -534,55 +519,3 @@ export const KeepsALinkedMessageInView: Story = {
     await expect(linked.bottom).toBeLessThanOrEqual(view.bottom + 1);
   },
 };
-
-/**
- * A reader who reaches the top while the history is read again would have their
- * load dropped. It starts when that read ends, without another scroll.
- *
- * @summary a scroll during another read still loads the older page
- */
-export const LoadsAfterTheReadInFlight: Story = {
-  tags: ["ai-generated"],
-  args: {
-    history: { ...LOADED, hasOlder: true, isFetching: true, load: fn() },
-  },
-  render: (args) => <RereadTranscript {...args} />,
-  play: async ({ args, canvas, canvasElement, userEvent }) => {
-    const scroller = pagedScroller(canvasElement);
-    await landedAtBottom(scroller);
-    fireEvent.wheel(scroller, { deltaY: -120 });
-    scroller.scrollTop = 0;
-    await settle();
-    await expect(args.history.load).not.toHaveBeenCalled();
-
-    await userEvent.click(canvas.getByRole("button", { name: "End the read" }));
-    await waitFor(() => expect(args.history.load).toHaveBeenCalled());
-  },
-};
-
-/** The default transcript, whose read in flight ends at a click. */
-function RereadTranscript(args: ComponentProps<typeof ChatLoadOlder>) {
-  const [done, setDone] = useState(false);
-
-  const history = useMemo(
-    () =>
-      done ? { ...args.history, isFetching: false, loadedAt: 2 } : args.history,
-    [args.history, done],
-  );
-
-  return (
-    <div className="flex h-72 flex-col">
-      <button type="button" onClick={() => setDone(true)}>
-        End the read
-      </button>
-      <Conversation initial="instant" resize="instant">
-        <ConversationContent>
-          <ChatLoadOlder {...args} history={history} />
-          <div data-message-key="m-1" className="h-150">
-            <button type="button">Copy</button>
-          </div>
-        </ConversationContent>
-      </Conversation>
-    </div>
-  );
-}

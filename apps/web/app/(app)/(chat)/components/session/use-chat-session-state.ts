@@ -121,30 +121,25 @@ export function useChatSessionState({
   useDraftUrlSync(chatId, session);
   useHistoryArrivalEffects(session, dispatch, historyQuery);
 
-  const loadOlder = useLoadOlderMessages(historyQuery);
-  const olderHistory = useOlderHistory(historyQuery, loadOlder);
+  const olderHistory = useOlderHistory(historyQuery);
 
   return { session, historyQuery, olderHistory, ...tracking };
 }
 
 /** The transcript's view of its older pages, stable while nothing in it changes. */
 function useOlderHistory(
-  {
-    dataUpdatedAt,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-  }: ReturnType<typeof useChatMessagesQuery>,
-  load: () => void,
+  historyQuery: ReturnType<typeof useChatMessagesQuery>,
 ): OlderHistory {
+  const { dataUpdatedAt, hasNextPage, isFetchingNextPage } = historyQuery;
+  const load = useLoadOlderMessages(historyQuery);
+
   return useMemo(
     () => ({
       hasOlder: hasNextPage,
       isLoading: isFetchingNextPage,
-      isFetching,
       loadedAt: dataUpdatedAt,
       load,
     }),
-    [dataUpdatedAt, load, hasNextPage, isFetching, isFetchingNextPage],
+    [dataUpdatedAt, hasNextPage, isFetchingNextPage, load],
   );
 }

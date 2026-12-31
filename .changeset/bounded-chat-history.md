@@ -19,5 +19,5 @@
   themselves when the page does not fill the screen.
 - An export of a Chat has all its messages. It stopped at the newest 2,000 without
   a notice before.
-- Scrolling to the top of a Chat while it refreshes no longer stops older messages
-  from loading.
+- The text of a Chat no longer jumps as a code block comes near the screen. A code
+  block that was off the screen had a placeholder height.
