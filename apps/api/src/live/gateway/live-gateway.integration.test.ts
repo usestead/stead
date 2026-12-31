@@ -401,6 +401,47 @@ describe('LiveGatewayService', () => {
     expect(JSON.stringify(other.messages)).not.toContain(chatId);
   });
 
+  it('clears an unseen outcome on each device when a Run starts without a send', async () => {
+    const chatId = await newChat(users.a.id);
+    const device = await connect(users.a.cookie);
+
+    // A job notice or a monitor starts a Run this way: no `chats` row changes,
+    // so only `run.created` can tell the devices.
+    const startRun = () =>
+      tenantDb.runAs(users.a.id, async (tx) => {
+        const run = await new RunsRepository(tx).create({
+          chatId,
+          messageId: null,
+          userId: users.a.id,
+          modelId: 'system:openai:gpt-5.4-mini',
+        });
+
+        await new RunEventsRepository(tx).append(run.id, 'run.created', {});
+
+        return run.id;
+      });
+
+    const unseenRunIs = (id: string | undefined) => (m: UnknownRecord) =>
+      m['type'] === 'chat.upserted' &&
+      isRecord(m['chat']) &&
+      m['chat']['id'] === chatId &&
+      (isRecord(m['chat']['unseenRun'])
+        ? m['chat']['unseenRun']['id']
+        : undefined) === id;
+
+    const first = await startRun();
+
+    await tenantDb.runAs(users.a.id, async (tx) => {
+      await new RunsRepository(tx).markFinished(first, users.a.id, 'completed');
+      await new RunEventsRepository(tx).append(first, 'run.completed', {});
+    });
+    await waitForMessage(device, unseenRunIs(first));
+    device.messages.length = 0;
+
+    await startRun();
+    await waitForMessage(device, unseenRunIs(undefined));
+  });
+
   it('A second tab sees a new item', async () => {
     const firstTab = await connect(users.a.cookie);
     const secondTab = await connect(users.a.cookie);
