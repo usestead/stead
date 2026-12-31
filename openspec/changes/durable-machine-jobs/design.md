@@ -9,117 +9,129 @@ memory of the daemon. The kernel gives an exit status only to the parent, so not
 | Way to keep a job                | Exit status after a restart | Needs                     |
 | -------------------------------- | --------------------------- | ------------------------- |
 | Detach the command only          | none                        | nothing                   |
-| **A runner for each job**        | the runner writes it        | nothing                   |
+| **A supervisor for each job**    | the supervisor writes it    | nothing                   |
 | A `systemd` service for each job | while the unit remains      | a user manager with D-Bus |
 | `tmux` for each job              | while the pane is kept      | `tmux`                    |
 
-The table is from the probes of [#1909](https://github.com/usestead/stead/issues/1909), which settled on the
-runner. It needs no dependency, and it works where no user manager runs, such as in a container.
+The table is from the probes of [#1909](https://github.com/usestead/stead/issues/1909), which settled on this
+way. It needs no dependency, and it works where no user manager runs, such as in a container.
 
 ## Goals / Non-Goals
 
 **Goals:** a job outlives its daemon, its result is the real one, and an upgrade of the daemon does not wait
 for the jobs.
 
-**Non-Goals:** a job that outlives its Machine, and a supervisor for the daemon itself.
+**Non-Goals:** a job that outlives its Machine, a stop that reaches more than the process group, and a
+supervisor for the daemon itself.
 
 ## Decisions
 
-### D1. The runner owns the job, and the daemon reads
+### D1. The supervisor owns the job, and the daemon reads
 
-`stead-machine run-job` is a hidden command. The daemon starts it from its own executable for each job, and
-gives it the start as JSON on stdin: the command, the directory, the environment, the lifetime, and the output
-ceiling. Nothing of it is in the arguments, where each process of the computer could read it.
+`stead-machine supervise-job` is a hidden command. For each job the daemon first makes the directory with
+`job.json`, the two output files, `supervisor.lock`, and the named pipe `control`. It then starts the supervisor
+and writes the command, the environment, the lifetime, and the output ceiling as JSON to its stdin. Nothing of
+it is in the arguments, where each process of the computer could read it.
 
-The runner starts a session of its own, starts `bash` in a new process group, and writes `job.json`. It then
-answers with one line on stdout: started, or the reason for a refusal. The daemon waits 10 seconds for it.
+The supervisor starts a session of its own, takes the lock, and starts `bash` in a new process group. It then
+does what the tasks of the daemon do today: copy the output with its ceiling, enforce the lifetime, prove that
+the group is empty, and write `status.json`. The daemon keeps no second copy of this code. It reads the files,
+also for the sizes and the ceiling marks of a running job.
 
-After that the runner does what the tasks of the daemon do today: copy the output with its ceiling, enforce the
-lifetime, prove that the group is empty, and write `status.json`. The daemon keeps no second copy of this code.
-It reads the files, also for the sizes and the ceiling marks of a running job.
+The supervisor answers with one line on stdout: started, or why `bash` did not start. After a refusal the daemon
+removes the directory. When no answer comes in 10 seconds, the job stays `running`, and the lock decides what
+becomes of it. The daemon does not hold its table of jobs while it waits.
 
-The issue asks for a double fork. A session of its own is enough: the daemon reaps a runner that ends before
-it, and the kernel gives a runner that outlives it to another parent.
+On Linux the daemon starts `/proc/self/exe`. After an upgrade the path of the binary names another file or
+none, and a probe showed that a start by path then fails.
 
-### D2. A lock says whether a runner is alive
+The issue asks for a double fork. A session of its own is enough: the daemon reaps a supervisor that ends
+before it, and the kernel gives one that outlives it to another parent.
 
-The runner holds an exclusive `flock` on `runner.lock` in the directory of the job until it ends. The command
-does not inherit the descriptor. The kernel releases the lock at each end of the process, also after a
-`SIGKILL`, so a daemon never has to compare a process id, a start time, and a boot id.
+### D2. A lock says whether a supervisor is alive
 
-The daemon waits for the end of a runner by taking the lock in a blocking thread. That works the same for a
-runner that this daemon started and for one that it found.
+The supervisor holds an exclusive `flock` on `supervisor.lock` until it ends. The command does not inherit the
+descriptor. The kernel releases the lock at each end of the process, also after a `SIGKILL`, so a daemon never
+has to compare a process id, a start time, and a boot id.
 
-At its start the daemon looks at each directory without `status.json`:
+A daemon only ever takes the lock as shared. Its own waiter can then not look like a supervisor to another
+check. It waits for the end of a supervisor in a thread of its own, outside the runtime. A thread of the
+runtime would hold up each shutdown of the daemon for five seconds.
 
-| `runner.lock`                 | Boot id  | The job                               |
-| ----------------------------- | -------- | ------------------------------------- |
-| held                          | any      | stays `running`, and the daemon waits |
-| free, `status.json` now there | any      | settles with it                       |
-| free                          | the same | `lost`, `runner_gone`                 |
-| missing                       | the same | `lost`, `daemon_restarted`            |
-| free or missing               | another  | `lost`, `machine_rebooted`            |
+At its start the daemon looks at each directory with `job.json` and without `status.json`:
 
-It reads `status.json` again after it took the lock, because the runner writes it before it releases the lock.
+| `supervisor.lock`           | The job                                                               |
+| --------------------------- | --------------------------------------------------------------------- |
+| held                        | stays `running`, and the daemon waits for the lock                    |
+| free, and a result is there | settles with that result                                              |
+| free, and no result         | `lost`: `machine_rebooted` with another boot id, else without a cause |
+| missing                     | `lost`: `machine_rebooted` or `daemon_restarted`, as today            |
+
+It looks for the result after it took the lock, because the supervisor writes it before it releases the lock.
+
+A daemon can end between the directory and the lock. The next one then writes `lost` while it holds the shared
+lock. The supervisor waits for its lock, finds the result, and ends without a start of the command.
 
 ### D3. The first result wins
 
 `status.json` is made with a hard link from a complete temporary file, which fails when the name exists. The
-runner writes it, and the daemon writes it only when no runner is left or a stop was not proved. A result that a
-hub could read thus never changes.
+supervisor writes it. The daemon writes it only when no supervisor is left or a stop was not proved. A result that
+a hub could read thus never changes.
 
-### D4. A stop goes to the runner
+### D4. A stop goes through the named pipe
 
-The daemon opens a `pidfd` for the runner, checks that the lock is still held, and sends `SIGTERM` through it.
-The descriptor cannot name another process later. The runner kills the process group of the job.
+A stop is one byte in `control`. The supervisor reads the pipe, kills the process group, and proves that it is
+empty. A probe showed the cases: without a supervisor the open fails at once, a second stop does nothing, and
+the command does not inherit the pipe.
 
-The runner is a child subreaper, so a process that left the group with `setsid` comes back to the runner when
-its parent ends. After the group is empty, the runner kills its other children until none is left. Today such a
-process survives a stop.
+There is no process id and no signal in it, so a stop cannot reach another process. `SIGTERM` keeps its normal
+meaning. A shutdown of the computer sends it too, and a supervisor that wrote `cancelled` for it would claim a
+stop that nobody asked for.
 
-`cancelled` then says that the group is empty and the runner has no child. When that is not true after the stop
-budget, the result is `lost` with `cancel_unproved`, as today. When the runner does not answer the stop within
-one second, the daemon writes that result.
+The result of a stop is that of today: `cancelled` after the proof, else `lost` with `cancel_unproved`. When the
+supervisor does not write a result within one second, the daemon writes the second one. A stop that arrives after
+the command ended changes nothing.
 
-A normal end of the command does not touch a process that left the group on purpose. It goes on without the
-runner, as today.
+### D5. A `lost` job without a cause
 
-### D5. `runner_gone` is a cause of its own
-
-When the runner alone is killed, for example for memory, its command can go on. `daemon_restarted` would be
-false, and the text for the model says what to check. The enum of the protocol gets one more value. The issue
-wanted no change of the protocol, but a wrong cause is worse, and an older hub reads an unknown value as
-`daemon_restarted`.
+When the supervisor alone is killed, for example for memory, its command can go on. `daemon_restarted` would be
+false. The protocol already has the value "unspecified", which today no daemon sends for a `lost` job. The API
+gets a text for it: the job ended without a result, and the reason is not known. A new value would raise the
+protocol version, and each hub and daemon would need the upgrade at the same time.
 
 The daemon does not kill the process group of such a job. The group id can belong to another process by then.
 
 ### D6. `attach` replaces a busy daemon
 
-`attach` replaces an outdated daemon when each running job has a held `runner.lock`. It reads the directories,
-because the old daemon cannot say it. A foreground command goes on: its connection drops, and it becomes a
-background job, as [bash-execution](../../specs/bash-execution/spec.md) says for a dropped connection. File
-calls and MCP sessions end as they do today at a replacement.
+`attach` asks the old daemon for its running jobs, as today. It replaces the daemon when `supervisor.lock` of each
+of them is held. A foreground command that was confirmed becomes a background job, as
+[bash-execution](../../specs/bash-execution/spec.md) says for a dropped connection. A start that was not
+confirmed gives an unknown outcome. File calls and MCP sessions end as they do today at a replacement.
 
-A daemon from before this change has no runner, so `attach` keeps it until its jobs end.
+Two hubs with different builds on one account replace each other's daemon at each `attach`. A running job
+hides that today. The operator page says to give both the same build.
 
-### D7. What a later runner must understand
+### D7. What a later daemon must understand
 
-A runner can be older than the daemon that takes it over. Between them are only the files, the lock, and
-`SIGTERM`. A daemon must read the files of each older version. A new field is optional.
+A supervisor can be older than the daemon that takes it over. Between them are only the files, the lock, and the
+pipe. A daemon must read the files of each older version. A new field is optional.
+
+When the installation deletes a `lost` job whose supervisor still runs, the directory goes away. The supervisor
+cannot write a result then, and it ends with its command.
 
 ## Risks / Trade-offs
 
-- **One more process for each job.** It is the same binary, with one thread for the work. A measurement of its
-  memory is part of the tasks.
-- **A manager that kills the whole session or container** ends the runner too. The job is then `lost`. A user
-  service needs `KillMode=process`, and the operator page says so.
-- **The disk is full.** The runner cannot write `status.json`. It ends, and the job is `lost`.
+- **One more process for each job,** also for a short foreground command. The binary starts in about 1.2 ms, and
+  its peak was 14 MB as measured today. The tasks measure the real supervisor.
+- **A manager that ends the whole control group** ends the supervisor too: a container, a `systemd` service with
+  the default `KillMode`, or a login session with `KillUserProcesses`. The job is then `lost`. The operator page
+  names the settings.
+- **The disk is full.** The supervisor cannot write the result. It ends, and the job is `lost`.
+- **Linux only.** Other systems have only stubs in the job code today, and this does not change.
 - **Threats.** The environment of a job can hold secrets: it goes through a pipe and into no file, as today. The
-  directory has the mode 0700. Another process of the same account can send a signal to a runner or write its
-  files, as it can to the daemon today.
+  directory has the mode 0700. Another process of the same account can write to `control` or to the files, as it
+  can send a signal to the job today.
 
 ## Open Questions
 
-None. A probe on WSL2 with kernel 6.18 confirmed the two facts that the design relies on. The lock was free after a
-`SIGKILL` of the runner while a detached process of its command lived. That process had come to the runner as a
-child when its parent ended.
+None. Probes on WSL2 with kernel 6.18 confirmed the lock after a `SIGKILL` and the pipe.

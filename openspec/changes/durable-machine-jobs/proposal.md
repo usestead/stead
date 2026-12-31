@@ -9,20 +9,21 @@ runs, and a Machine that is always busy never gets its upgrade.
 
 ## What Changes
 
-- Each job gets a **job runner**: a process of the same binary that starts the command, records its output,
+- Each job gets a **job supervisor**: a process of the same binary that starts the command, records its output,
   enforces its lifetime, and writes its result. It does not end with the daemon.
-- A daemon that starts takes over each job whose runner is alive. The job stays `running`, and later settles
-  with its real result. A job that ended while no daemon ran settles with the result that its runner wrote.
-- A stop also ends the processes of the job that left its process group.
-- `attach` replaces an outdated daemon also while jobs run, when each of them has a runner.
-- A job whose runner ended without a result is `lost` with the new cause `runner_gone`.
+- A daemon that starts takes over each job whose supervisor is alive. The job stays `running`, and later
+  settles with its real result. A job that ended while no daemon ran settles with the result that its
+  supervisor wrote.
+- `attach` replaces an outdated daemon also while jobs run, when each of them has a live supervisor.
 
 ## Non-goals
 
+- A stop that ends processes which left the process group of the job. They survive it, as today. A supervisor
+  that kills all its descendants could end a daemon that a job started, and with it the jobs of other owners.
 - A job that survives a reboot of its Machine. It settles as `lost`, as today.
 - cgroups, systemd units, and a limit for the memory or the CPU of a job.
 - MCP sessions that survive a daemon restart.
-- A sandbox for a job. The runner is the place where one can be added later.
+- A sandbox for a job. The supervisor is the place where one can be added later.
 
 ## Assumptions
 
@@ -36,17 +37,15 @@ runs, and a Machine that is always busy never gets its upgrade.
 
 ### Modified Capabilities
 
-- `machine-daemon`: the runner of a job, the takeover after a restart, the stop, the running-job limit, and the
+- `machine-daemon`: the supervisor of a job, the takeover after a restart, the running-job limit, and the
   replacement of an outdated daemon.
 - `background-jobs`: which daemon restart loses a job.
 
 ## Impact
 
-- `crates/machine-jobs` and `apps/machine`: the runner, the takeover, and `attach`.
-- `packages/machine-protocol`: one value of the enum `LostCause`. A hub that does not know it shows
-  `daemon_restarted`.
-- `apps/api`: the text of the new cause.
+- `crates/machine-jobs` and `apps/machine`: the supervisor, the takeover, and `attach`. The protocol does not
+  change, so a hub and a daemon need no common upgrade.
+- `apps/api`: the text for a `lost` job without a cause.
 - Documentation: the operator page of the Machines, the locator page of the jobs, the threat model, and the
   glossary.
-- An upgrade from a daemon without runners loses the jobs that run at that moment, if it ends. `attach` keeps
-  such a daemon until its jobs end, as today.
+- An upgrade from a daemon without supervisors: `attach` keeps that daemon until its jobs end, as today.
