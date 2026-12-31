@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, type Dispatch } from "react";
+import { useEffect, useReducer, type Dispatch } from "react";
 
 import {
   draftPhaseForSession,
@@ -17,6 +17,7 @@ import {
   isChatHistoryMissing,
   useChatMessagesQuery,
 } from "@/lib/services/chat/queries";
+import { useLoadOlderMessages } from "./use-load-older-messages";
 import { useTargetSendTracking } from "./use-target-send-tracking";
 
 /** Keeps the canonical URL's draft marker in sync with the session state
@@ -119,13 +120,7 @@ export function useChatSessionState({
   useDraftUrlSync(chatId, session);
   useHistoryArrivalEffects(session, dispatch, historyQuery);
 
-  const { fetchNextPage } = historyQuery;
-
-  // Repeated intersections must join the page in flight, not restart it.
-  const onLoadOlderMessages = useCallback(
-    () => void fetchNextPage({ cancelRefetch: false }),
-    [fetchNextPage],
-  );
+  const onLoadOlderMessages = useLoadOlderMessages(historyQuery);
 
   return { session, historyQuery, onLoadOlderMessages, ...tracking };
 }
