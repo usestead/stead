@@ -257,7 +257,10 @@ async fn the_command_and_its_environment_stay_out_of_reach() {
     .await;
     let command = format!("/proc/{}/fd", processes.group.as_raw_nonzero().get());
     for descriptor in std::fs::read_dir(command).unwrap() {
-        let target = std::fs::read_link(descriptor.unwrap().path()).unwrap();
+        // `bash` can close one between the listing and this read.
+        let Ok(target) = std::fs::read_link(descriptor.unwrap().path()) else {
+            continue;
+        };
         assert!(!target.starts_with(machine.job_dir(ID)), "{target:?}");
     }
 }
