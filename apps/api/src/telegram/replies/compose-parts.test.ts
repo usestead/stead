@@ -85,6 +85,20 @@ describe('composeParts', () => {
     ]);
   });
 
+  it.each(['P', '😀'.repeat(300)])(
+    'moves no cut for the title %j and keeps the limit',
+    (title) => {
+      const text = 'x'.repeat(9000);
+      const parts = composeParts([text], title);
+      const plain = composeParts([text], 'Plans');
+
+      expect(parts.slice(1)).toEqual(plain.slice(1));
+      expect(parts[0]?.endsWith(`\n\n${plain[0]?.slice(7)}`)).toBe(true);
+      expect(parts[0]?.length).toBeLessThanOrEqual(MESSAGE_LIMIT);
+      expect(parts[0]?.startsWith(title.slice(0, 400))).toBe(true);
+    },
+  );
+
   it('divides a reply of 6,000 characters in two', () => {
     const text = line.repeat(6).trim();
     const parts = composeParts([text]);

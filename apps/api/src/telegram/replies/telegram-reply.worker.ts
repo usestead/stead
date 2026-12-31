@@ -31,6 +31,7 @@ type Part = {
   readonly accountId: string;
   readonly text: string;
   readonly isLast: boolean;
+  readonly named: boolean;
 };
 
 /**
@@ -77,7 +78,12 @@ export class TelegramReplyWorker implements OnApplicationBootstrap {
 
     if (sent.ok) {
       if (!part.isLast)
-        await this.enqueue({ ...job, part: job.part + 1, rateLimits: 0 });
+        await this.enqueue({
+          ...job,
+          part: job.part + 1,
+          rateLimits: 0,
+          named: part.named,
+        });
 
       return;
     }
@@ -92,12 +98,10 @@ export class TelegramReplyWorker implements OnApplicationBootstrap {
 
     const message = `Telegram did not take the reply of Run ${job.runId}: ${kind}`;
 
-    // The owner blocked the bot, so a repeat cannot help.
-    if (kind === 'forbidden') {
-      this.logger.warn(message);
+    this.logger.warn(message);
 
-      return;
-    }
+    // The owner blocked the bot, so a repeat cannot help.
+    if (kind === 'forbidden') return;
 
     throw new Error(message);
   }
@@ -128,7 +132,7 @@ function jobIdOf({ runId, part, rateLimits }: TelegramReplyJob): string {
 
 async function partOf(
   tx: Db,
-  { runId, userId, part }: TelegramReplyJob,
+  { runId, userId, part, named }: TelegramReplyJob,
 ): Promise<Part | undefined> {
   const links = new TelegramLinksRepository(tx, userId);
   const link = await links.findAccount();
@@ -138,9 +142,12 @@ async function partOf(
 
   const chat = await new ChatsRepository(tx).findById(run.chatId, userId);
 
+  // The first part decides, so `/new` between two parts moves no cut.
+  const isNamed = named ?? run.chatId !== link.currentChatId;
+
   const parts = composeParts(
     await textsOf(tx, run),
-    run.chatId === link.currentChatId ? undefined : (chat?.title ?? UNTITLED),
+    isNamed ? (chat?.title ?? UNTITLED) : undefined,
   );
 
   const text = parts[part];
@@ -151,6 +158,7 @@ async function partOf(
         accountId: link.accountId,
         text,
         isLast: part === parts.length - 1,
+        named: isNamed,
       };
 }
 

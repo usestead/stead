@@ -4,6 +4,12 @@ export const MESSAGE_LIMIT = 4096;
 /** The most messages that one Run sends. */
 export const MAX_PARTS = 5;
 
+/** The most characters of a Chat title that a message shows. */
+const HEADING_CHARACTERS = 200;
+
+/** A heading with its blank line: a character is at most two units. */
+const HEADING_ROOM = HEADING_CHARACTERS * 2 + 2;
+
 const REST_IN_STEAD = '\n\nThe rest of this reply is in Stead.';
 
 /**
@@ -31,7 +37,8 @@ const cutBefore = (text: string, end: number) =>
 /**
  * The messages for the replies of one Run, the final one last. When they are
  * too many, earlier replies go first and the final reply is cut last
- * (telegram-channel D7). `heading` names a Chat that is not the current one.
+ * (telegram-channel D7). `heading` names a Chat that is not the current one. Its
+ * length moves no cut, because a title can change between two parts.
  */
 export function composeParts(
   replies: ReadonlyArray<string>,
@@ -40,14 +47,30 @@ export function composeParts(
   // Telegram refuses a message without visible text.
   const texts = replies.flatMap((reply) => reply.trim() || []);
 
+  const parts = keepNewest(texts, heading !== undefined);
+
+  if (heading === undefined || parts[0] === undefined) return parts;
+
+  const shown = Array.from(heading).slice(0, HEADING_CHARACTERS).join('');
+
+  return [`${shown}\n\n${parts[0]}`, ...parts.slice(1)];
+}
+
+function keepNewest(
+  texts: ReadonlyArray<string>,
+  hasHeading: boolean,
+): Array<string> {
   for (let first = 0; first < texts.length; first += 1) {
-    const kept = texts.slice(first);
-
-    if (heading !== undefined) kept[0] = `${heading}\n\n${kept[0]}`;
-
-    const parts = kept.flatMap((text) =>
-      divideText(text, MESSAGE_LIMIT).filter((part) => part.trim() !== ''),
-    );
+    const parts = texts
+      .slice(first)
+      .flatMap((text, index) =>
+        divideText(
+          text,
+          hasHeading && index === 0
+            ? MESSAGE_LIMIT - HEADING_ROOM
+            : MESSAGE_LIMIT,
+        ).filter((part) => part.trim() !== ''),
+      );
 
     if (parts.length <= MAX_PARTS) return parts;
 

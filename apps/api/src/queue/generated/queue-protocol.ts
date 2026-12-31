@@ -124,6 +124,12 @@ export const telegramReplyJobSchema = z.object({
     .int()
     .gte(0)
     .describe('How many times Telegram limited this part.'),
+  named: z
+    .boolean()
+    .describe(
+      'Whether the messages start with the title of their Chat. The first\npart decides it, so its job has no value.\n',
+    )
+    .optional(),
 });
 export type TelegramReplyJob = z.infer<typeof telegramReplyJobSchema>;
 
@@ -198,6 +204,6 @@ export const telegramPollsChannel = {
 
 export const telegramRepliesChannel = {
   address: 'telegram-replies',
-  options: { retryLimit: 5, retryBackoff: true },
+  options: { retryLimit: 5, retryDelay: 30, retryBackoff: true },
   payload: telegramReplyJobSchema,
 } as const;

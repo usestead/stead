@@ -102,7 +102,7 @@ describe('TelegramReplyWorker', () => {
     expect(t.sendMessage).toHaveBeenCalledExactlyOnceWith('77', 'One');
     expect(t.enqueue).toHaveBeenCalledExactlyOnceWith(
       TELEGRAM_REPLIES_QUEUE,
-      { ...job, part: 1 },
+      { ...job, part: 1, named: false },
       expect.objectContaining({ startAfter: 0 }),
     );
     expect(t.enqueue.mock.calls[0]?.[2]?.id).toMatch(UUID);
@@ -161,6 +161,7 @@ describe('TelegramReplyWorker', () => {
       `Telegram did not take the reply of Run ${RUN}: unreachable`,
     );
     expect(t.enqueue).not.toHaveBeenCalled();
+    expect(t.warn).toHaveBeenCalledOnce();
   });
 
   it('keeps the text of a database error out of the job', async () => {
@@ -206,6 +207,24 @@ describe('TelegramReplyWorker', () => {
     await t.send();
 
     expect(t.sendMessage).toHaveBeenCalledWith('77', text);
+  });
+
+  it('keeps the cuts of the first part when the Chat or its title changes', async () => {
+    const text = 'x'.repeat(9000);
+    const before = setup({ current: 'chat-2', title: null, replies: [text] });
+    await before.send();
+    const [, next] = before.enqueue.mock.calls[0] ?? [];
+    expect(next).toEqual({ ...job, part: 1, named: true });
+
+    const after = setup({ title: 'A longer title', replies: [text] });
+    await after.send({ part: 1, named: true });
+    await after.send({ part: 2, named: true });
+
+    const sent = [before, after].flatMap((t) =>
+      t.sendMessage.mock.calls.map(([, part]) => part),
+    );
+
+    expect(sent.join('')).toBe(`Another Chat\n\n${text}`);
   });
 
   it('consumes its queue only with a bot', async () => {
