@@ -4,7 +4,9 @@ read_when:
   - you need to know what a model's unschedule call removes
   - you need to know why an unschedule call is refused
 spec: tool-calling
-configured_by: ../../operator/tool-call-permissions.md
+configured_by:
+  - ../../operator/schedules.md
+  - ../../operator/tool-call-permissions.md
 ---
 
 # unschedule
@@ -40,4 +42,5 @@ allowing `unschedule` permission group is rejected as `permission_denied`. A
 ## Configured by
 
 The operator allows calls with the `unschedule` permission group. See
+[schedules](../../operator/schedules.md) and
 [tool call permissions](../../operator/tool-call-permissions.md).

@@ -5,7 +5,9 @@ read_when:
   - you need to know what a Run that a schedule started can do
   - you need to know why a schedule call is refused
 spec: tool-calling
-configured_by: ../../operator/tool-call-permissions.md
+configured_by:
+  - ../../operator/schedules.md
+  - ../../operator/tool-call-permissions.md
 ---
 
 # schedule
@@ -45,6 +47,9 @@ It uses no MCP login or header value of the owner. It cannot start a monitor,
 write to another Chat, or make a schedule, until the owner sends a message
 during it. That message allows only a new schedule.
 
+The owner sees each schedule in Session details and in Settings, and can pause,
+resume, or delete it there.
+
 A time that a clock change of one hour skips fires at the next valid time, and
 a repeated one fires once.
 
@@ -63,4 +68,5 @@ without an allowing `schedule` permission group is rejected as
 ## Configured by
 
 The operator allows calls with the `schedule` permission group. See
+[schedules](../../operator/schedules.md) and
 [tool call permissions](../../operator/tool-call-permissions.md).
