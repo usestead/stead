@@ -445,8 +445,8 @@ The jobs are then `lost`. Check these settings on each box:
   `OOMPolicy=stop` stops the whole unit when the kernel kills one command for
   its memory. Set `OOMPolicy=continue`.
 - **A login session.** `KillUserProcesses=yes` in `logind.conf` ends the daemon
-  and its jobs when the user logs out. Set it to `no`, its upstream default, or run
-  the daemon as a service.
+  and its jobs when the user logs out. Some distributions change its default, so
+  set it to `no`, or run the daemon as a service.
 
 A restart of the box ends every job.
 
