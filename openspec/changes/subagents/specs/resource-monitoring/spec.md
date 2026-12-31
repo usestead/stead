@@ -16,5 +16,5 @@ For a monitor-triggered Run, Stead MUST use current Chat model and effort settin
 
 #### Scenario: A subagent arms a monitor
 
-- **WHEN** a subagent that a `read-only` Run created arms a monitor, and the owner has sent nothing there
-- **THEN** its monitor-triggered Run uses `read-only`
+- **WHEN** a subagent that a `default` Run created arms a monitor, and the owner has sent nothing there
+- **THEN** its monitor-triggered Run uses `default`
