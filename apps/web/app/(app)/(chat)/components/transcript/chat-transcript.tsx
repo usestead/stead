@@ -17,6 +17,7 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from "@workspace/ui/components/ai-elements/conversation";
+import { ConversationPreviousButton } from "@workspace/ui/components/custom/conversation-previous-button";
 import {
   Alert,
   AlertAction,
@@ -592,6 +593,10 @@ export const ChatTranscript = memo(function ChatTranscript({
             <ChatTranscriptBody {...props} />
           </div>
         </ConversationContent>
+        <ConversationPreviousButton
+          selector='[data-slot="message"][data-align="end"]'
+          label="Previous message"
+        />
         <ConversationScrollButton />
       </Conversation>
     </div>

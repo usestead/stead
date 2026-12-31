@@ -184,6 +184,51 @@ export const OlderPageArrivesInSteps: Story = {
   },
 };
 
+/**
+ * The button shows once the reader scrolls up. It goes to the nearest own message
+ * above the view, and the next press to the one before it. It never stops at a reply.
+ *
+ * @summary going up through the reader's own messages
+ */
+export const GoUpToOwnMessage: Story = {
+  tags: ["ai-generated"],
+  argTypes: { displayMessages: { control: false } },
+  render: (args) => <LongChat {...args} />,
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(
+      () => expect(rowIds(canvasElement)).toHaveLength(20),
+      FIRST_ROWS,
+    );
+    const goUp = { name: "Previous message" };
+    await expect(canvas.queryByRole("button", goUp)).toBeNull();
+
+    // The transcript goes to its end first, and only then can a reader leave it.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    // Message 50 is a reply, and it starts exactly where the view starts.
+    canvas
+      .getByText("Message 50")
+      .closest('[data-slot="message"]')
+      ?.scrollIntoView({ block: "start" });
+
+    const viewTop = canvas.getByRole("log").getBoundingClientRect().top;
+
+    for (const own of ["Message 49", "Message 47"]) {
+      await userEvent.click(await canvas.findByRole("button", goUp));
+      await waitFor(() => {
+        const row = canvas.getByText(own).closest('[data-slot="message"]');
+        const top = (row?.getBoundingClientRect().top ?? 0) - viewTop;
+        void expect(Math.abs(top - 64)).toBeLessThan(2);
+      });
+    }
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Scroll to latest message" }),
+    );
+    await waitFor(() => expect(canvas.queryByRole("button", goUp)).toBeNull());
+  },
+};
+
 /** The rows that have a compaction marker right above them. */
 function rowsUnderMarkers(canvasElement: HTMLElement) {
   return [
