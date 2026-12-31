@@ -127,6 +127,32 @@ export const LinksAnAccount: Story = {
 };
 
 /**
+ * The owner links here, then sends `/unlink` in Telegram. The used link is not
+ * offered again.
+ *
+ * @summary an unlink in Telegram asks for a new link
+ */
+export const UnlinkedInTelegram: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Link Telegram" }),
+    );
+    api.channel = LINKED;
+    await canvas.findByText("Linked to @ann", undefined, { timeout: 5000 });
+
+    api.channel = NOT_LINKED;
+    // The owner comes back to this tab.
+    window.dispatchEvent(new Event("visibilitychange"));
+    await expect(
+      await canvas.findByRole("button", { name: "Link Telegram" }),
+    ).toBeEnabled();
+    await expect(
+      canvas.queryByRole("button", { name: "Open Telegram" }),
+    ).toBeNull();
+  },
+};
+
+/**
  * A link that nobody opened ends on the page too.
  *
  * @summary an expired link asks for a new one
@@ -169,6 +195,26 @@ export const Linked: Story = {
       await canvas.findByRole("button", { name: "Link Telegram" }),
     ).toBeVisible();
     await expect(api.requests).toHaveBeenCalledWith(REMOVE);
+  },
+};
+
+/**
+ * The link stays removable when the bot is gone or not reached.
+ *
+ * @summary a linked account without a bot
+ */
+export const LinkedWithoutBot: Story = {
+  beforeEach: () => {
+    api.channel = { ...LINKED, available: false, botUsername: null };
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("Linked to @ann")).toBeVisible();
+    await expect(
+      canvas.getByText(/This Stead has no Telegram bot/),
+    ).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Remove link" }));
+    await waitFor(() => expect(api.requests).toHaveBeenCalledWith(REMOVE));
   },
 };
 

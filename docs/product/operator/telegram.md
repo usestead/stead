@@ -19,8 +19,10 @@ to Stead, not an assistant of its own.
   stays there. Stead cannot take a message back. Settings says so before an owner
   links.
 - **The Telegram account stands for the owner.** Whoever holds that account can
-  start work in Stead. Such work always has the permission mode `default`, so
-  the permission groups for that mode are what a lost phone can reach.
+  start work in Stead. Such work has the permission mode `default`, so the
+  permission groups for that mode are what a lost phone can reach. One act raises
+  it: the signed-in owner chooses "Steer now" in the web client on a message from
+  Telegram that waits behind a `bypass` Run.
 - **A link is good for one account.** It works one time, for 10 minutes. The
   person who opens it links their own account.
 
@@ -72,13 +74,14 @@ It then starts a Run of its own. The bot reads text only.
 
 The log of the API process names each failure without the token.
 
-| Log                                        | Meaning                                                                                  |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| `Telegram getMe failed: unauthorized`      | The token is wrong or was revoked.                                                       |
-| `Telegram getUpdates failed: conflict`     | Another program reads the bot, or it has a webhook. Remove it with `deleteWebhook`.      |
-| `Telegram getMe failed: unreachable`       | The server cannot be reached, or the `read` rules reject its address.                    |
-| `Telegram sendMessage failed: forbidden`   | The owner blocked the bot, or has not started it.                                        |
-| `A Telegram update failed 3 of 3 times: …` | One message was given up. The bot told the owner, and the next messages are not held up. |
+| Log                                        | Meaning                                                                                                                    |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `Telegram getMe failed: unauthorized`      | The token is wrong or was revoked.                                                                                         |
+| `Telegram getUpdates failed: conflict`     | Another program reads the bot, or it has a webhook. Remove it with `deleteWebhook`.                                        |
+| `Telegram getMe failed: unreachable`       | The server cannot be reached, or the `read` rules reject its address.                                                      |
+| `Telegram sendMessage failed: forbidden`   | The owner blocked the bot, or has not started it.                                                                          |
+| `Telegram did not take the reply of Run …` | One part of a reply did not arrive. Stead repeats it for about 15 minutes, but not for `forbidden`. The reply is in Stead. |
+| `A Telegram update failed 3 of 3 times: …` | One message was given up. The bot told the owner, and the next messages are not held up.                                   |
 
 Stead logs a failure that lasts one time and tries again every 15 seconds.
 
@@ -89,7 +92,8 @@ links stay, but each owner must press Start in the new bot before it can write t
 them.
 
 Without `channels.telegram`, Stead sends nothing to Telegram. The links stay in
-the database, and they work again when you add a bot.
+the database, and they work again when you add a bot. Each owner can still remove
+their link in Settings.
 
 ## Processes
 

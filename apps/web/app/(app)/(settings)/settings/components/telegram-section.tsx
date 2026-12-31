@@ -128,21 +128,22 @@ const NO_BOT =
 const NOT_READY =
   "Stead has not reached Telegram yet. Come back in a minute, or ask the operator.";
 
+/** The link shows without a bot too, so the owner can always remove it. */
 function Linked({
   name,
-  botUsername,
+  description,
   isPending,
   onRemove,
 }: {
   name: string;
-  botUsername: string;
+  description: string;
   isPending: boolean;
   onRemove: () => void;
 }) {
   return (
     <SettingField
       label={`Linked to ${name}`}
-      description={`Send a message to @${botUsername}. The bot also takes /new and /unlink.`}
+      description={description}
       action={
         <Button
           variant="outline"
@@ -157,15 +158,21 @@ function Linked({
   );
 }
 
+/** What the owner can do with the bot, or why it does not answer. */
+function describeBot({ available, botUsername }: TelegramChannelResponse) {
+  if (botUsername !== null)
+    return `Send a message to @${botUsername}. The bot also takes /new and /unlink.`;
+
+  return available ? NOT_READY : NO_BOT;
+}
+
 /** The link of an owner, and the change that failed last. */
 function LinkControls({
   channel,
-  botUsername,
   create,
   expired,
 }: {
   channel: TelegramChannelResponse;
-  botUsername: string;
   create: ReturnType<typeof useCreateTelegramLinkCode>;
   expired: boolean;
 }) {
@@ -181,12 +188,9 @@ function LinkControls({
       {channel.link ? (
         <Linked
           name={channel.link.displayName}
-          botUsername={botUsername}
+          description={describeBot(channel)}
           isPending={remove.isPending}
-          onRemove={() => {
-            create.reset();
-            remove.mutate();
-          }}
+          onRemove={() => remove.mutate()}
         />
       ) : (
         <NotLinked
@@ -215,6 +219,15 @@ export function TelegramSection() {
 
   const { data, isError, refetch } = useTelegramChannel({ waiting });
 
+  const isLinked = Boolean(data?.link);
+  const { reset } = create;
+
+  // The code is used now, so it is not offered again after an unlink that
+  // happens in Telegram.
+  useEffect(() => {
+    if (isLinked) reset();
+  }, [isLinked, reset]);
+
   if (!data) {
     return isError ? (
       <FailureAlert
@@ -226,23 +239,14 @@ export function TelegramSection() {
     );
   }
 
-  if (data.botUsername === null) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {data.available ? NOT_READY : NO_BOT}
-      </p>
-    );
+  if (data.botUsername === null && data.link === null) {
+    return <p className="text-sm text-muted-foreground">{describeBot(data)}</p>;
   }
 
   return (
     <Card>
       <CardContent>
-        <LinkControls
-          channel={data}
-          botUsername={data.botUsername}
-          create={create}
-          expired={expired}
-        />
+        <LinkControls channel={data} create={create} expired={expired} />
       </CardContent>
     </Card>
   );
