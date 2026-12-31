@@ -348,6 +348,13 @@ async fn enforces_limit_and_truncates_each_output_stream_independently() {
     assert_eq!(finished.state, JobState::Succeeded as i32);
     assert_eq!(finished.stdout.unwrap().bytes, 8);
     assert_eq!(finished.stderr.unwrap().bytes, 8);
+
+    // The ceiling holds for the sum of what the command writes over time.
+    let id = "5223456789abcdef0123456789abcdef";
+    let command = "for i in 1 2 3 4 5; do printf 123; sleep 0.05; done";
+    create(&mut client, id, command).await;
+    let output = wait_settled(&mut client, id).await.stdout.unwrap();
+    assert_eq!((output.bytes, output.truncated), (8, true));
 }
 
 #[tokio::test]
