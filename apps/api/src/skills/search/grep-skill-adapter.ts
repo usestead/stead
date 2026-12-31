@@ -21,7 +21,7 @@ import {
   type ToolContext,
 } from '../../sdk';
 import { SKILL_LOCATOR_IDENTITY } from '../reading/skill-locator';
-import { isValidSkillName } from '../packages/skill-name';
+import { isValidSkillName } from '@workspace/runtime-safety';
 import {
   type SkillCatalogEntry,
   type SkillCatalogSnapshot,

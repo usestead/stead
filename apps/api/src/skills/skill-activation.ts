@@ -17,7 +17,12 @@
  * activation can never grant itself authority the read tool lacks.
  */
 
-import { isRecord, isString, measureJson } from '@workspace/runtime-safety';
+import {
+  isRecord,
+  isString,
+  measureJson,
+  type SkillMention,
+} from '@workspace/runtime-safety';
 
 import { type AuthoredContextItemPart } from '../chats/context-item';
 import {
@@ -30,7 +35,6 @@ import {
   type SkillActivationFailureReason,
 } from '../chats/skill-activation-item';
 import { type Tool, type ToolContext, type ToolResult } from '../tools/types';
-import { type SkillMention } from './skill-mention';
 import {
   expandSkillImports,
   readSkillActivationFile,

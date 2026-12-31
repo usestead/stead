@@ -11,7 +11,7 @@
  * literal, not a request.
  */
 
-import { isValidSkillName } from './packages/skill-name';
+import { isValidSkillName } from "./skill-name";
 
 /** The name characters the grammar admits, for boundary scanning. */
 const NAME_CHARACTER = /[a-z0-9-]/u;
@@ -29,10 +29,20 @@ const NAME_CHARACTER = /[a-z0-9-]/u;
  */
 const WORD_CHARACTER = /[\p{L}\p{N}_-]/u;
 
+const HAS_LETTER = /[a-z]/u;
+
 export type SkillMention = {
   readonly name: string;
   /** Zero-based index of the `$` in the source text. */
   readonly index: number;
+};
+
+/** The mention that ends at the caret, whose name may still be incomplete. */
+export type SkillMentionToken = {
+  /** Zero-based index of the `$` in the source text. */
+  readonly index: number;
+  /** The text between the `$` and the caret. */
+  readonly query: string;
 };
 
 /**
@@ -69,7 +79,7 @@ function* dollarPositions(
   let index = region.start;
 
   while (index < region.end) {
-    if (text[index] !== '$') {
+    if (text[index] !== "$") {
       index += 1;
       continue;
     }
@@ -90,13 +100,69 @@ function isEscaped(text: string, index: number): boolean {
 
   for (
     let cursor = index - 1;
-    cursor >= 0 && text[cursor] === '\\';
+    cursor >= 0 && text[cursor] === "\\";
     cursor -= 1
   ) {
     backslashes += 1;
   }
 
   return backslashes % 2 === 1;
+}
+
+/**
+ * The mention being typed at `caret`: the text from a `$` to the caret, or
+ * `undefined` where {@link parseSkillMentions} could read no mention. The rules
+ * are the same, with one difference: the name may be empty or still incomplete
+ * (`$`, `$pdf-`). What follows the caret decides nothing, except for code.
+ *
+ * Text after an unclosed fence is code. An unclosed inline backtick is literal
+ * text, so a token after it counts. The whole text decides both, because a
+ * later backtick can close the span the caret is in.
+ *
+ * A client calls this on each key press. The token is checked before the scan
+ * for code, so a caret outside a token costs one word.
+ */
+export function skillMentionAt(
+  text: string,
+  caret: number,
+): SkillMentionToken | undefined {
+  let start = caret;
+
+  while (start > 0 && NAME_CHARACTER.test(text[start - 1])) start -= 1;
+  const index = start - 1;
+
+  if (text[index] !== "$" || isGluedToWord(text, index)) return undefined;
+  const query = text.slice(start, caret);
+
+  if (!canBecomeMention(query)) return undefined;
+
+  if (isEscaped(text, index) || isCode(text, index)) return undefined;
+
+  return { index, query };
+}
+
+/** Whether more characters at the end of `name` can still make a mention. */
+function canBecomeMention(name: string): boolean {
+  if (name === "") return true;
+
+  // `$5` stays a quantity. A trailing hyphen needs one more character.
+  return (
+    HAS_LETTER.test(name) &&
+    (isValidSkillName(name) || isValidSkillName(`${name}a`))
+  );
+}
+
+function isCode(text: string, index: number): boolean {
+  for (const region of scanCodeRegions(text)) {
+    if (index < region.end) return index < region.start;
+  }
+
+  return true;
+}
+
+/** Whether the `$` at `index` is inside a word, as in `USD$pdf`. */
+function isGluedToWord(text: string, index: number): boolean {
+  return index > 0 && WORD_CHARACTER.test(text[index - 1]);
 }
 
 /**
@@ -109,23 +175,17 @@ function isEscaped(text: string, index: number): boolean {
  * therefore yields no mention rather than a shorter valid one.
  */
 function matchedName(text: string, index: number): string | undefined {
-  if (index > 0 && WORD_CHARACTER.test(text[index - 1])) return undefined;
+  if (isGluedToWord(text, index)) return undefined;
   let end = index + 1;
 
   while (end < text.length && NAME_CHARACTER.test(text[end])) end += 1;
-
-  if (end === index + 1) return undefined;
 
   // The name run stops at the first non-name character, which may still be a
   // word character (`$pdf_tools`): the token continues, so the mention does not.
   if (end < text.length && WORD_CHARACTER.test(text[end])) return undefined;
   const name = text.slice(index + 1, end);
 
-  if (!isValidSkillName(name)) return undefined;
-
-  if (!isMentionableName(name)) return undefined;
-
-  return name;
+  return isMentionableSkillName(name) ? name : undefined;
 }
 
 /**
@@ -140,8 +200,8 @@ function matchedName(text: string, index: number): string | undefined {
  * unreachable. A leading-digit name like `2fa` still matches, which is why the
  * rule is "contains a letter" rather than "starts with one".
  */
-function isMentionableName(name: string): boolean {
-  return /[a-z]/u.test(name);
+export function isMentionableSkillName(name: string): boolean {
+  return isValidSkillName(name) && HAS_LETTER.test(name);
 }
 
 /**
@@ -157,14 +217,17 @@ function* scanCodeRegions(
   text: string,
 ): Generator<{ readonly start: number; readonly end: number }> {
   const state: ScanState = { plainStart: 0, fence: undefined };
+  const spanEnds = inlineSpanEnds(text);
   let cursor = 0;
+  let lineEnd = 0;
 
   while (cursor < text.length) {
-    const lineEnd = nextLineEnd(text, cursor);
+    // A line that holds many spans is measured once, not once per span.
+    if (cursor >= lineEnd) lineEnd = nextLineEnd(text, cursor);
     const fenceMatch = fenceMarker(text, cursor, lineEnd);
     const kind = classifyLine(state, fenceMatch);
 
-    if (kind === 'opens-fence') {
+    if (kind === "opens-fence") {
       // Everything before this line is plain; the fence line onward is code.
       yield { start: state.plainStart, end: cursor };
       state.fence = fenceMatch;
@@ -172,7 +235,7 @@ function* scanCodeRegions(
       continue;
     }
 
-    if (kind === 'closes-fence') {
+    if (kind === "closes-fence") {
       state.fence = undefined;
       cursor = lineEnd;
       state.plainStart = cursor;
@@ -181,7 +244,7 @@ function* scanCodeRegions(
 
     const spanEnd =
       state.fence === undefined
-        ? inlineCodeEnd(text, cursor, lineEnd)
+        ? inlineCodeEnd(spanEnds, cursor, lineEnd)
         : undefined;
 
     if (spanEnd !== undefined) {
@@ -208,9 +271,9 @@ type ScanState = {
 function classifyLine(
   state: ScanState,
   fenceMatch: FenceMatch | undefined,
-): 'opens-fence' | 'closes-fence' | 'plain' {
+): "opens-fence" | "closes-fence" | "plain" {
   if (state.fence === undefined) {
-    return fenceMatch === undefined ? 'plain' : 'opens-fence';
+    return fenceMatch === undefined ? "plain" : "opens-fence";
   }
 
   if (
@@ -222,14 +285,14 @@ function classifyLine(
     // mention parser, which the spec excludes.
     fenceMatch.suffix.trim().length === 0
   ) {
-    return 'closes-fence';
+    return "closes-fence";
   }
 
-  return 'plain';
+  return "plain";
 }
 
 function nextLineEnd(text: string, from: number): number {
-  const newline = text.indexOf('\n', from);
+  const newline = text.indexOf("\n", from);
 
   return newline < 0 ? text.length : newline + 1;
 }
@@ -241,84 +304,65 @@ type FenceMatch = {
   readonly suffix: string;
 };
 
+/**
+ * A fence marker after the line's leading whitespace. Sticky, so a long line is
+ * matched in place and never copied.
+ */
+const FENCE_MARKER = /[^\S\n]*(`{3,}|~{3,})/uy;
+
 /** The fence marker opening or closing a line, when that line is fence-shaped. */
 function fenceMarker(
   text: string,
   lineStart: number,
   lineEnd: number,
 ): FenceMatch | undefined {
-  const line = text.slice(lineStart, lineEnd).trim();
-  const match = /^(`{3,}|~{3,})/u.exec(line);
+  FENCE_MARKER.lastIndex = lineStart;
+  const match = FENCE_MARKER.exec(text);
 
   if (match === null) return undefined;
-  const marker = match[1][0];
 
   return {
-    marker,
+    marker: match[1][0],
     length: match[1].length,
-    suffix: line.slice(match[1].length),
+    suffix: text.slice(lineStart + match[0].length, lineEnd),
   };
 }
 
 /**
- * The index just past an inline code span opening in `[from, lineEnd)`, or
- * `undefined` when the line segment holds no complete span.
+ * The end of each complete inline code span, by the index of the backtick run
+ * that opens it. A run closes on the next run of exactly its length, so one
+ * pass finds every pair; a run without a partner is literal text and is absent.
+ */
+function inlineSpanEnds(text: string): ReadonlyMap<number, number> {
+  const ends = new Map<number, number>();
+  const openings = new Map<number, number>();
+
+  for (const { 0: run, index } of text.matchAll(/`+/gu)) {
+    const opening = openings.get(run.length);
+
+    if (opening !== undefined) ends.set(opening, index + run.length);
+    openings.set(run.length, index);
+  }
+
+  return ends;
+}
+
+/**
+ * The index just past the first inline code span opening in `[from, lineEnd)`,
+ * or `undefined` when the line segment opens no complete span.
  *
  * Fence lines are handled by the caller, so a line-initial backtick run is not
  * mistaken for one here.
  */
 function inlineCodeEnd(
-  text: string,
+  spanEnds: ReadonlyMap<number, number>,
   from: number,
   lineEnd: number,
 ): number | undefined {
-  let cursor = from;
+  for (let cursor = from; cursor < lineEnd; cursor += 1) {
+    const end = spanEnds.get(cursor);
 
-  while (cursor < lineEnd) {
-    if (text[cursor] !== '`') {
-      cursor += 1;
-      continue;
-    }
-
-    let runEnd = cursor;
-
-    while (runEnd < lineEnd && text[runEnd] === '`') runEnd += 1;
-    const length = runEnd - cursor;
-    const closing = findBacktickRun(text, runEnd, length);
-
-    if (closing === undefined) {
-      // An unmatched run is literal text, so a complete span later on the same
-      // line is still code and a mention inside it is still excluded.
-      cursor = runEnd;
-      continue;
-    }
-
-    return closing + length;
-  }
-
-  return undefined;
-}
-
-/** The start of the next run of EXACTLY `length` backticks at or after `from`. */
-function findBacktickRun(
-  text: string,
-  from: number,
-  length: number,
-): number | undefined {
-  let cursor = from;
-
-  while (cursor < text.length) {
-    if (text[cursor] !== '`') {
-      cursor += 1;
-      continue;
-    }
-
-    let runEnd = cursor;
-
-    while (runEnd < text.length && text[runEnd] === '`') runEnd += 1;
-
-    if (runEnd - cursor === length) return cursor;
-    cursor = runEnd;
+    if (end !== undefined) return end;
   }
 
   return undefined;

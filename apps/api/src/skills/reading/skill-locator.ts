@@ -3,7 +3,7 @@ import {
   parsePathScheme,
 } from '@workspace/native-file-tools';
 
-import { isValidSkillName } from '../packages/skill-name';
+import { isValidSkillName } from '@workspace/runtime-safety';
 import {
   authorityLocator,
   decodeRelativePath,

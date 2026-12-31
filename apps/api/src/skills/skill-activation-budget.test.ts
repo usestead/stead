@@ -3,9 +3,8 @@ import {
   MAX_OMISSION_IMPORT_LOCATOR_LENGTH,
   MAX_OMISSION_IMPORT_NAMES,
 } from '../chats/skill-activation-item';
-import { measureJson } from '@workspace/runtime-safety';
+import { measureJson, parseSkillMentions } from '@workspace/runtime-safety';
 import { activateSkills, MAX_SKILL_ACTIVATION_BYTES } from './skill-activation';
-import { parseSkillMentions } from './skill-mention';
 import {
   auditedContext,
   fileResult,
