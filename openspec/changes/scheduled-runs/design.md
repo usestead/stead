@@ -123,7 +123,9 @@ Only a Run that the owner started with a send, a Continue, or a Regenerate, or o
 reached. A schedule that makes schedules would let one instruction grow without the owner. Hermes and OpenClaw
 have the same limit. The origin `owner` is no proof, because a monitor wakes such a Run too
 ([#2496](https://github.com/usestead/stead/issues/2496)), and the job notice of an owner Run starts one. The
-sender of the first message of the Run is the proof. A steer such as "do this at 9 from now on" is an owner
+sender of the first message of the Run is the proof. `run.created` names that message, because
+`runs.message_id` moves at each delivery. A follow-up Run reuses the message of its turn, which can be a host
+message, so its stored `follow_up_action` is the proof: only the owner can request one. A steer such as "do this at 9 from now on" is an owner
 request, so that Run can do it. A delivered message of the owner for that Run is the proof then, and a command
 is none.
 
