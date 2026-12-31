@@ -1,7 +1,7 @@
 // jsdom (not the workspace default "node") — useChatsQuery/useChatQuery below
 // render real hooks through @testing-library/react.
 // @vitest-environment jsdom
-import { QueryClient } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import {
   afterEach,
   beforeEach,
@@ -369,35 +369,73 @@ function messagesPage(
       rawChatMessage({ id, seq, parts: [{ type: "text" as const, text }] }),
     ),
     compaction: null,
+    hasOlder: false,
     latestRun: null,
     droppedMessages: [],
   };
 }
 
 describe("olderPageParam", () => {
-  const fullPage = (oldestSeq: number) => ({
-    messages: Array.from({ length: 40 }, (_, index) => ({
-      seq: oldestSeq + index,
-    })),
+  const page = (oldestSeq: number, hasOlder: boolean) => ({
+    messages: [{ seq: oldestSeq }, { seq: oldestSeq + 1 }],
+    hasOlder,
   });
 
-  it("follows the page's oldest seq as the next beforeSeq cursor", () => {
-    expect(olderPageParam(fullPage(101), null)).toBe(101);
-    expect(olderPageParam(fullPage(101), 201)).toBe(101);
+  it("follows the page's oldest seq while older messages exist", () => {
+    // Two rows only: a page can end by size long before the row limit.
+    expect(olderPageParam(page(101, true), null)).toBe(101);
+    expect(olderPageParam(page(101, true), 201)).toBe(101);
   });
 
-  it("stops at a short page — the chat start was reached", () => {
-    expect(olderPageParam({ messages: [{ seq: 5 }] }, null)).toBeUndefined();
-    expect(olderPageParam({ messages: [] }, null)).toBeUndefined();
-  });
-
-  it("stops when the page already holds the chat's first message", () => {
-    expect(olderPageParam(fullPage(1), 101)).toBeUndefined();
+  it("stops when no older message exists, however many rows the page has", () => {
+    expect(olderPageParam(page(101, false), 201)).toBeUndefined();
+    expect(
+      olderPageParam({ messages: [], hasOlder: false }, null),
+    ).toBeUndefined();
   });
 
   it("stops on a non-advancing cursor instead of refetching forever", () => {
-    expect(olderPageParam(fullPage(101), 101)).toBeUndefined();
-    expect(olderPageParam(fullPage(101), 42)).toBeUndefined();
+    expect(olderPageParam(page(101, true), 101)).toBeUndefined();
+    expect(olderPageParam(page(101, true), 42)).toBeUndefined();
+  });
+});
+
+describe("chatMessagesQueryOptions", () => {
+  it("keeps the messages it has when an older page or an equal read arrives", async () => {
+    // More rows than the older page has, so a row moves to where another was.
+    const newest = [
+      { id: "m2", seq: 2, text: "two" },
+      { id: "m3", seq: 3, text: "three" },
+      { id: "m4", seq: 4, text: "four" },
+    ];
+
+    const older = [{ id: "m1", seq: 1, text: "one" }];
+
+    const observer = new InfiniteQueryObserver(new QueryClient(), {
+      ...chatMessagesQueryOptions("chat-1"),
+      // New objects for each read, as a response body gives.
+      queryFn: ({ pageParam }) =>
+        Promise.resolve(
+          pageParam === null
+            ? { ...messagesPage(newest), hasOlder: true }
+            : messagesPage(older),
+        ),
+    });
+
+    const unsubscribe = observer.subscribe(() => {});
+    await observer.refetch();
+    const first = observer.getCurrentResult().data?.messages ?? [];
+    expect(first.map(({ id }) => id)).toEqual(["m2", "m3", "m4"]);
+
+    await observer.fetchNextPage();
+    const grown = observer.getCurrentResult().data?.messages ?? [];
+    expect(grown.map(({ id }) => id)).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(first.every((message, at) => message === grown[at + 1])).toBe(true);
+
+    await observer.refetch();
+    const read = observer.getCurrentResult().data?.messages ?? [];
+    expect(read.every((message, at) => message === grown[at])).toBe(true);
+    unsubscribe();
   });
 });
 

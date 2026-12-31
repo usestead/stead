@@ -46,6 +46,21 @@ function isString(value: unknown): value is string {
 const ToolIntentContext = createContext<string | undefined>(undefined);
 export const ToolIntent = ToolIntentContext.Provider;
 
+/**
+ * Content that a panel loads when it opens. `loader` mounts with the open panel
+ * and shows its own progress and errors; the panel's children wait for `loaded`,
+ * so a shortened call never reads as its result. `null` shows the children.
+ */
+export type DeferredToolContentValue = {
+  loader: ReactNode;
+  loaded: boolean;
+} | null;
+
+const DeferredToolContentContext =
+  createContext<DeferredToolContentValue>(null);
+
+export const DeferredToolContent = DeferredToolContentContext.Provider;
+
 /** Reads only the stored presentation field, never executor arguments. */
 export function toolIntent(part: unknown): string | undefined {
   if (!(part instanceof Object) || !("intent" in part)) return undefined;
@@ -387,12 +402,23 @@ export type ToolContentProps = ComponentProps<typeof TraceCollapsibleContent>;
  * The panel of a `Tool`; typically wraps a `ToolInput` and/or `ToolOutput`
  * that reveal when the line is expanded.
  */
-export const ToolContent = ({ className, ...props }: ToolContentProps) => (
-  <TraceCollapsibleContent
-    className={cn("flex flex-col gap-3 text-foreground", className)}
-    {...props}
-  />
-);
+export const ToolContent = ({
+  className,
+  children,
+  ...props
+}: ToolContentProps) => {
+  const deferred = useContext(DeferredToolContentContext);
+
+  return (
+    <TraceCollapsibleContent
+      className={cn("flex flex-col gap-3 text-foreground", className)}
+      {...props}
+    >
+      {deferred?.loader}
+      {deferred === null || deferred.loaded ? children : null}
+    </TraceCollapsibleContent>
+  );
+};
 
 export type ToolInputProps = ComponentProps<typeof CodeBlock> & {
   /**

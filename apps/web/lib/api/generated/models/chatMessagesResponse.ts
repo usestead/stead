@@ -11,6 +11,8 @@ import type { DroppedChatMessageResponse } from "./droppedChatMessageResponse";
 
 export interface ChatMessagesResponse {
   messages: ChatMessageResponse[];
+  /** Whether a message older than this page exists. A page ends by size as well as by count, so its length does not tell. */
+  hasOlder: boolean;
   /**
    * The Chat's newest Run; null when the Chat has no Run.
    * @nullable
