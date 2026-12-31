@@ -1,7 +1,6 @@
 import * as React from "react";
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
-import { vi } from "vitest";
+import { expect, mocked, userEvent, waitFor, within } from "storybook/test";
 
 import { ChatProvider, useChatContext } from "@/contexts/chat-context";
 import type { PermissionMode } from "@/lib/services/permission-modes/mode";
@@ -12,7 +11,7 @@ import type { PermissionModesResponse } from "@/lib/services/permission-modes/qu
 import { PermissionModeSelector } from "./permission-mode-selector";
 import { contrastKnownIssue232 } from "@workspace/ui/components/known-a11y-issues";
 
-const usePermissionModesQuery = vi.mocked(
+const usePermissionModesQuery = mocked(
   permissionModeQueries.usePermissionModesQuery,
   { partial: true },
 );
@@ -122,9 +121,10 @@ export const BothModes: Story = {
     await expect(
       await menu.findByText("Applies the operator tool policy."),
     ).toBeTruthy();
-    await expect(
-      await menu.findByText("Skips tool-permission checks for this chat."),
-    ).toBeTruthy();
+    await expect(menu.getByRole("menu")).not.toHaveAccessibleDescription();
+    await waitFor(() =>
+      expect(menu.getByText("Skips the operator's tool policy.")).toBeVisible(),
+    );
     await userEvent.click(
       await menu.findByRole("menuitemradio", { name: /Bypass/ }),
     );

@@ -14,6 +14,16 @@ permission clause. `read-only` adds a ceiling over what a call may be, then
 evaluates the policy exactly as `default`. `bypass` changes what an evaluation
 admits, and nothing else.
 
+## Changing modes during a Run
+
+The composer selects a mode for a new Run. Steer and Interrupt keep the active
+Run's permissions. For example, selecting `read-only` and pressing Enter does
+not restrict a Run that started in `bypass`.
+
+Choose Queue in the Send menu to save the selected mode with the message.
+Stead checks the saved mode again before starting a new Run for that message.
+The worker determines the [effective mode](#effective-mode).
+
 ## Admitted by read-only
 
 A `read-only` attempt may call a tool only when the tool is classified
