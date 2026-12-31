@@ -7455,6 +7455,10 @@
               "$ref": "#/components/schemas/ChatMessageResponse"
             }
           },
+          "hasOlder": {
+            "type": "boolean",
+            "description": "Whether a message older than this page exists. A page ends by size as well as by count, so its length does not tell."
+          },
           "latestRun": {
             "nullable": true,
             "description": "The Chat's newest Run; null when the Chat has no Run.",
@@ -7473,7 +7477,7 @@
             }
           }
         },
-        "required": ["messages", "latestRun", "droppedMessages"]
+        "required": ["messages", "hasOlder", "latestRun", "droppedMessages"]
       },
       "CreateTextMessagePartDto": {
         "type": "object",

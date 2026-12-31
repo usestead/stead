@@ -10,6 +10,20 @@ import {
 import { useLatestRef } from "@/lib/hooks/use-latest-ref";
 import { CHAT_SCROLLER_SELECTOR } from "@/lib/services/chat/prehydration-pin";
 
+/** The older pages of a Chat, as the transcript loads them. */
+export type OlderHistory = {
+  hasOlder: boolean;
+  /** An older page is on its way. */
+  isLoading: boolean;
+  /** The history is being read: an older page, or the loaded ones again. A load
+   *  that starts now would be dropped. */
+  isFetching: boolean;
+  loadedPages: number;
+  /** When a read last succeeded, in epoch milliseconds. */
+  loadedAt: number;
+  load: () => void;
+};
+
 /** Start fetching an older page while the reader is still this many pixels away
  *  from the loaded history's top, so scrolling up feels endless instead of
  *  hitting an edge and waiting. */
@@ -219,12 +233,10 @@ function nextAnchorEntry(
 function usePrependScrollAnchor({
   contentRef,
   oldestMessageKey,
-  isAtBottom,
   state,
 }: {
   contentRef: RefObject<HTMLElement | null>;
   oldestMessageKey: string | null;
-  isAtBottom: boolean;
   state: StickToBottomState;
 }) {
   const anchorRef = useRef<AnchorEntry | null>(null);
@@ -236,7 +248,10 @@ function usePrependScrollAnchor({
       previous &&
       oldestMessageKey !== null &&
       previous.key !== oldestMessageKey &&
-      !isAtBottom
+      // The bottom lock itself, not the context's `isAtBottom`: that one is also
+      // true near the bottom, and content that fits the screen always is, so a
+      // `#msg-N` target would leave the view.
+      !state.isAtBottom
     ) {
       const element = resolveAnchorElement(content, previous, previous.key);
 
@@ -253,32 +268,35 @@ function usePrependScrollAnchor({
 }
 
 /**
- * Fires `onLoadOlder` once the sentinel enters the prefetch band above the
+ * Loads an older page once the sentinel enters the prefetch band above the
  * viewport, gated on `escapedFromLock` — "escaped from the bottom lock", not
  * a geometry check, so load-triggered layout shifts cannot self-fire it (see
- * the component JSDoc for who sets it). Recreated when the reader escapes and
- * whenever the oldest message changes: observe() always reports the current
- * intersection, so a transcript too short to scroll the sentinel into the band
- * still loads, and a reader parked near the top chain-loads page after page
- * without needing to move again.
+ * the component JSDoc for who sets it). Recreated when the reader escapes, when
+ * the oldest message changes, and after each successful read: observe() always
+ * reports the current intersection, so a transcript too short to scroll the
+ * sentinel into the band still loads, a reader parked near the top chain-loads
+ * page after page without needing to move again, and one who got there during
+ * another read is served when it ends. A failed read changes none of these, so it
+ * does not repeat by itself. While a reply streams, the transcript takes no
+ * loaded row, so only a new oldest row starts the next load: a reader at the top
+ * would otherwise pull in the whole Chat unseen.
  */
 function useLoadOlderOnScroll({
   sentinelRef,
   scrollRef,
+  history,
   enabled,
-  isLoading,
-  oldestMessageKey,
-  onLoadOlder,
+  armedFor,
 }: {
   sentinelRef: RefObject<HTMLDivElement | null>;
   scrollRef: RefObject<HTMLElement | null>;
+  history: OlderHistory;
   /** Older rows exist and the reader left the bottom. */
   enabled: boolean;
-  isLoading: boolean;
-  oldestMessageKey: string | null;
-  onLoadOlder: () => void;
+  /** Each new value lets a reader who stayed near the top load again. */
+  armedFor: string;
 }) {
-  const observed = useLatestRef({ isLoading, onLoadOlder });
+  const historyRef = useLatestRef(history);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -288,12 +306,12 @@ function useLoadOlderOnScroll({
 
     const observer = new IntersectionObserver(
       (entries) => {
-        const { isLoading, onLoadOlder } = observed.current;
+        const { isFetching, load } = historyRef.current;
 
         if (!entries.some((entry) => entry.isIntersecting)) return;
 
-        if (isLoading) return;
-        onLoadOlder();
+        if (isFetching) return;
+        load();
       },
       { root: scroller, rootMargin: `${PREFETCH_MARGIN_PX}px 0px 0px 0px` },
     );
@@ -301,7 +319,52 @@ function useLoadOlderOnScroll({
     observer.observe(sentinel);
 
     return () => observer.disconnect();
-  }, [scrollRef, sentinelRef, enabled, oldestMessageKey, observed]);
+  }, [scrollRef, sentinelRef, enabled, armedFor, historyRef]);
+}
+
+/**
+ * Loads older pages while the transcript does not fill its viewport, which
+ * leaves nothing to scroll: a page also ends by size, so it can hold one long
+ * reply that folds into a few lines. One load for each number of loaded pages, so
+ * a failed load does not repeat, and a page that brought no new row does not stop
+ * the next one.
+ */
+function useFillViewport({
+  contentRef,
+  scrollRef,
+  history: { loadedPages, load },
+  enabled,
+}: {
+  contentRef: RefObject<HTMLElement | null>;
+  scrollRef: RefObject<HTMLElement | null>;
+  history: OlderHistory;
+  /** Older rows exist, and the transcript can take them now. */
+  enabled: boolean;
+}) {
+  const requestedAtRef = useRef(0);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    const scroller = scrollRef.current;
+
+    if (!content || !scroller || !enabled) return;
+
+    // Reports once at the start, then whenever either box changes its size.
+    const observer = new ResizeObserver(() => {
+      const { clientHeight, scrollHeight } = scroller;
+
+      if (clientHeight === 0 || scrollHeight > clientHeight) return;
+
+      if (requestedAtRef.current === loadedPages) return;
+      requestedAtRef.current = loadedPages;
+      load();
+    });
+
+    observer.observe(content);
+    observer.observe(scroller);
+
+    return () => observer.disconnect();
+  }, [contentRef, scrollRef, enabled, loadedPages, load]);
 }
 
 /**
@@ -328,15 +391,12 @@ function useLoadOlderOnScroll({
  *   never from mount, hydration, resize catch-up, or animation frames. The
  *   one programmatic setter is a `#msg-N` open: `useTargetScroll`
  *   (chat-transcript.tsx) calls `stopScroll()` at mount with no reader
- *   input. That rarely self-fires a load: the target is the newest row of
- *   its window, and a window with older history is a full
- *   `CHAT_WINDOW_SIZE` (40) rows, which are taller than the
- *   `PREFETCH_MARGIN_PX` band unless most of them paint nothing. If it does
- *   fire, one older page loads and the re-anchor below holds the target in
- *   place. Geometry-based
+ *   input. When its window is short, that fires a load, and the re-anchor
+ *   below holds the target in place. Geometry-based
  *   gates (`isAtBottom`, viewport math) all have windows during load where
  *   deferred markdown popping in makes the page momentarily look
- *   "scrolled up" and self-fires a fetch.
+ *   "scrolled up" and self-fires a fetch. `useFillViewport` is the one
+ *   exception, for a transcript with nothing to scroll.
  * - Prepending an older page grows the content ABOVE the viewport, which the
  *   library only compensates when stuck to the bottom — from the reader's
  *   position it would shove the transcript down by a full page. The layout
@@ -345,37 +405,42 @@ function useLoadOlderOnScroll({
  *   pushed that element, before the browser paints. Native scroll anchoring
  *   is turned off so engines that support it can't fight the manual math.
  *
- * memo: the parent re-renders on every streamed token; all four props are
+ * memo: the parent re-renders on every streamed token; all props are
  * stable across those commits, so memo skips this whole component (and its
  * per-commit anchor measurement) during streaming.
  */
 export const ChatLoadOlder = memo(function ChatLoadOlder({
-  hasOlder,
-  isLoading,
-  onLoadOlder,
+  history,
+  streaming,
   oldestMessageKey,
 }: {
-  hasOlder: boolean;
-  isLoading: boolean;
-  onLoadOlder: () => void;
+  history: OlderHistory;
+  /** A reply is on its way, so the transcript takes no stored rows yet. */
+  streaming: boolean;
   oldestMessageKey: string | null;
 }) {
-  const { contentRef, scrollRef, isAtBottom, escapedFromLock, state } =
+  const { contentRef, scrollRef, escapedFromLock, state } =
     useStickToBottomContext();
 
+  const { hasOlder, isFetching, isLoading, loadedAt } = history;
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useDisableScrollAnchoring(scrollRef);
   usePrePaintBottomPin(oldestMessageKey);
   useSyncStickOnResize(contentRef, state);
-  usePrependScrollAnchor({ contentRef, oldestMessageKey, isAtBottom, state });
+  usePrependScrollAnchor({ contentRef, oldestMessageKey, state });
   useLoadOlderOnScroll({
     sentinelRef,
     scrollRef,
+    history,
     enabled: hasOlder && escapedFromLock,
-    isLoading,
-    oldestMessageKey,
-    onLoadOlder,
+    armedFor: `${streaming ? "streaming" : loadedAt} ${oldestMessageKey}`,
+  });
+  useFillViewport({
+    contentRef,
+    scrollRef,
+    history,
+    enabled: hasOlder && !isFetching && !streaming,
   });
 
   // TODO(#187): when the walk exhausts (hasOlder flips false at the chat's

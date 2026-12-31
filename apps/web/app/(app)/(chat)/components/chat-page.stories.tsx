@@ -279,7 +279,12 @@ function routeOpenChat(
 
     if (key === HISTORY_ROUTE) {
       return Promise.resolve(
-        jsonResponse({ droppedMessages: [], messages: history, latestRun }),
+        jsonResponse({
+          droppedMessages: [],
+          hasOlder: false,
+          messages: history,
+          latestRun,
+        }),
       );
     }
 
@@ -395,6 +400,7 @@ function seedHistory(
       messages: history,
       compaction: null,
       latestRun,
+      hasOlder: false,
       droppedMessages: [],
     });
     // The Chat read: the composer shows its stored selection from here.
@@ -1550,6 +1556,7 @@ export const BypassStaysWithItsChat: Story = {
       messages: [],
       compaction: null,
       latestRun: null,
+      hasOlder: false,
       droppedMessages: [],
     });
     routeAlso({
@@ -2116,6 +2123,7 @@ export const TargetSendKeepsPermissionMode: Story = {
     routeHistory(historyPage(TARGET_WINDOW), () =>
       latest.then(() =>
         jsonResponse({
+          hasOlder: false,
           droppedMessages: [],
           messages: [
             ...replies(["target", 900, "target answer"]),
@@ -2475,6 +2483,7 @@ export const CompactionLandsMidConversation: Story = {
       [SEND_ROUTE]: () => Promise.resolve(streamedReply()),
       [HISTORY_ROUTE]: async () =>
         jsonResponse({
+          hasOlder: false,
           droppedMessages: [],
           messages: sentRoutes().includes(SEND_ROUTE)
             ? await compactedAfterSend()
@@ -3258,6 +3267,7 @@ export const OpenToolRowSurvivesTheEndOfItsRun: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            hasOlder: false,
             droppedMessages: [],
             latestRun: null,
             messages: finished
@@ -3756,6 +3766,7 @@ const EDITABLE_ITEM: ChatDeliveryResponse = {
 function liveHistory(rows: Array<ChatMessageResponse>, messageId = "m1") {
   return Promise.resolve(
     jsonResponse({
+      hasOlder: false,
       droppedMessages: [],
       messages: rows,
       latestRun: liveRun(messageId),
@@ -4119,6 +4130,7 @@ export const IdleSlashPathAttachesToNewRun: Story = {
         sentId === null
           ? Promise.resolve(
               jsonResponse({
+                hasOlder: false,
                 droppedMessages: [],
                 messages: HISTORY,
                 latestRun: null,
@@ -4245,6 +4257,7 @@ export const CompactCommandShowsTheCompactionRow: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            hasOlder: false,
             droppedMessages: [],
             messages: HISTORY,
             latestRun: sent ? compactionRun({ status: "running_model" }) : null,
@@ -4686,6 +4699,7 @@ export const PausedCompactItemStartsTheCompaction: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            hasOlder: false,
             droppedMessages: [],
             messages: [TURN_USER_ROW, TURN_REPLY_ROW],
             latestRun: started
@@ -5437,6 +5451,7 @@ export const DeliveredChatMessageLeavesThePendingList: Story = {
       [HISTORY_ROUTE]: () =>
         Promise.resolve(
           jsonResponse({
+            hasOlder: false,
             droppedMessages: [],
             messages: [
               ...HISTORY,

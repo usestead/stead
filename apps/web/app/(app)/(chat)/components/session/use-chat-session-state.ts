@@ -1,4 +1,4 @@
-import { useEffect, useReducer, type Dispatch } from "react";
+import { useEffect, useMemo, useReducer, type Dispatch } from "react";
 
 import {
   draftPhaseForSession,
@@ -17,6 +17,7 @@ import {
   isChatHistoryMissing,
   useChatMessagesQuery,
 } from "@/lib/services/chat/queries";
+import type { OlderHistory } from "../transcript/chat-load-older";
 import { useLoadOlderMessages } from "./use-load-older-messages";
 import { useTargetSendTracking } from "./use-target-send-tracking";
 
@@ -120,7 +121,41 @@ export function useChatSessionState({
   useDraftUrlSync(chatId, session);
   useHistoryArrivalEffects(session, dispatch, historyQuery);
 
-  const onLoadOlderMessages = useLoadOlderMessages(historyQuery);
+  const loadOlder = useLoadOlderMessages(historyQuery);
+  const olderHistory = useOlderHistory(historyQuery, loadOlder);
 
-  return { session, historyQuery, onLoadOlderMessages, ...tracking };
+  return { session, historyQuery, olderHistory, ...tracking };
+}
+
+/** The transcript's view of its older pages, stable while nothing in it changes. */
+function useOlderHistory(
+  {
+    data,
+    dataUpdatedAt,
+    hasNextPage,
+    isFetching,
+    isFetchingNextPage,
+  }: ReturnType<typeof useChatMessagesQuery>,
+  load: () => void,
+): OlderHistory {
+  const loadedPages = data?.loadedPages ?? 0;
+
+  return useMemo(
+    () => ({
+      hasOlder: hasNextPage,
+      isLoading: isFetchingNextPage,
+      isFetching,
+      loadedPages,
+      loadedAt: dataUpdatedAt,
+      load,
+    }),
+    [
+      dataUpdatedAt,
+      load,
+      hasNextPage,
+      isFetching,
+      isFetchingNextPage,
+      loadedPages,
+    ],
+  );
 }

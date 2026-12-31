@@ -3,9 +3,17 @@ import {
   Conversation,
   ConversationContent,
 } from "@workspace/ui/components/ai-elements/conversation";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+} from "react";
 import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
+import { useStickToBottomContext } from "use-stick-to-bottom";
 
-import { ChatLoadOlder } from "./chat-load-older";
+import { ChatLoadOlder, type OlderHistory } from "./chat-load-older";
 
 const MESSAGE_TEXT = "Here is the snippet you asked for.";
 const CODE_TEXT = "const answer = 42;";
@@ -80,6 +88,15 @@ function select(
   return selection;
 }
 
+const LOADED: OlderHistory = {
+  hasOlder: false,
+  isLoading: false,
+  isFetching: false,
+  loadedPages: 1,
+  loadedAt: 1,
+  load: fn(),
+};
+
 /** Resolves in the frame after the first intersection report for `element`, when
  *  every observer that already watched it has reported too. */
 function intersectionReported(element: HTMLElement) {
@@ -109,12 +126,7 @@ const meta = {
   // The whole history is loaded, so the sentinel itself renders nothing: what
   // these stories show is the scroll position it keeps while the transcript's
   // content grows.
-  args: {
-    hasOlder: false,
-    isLoading: false,
-    onLoadOlder: fn(),
-    oldestMessageKey: "m-1",
-  },
+  args: { history: LOADED, streaming: false, oldestMessageKey: "m-1" },
   beforeEach: () => () => {
     document.getSelection()?.removeAllRanges();
   },
@@ -199,19 +211,19 @@ export const LeavesAReaderWhoScrolledAway: Story = {
  */
 export const LoadsOlderFromAShortTranscript: Story = {
   tags: ["ai-generated"],
-  args: { hasOlder: true, onLoadOlder: fn() },
+  args: { history: { ...LOADED, hasOlder: true, load: fn() } },
   play: async ({ args, canvasElement }) => {
     const { scroller } = transcript(canvasElement);
     await landedAtBottom(scroller);
     await intersectionReported(
       within(canvasElement).getByTestId("chat-load-older"),
     );
-    await expect(args.onLoadOlder).not.toHaveBeenCalled();
+    await expect(args.history.load).not.toHaveBeenCalled();
 
     fireEvent.wheel(scroller, { deltaY: -120 });
     scroller.scrollTop = 40;
 
-    await waitFor(() => expect(args.onLoadOlder).toHaveBeenCalled());
+    await waitFor(() => expect(args.history.load).toHaveBeenCalled());
   },
 };
 
@@ -262,3 +274,275 @@ export const KeepsAReverseSelectionFromOutside: Story = {
     await expect(frame.scrollTop).toBe(restingTop);
   },
 };
+
+/** What the paged stories serve: each load answers with the next entry. */
+type PageAnswer = "rows" | "no new row" | "failure";
+
+const loads = fn<(answer: PageAnswer) => void>();
+
+/**
+ * A chat of one-line messages behind real paging state. `answers` is what each
+ * load brings; `target` opens on that message the way a `#msg-N` link does.
+ */
+function PagedChat({
+  answers,
+  rowsPerPage = 1,
+  streaming = false,
+  target = false,
+}: {
+  answers: ReadonlyArray<PageAnswer>;
+  rowsPerPage?: number;
+  streaming?: boolean;
+  target?: boolean;
+}) {
+  const [{ asked, loadedPages, oldest, isFetching }, setPaging] = useState({
+    asked: 0,
+    loadedPages: 1,
+    oldest: 100,
+    isFetching: false,
+  });
+
+  const [replying, setReplying] = useState(streaming);
+
+  const load = useCallback(() => {
+    const answer = answers[asked];
+
+    if (answer === undefined) return;
+    loads(answer);
+    setPaging((paging) => ({ ...paging, isFetching: true }));
+    setTimeout(
+      () =>
+        setPaging((paging) => ({
+          asked: paging.asked + 1,
+          loadedPages: paging.loadedPages + (answer === "failure" ? 0 : 1),
+          oldest: paging.oldest - (answer === "rows" ? rowsPerPage : 0),
+          isFetching: false,
+        })),
+      20,
+    );
+  }, [answers, asked, rowsPerPage]);
+
+  const history = useMemo<OlderHistory>(
+    () => ({
+      hasOlder: asked < answers.length || answers.includes("failure"),
+      isLoading: isFetching,
+      isFetching,
+      loadedPages,
+      loadedAt: loadedPages,
+      load,
+    }),
+    [answers, asked, isFetching, load, loadedPages],
+  );
+
+  return (
+    <div className="flex h-72 flex-col">
+      <button type="button" onClick={() => setReplying(false)}>
+        End the reply
+      </button>
+      <Conversation initial="instant" resize="instant">
+        <ConversationContent>
+          {target ? <StopAtTarget /> : null}
+          <ChatLoadOlder
+            history={history}
+            streaming={replying}
+            oldestMessageKey={`m-${oldest}`}
+          />
+          {Array.from({ length: 101 - oldest }, (_, at) => (
+            <p key={oldest + at} data-message-key={`m-${oldest + at}`}>
+              Message {oldest + at}
+            </p>
+          ))}
+          {/* Lets a keyboard reach the scrolling log, as a real action does. */}
+          <button type="button">Copy</button>
+        </ConversationContent>
+      </Conversation>
+    </div>
+  );
+}
+
+/** Leaves the bottom lock at mount, as a message link does. */
+function StopAtTarget() {
+  const { stopScroll } = useStickToBottomContext();
+
+  useLayoutEffect(() => {
+    stopScroll();
+  }, [stopScroll]);
+
+  return null;
+}
+
+/** The scroller of a paged story. */
+function pagedScroller(canvasElement: HTMLElement) {
+  // SAFETY: Conversation renders its scroller as the log's only child.
+  return within(canvasElement).getByRole("log")
+    .firstElementChild as HTMLElement;
+}
+
+const overflows = (scroller: HTMLElement) =>
+  scroller.scrollHeight > scroller.clientHeight;
+
+/** Long enough for a load that should not happen to happen. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+/**
+ * A page can hold one long reply that folds into a line, which leaves nothing to
+ * scroll. Older pages load until the transcript can scroll, and no further.
+ *
+ * @summary a page that fits the screen loads older pages by itself
+ */
+export const FillsAShortPage: Story = {
+  tags: ["ai-generated"],
+  render: () => (
+    <PagedChat answers={Array.from({ length: 20 }, () => "rows")} />
+  ),
+  beforeEach: () => void loads.mockClear(),
+  play: async ({ canvasElement }) => {
+    const scroller = pagedScroller(canvasElement);
+    await waitFor(() => expect(overflows(scroller)).toBe(true));
+    await settle();
+    const count = loads.mock.calls.length;
+    await expect(count).toBeGreaterThan(1);
+    await expect(count).toBeLessThan(10);
+    // The reader still sees the newest message.
+    await expect(distanceFromBottom(scroller)).toBeLessThan(2);
+  },
+};
+
+/**
+ * While a reply streams the transcript takes no stored row, so a short page waits
+ * for the reply to end.
+ *
+ * @summary a short page waits for the streaming reply
+ */
+export const WaitsForTheStreamingReply: Story = {
+  tags: ["ai-generated"],
+  render: () => <PagedChat streaming answers={["rows", "rows"]} />,
+  beforeEach: () => void loads.mockClear(),
+  play: async ({ canvas, userEvent }) => {
+    await settle();
+    await expect(loads).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "End the reply" }),
+    );
+    await waitFor(() => expect(loads).toHaveBeenCalled());
+  },
+};
+
+/**
+ * A failed load does not repeat by itself.
+ *
+ * @summary an automatic load that fails is not repeated
+ */
+export const DoesNotRepeatAFailedLoad: Story = {
+  tags: ["ai-generated"],
+  render: () => <PagedChat answers={["failure", "rows"]} />,
+  beforeEach: () => void loads.mockClear(),
+  play: async () => {
+    await waitFor(() => expect(loads).toHaveBeenCalledTimes(1));
+    await settle();
+    await expect(loads.mock.calls).toEqual([["failure"]]);
+  },
+};
+
+/**
+ * After the loaded pages are read again, the next page can bring only messages
+ * that the transcript already has. The one after it still loads.
+ *
+ * @summary a page without a new message does not stop the loading
+ */
+export const GoesPastAPageWithoutANewMessage: Story = {
+  tags: ["ai-generated"],
+  render: () => (
+    <PagedChat
+      answers={[
+        "no new row",
+        ...Array.from({ length: 12 }, () => "rows" as const),
+      ]}
+    />
+  ),
+  beforeEach: () => void loads.mockClear(),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(overflows(pagedScroller(canvasElement))).toBe(true),
+    );
+    await expect(loads.mock.calls.slice(0, 2)).toEqual([
+      ["no new row"],
+      ["rows"],
+    ]);
+  },
+};
+
+/**
+ * A link to a message opens a page that ends with it. The message stays in view
+ * while older pages load above it.
+ *
+ * @summary a linked message stays in view as a short page fills
+ */
+export const KeepsALinkedMessageInView: Story = {
+  tags: ["ai-generated"],
+  // One page is taller than the screen, so it would push the message out.
+  render: () => <PagedChat target rowsPerPage={12} answers={["rows"]} />,
+  beforeEach: () => void loads.mockClear(),
+  play: async ({ canvas, canvasElement }) => {
+    const scroller = pagedScroller(canvasElement);
+    await waitFor(() => expect(overflows(scroller)).toBe(true));
+    await settle();
+    const view = scroller.getBoundingClientRect();
+    const linked = canvas.getByText("Message 100").getBoundingClientRect();
+    await expect(linked.top).toBeGreaterThanOrEqual(view.top - 1);
+    await expect(linked.bottom).toBeLessThanOrEqual(view.bottom + 1);
+  },
+};
+
+/**
+ * A reader who reaches the top while the history is read again would have their
+ * load dropped. It starts when that read ends, without another scroll.
+ *
+ * @summary a scroll during another read still loads the older page
+ */
+export const LoadsAfterTheReadInFlight: Story = {
+  tags: ["ai-generated"],
+  args: {
+    history: { ...LOADED, hasOlder: true, isFetching: true, load: fn() },
+  },
+  render: (args) => <RereadTranscript {...args} />,
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const scroller = pagedScroller(canvasElement);
+    await landedAtBottom(scroller);
+    fireEvent.wheel(scroller, { deltaY: -120 });
+    scroller.scrollTop = 0;
+    await settle();
+    await expect(args.history.load).not.toHaveBeenCalled();
+
+    await userEvent.click(canvas.getByRole("button", { name: "End the read" }));
+    await waitFor(() => expect(args.history.load).toHaveBeenCalled());
+  },
+};
+
+/** The default transcript, whose read in flight ends at a click. */
+function RereadTranscript(args: ComponentProps<typeof ChatLoadOlder>) {
+  const [done, setDone] = useState(false);
+
+  const history = useMemo(
+    () =>
+      done ? { ...args.history, isFetching: false, loadedAt: 2 } : args.history,
+    [args.history, done],
+  );
+
+  return (
+    <div className="flex h-72 flex-col">
+      <button type="button" onClick={() => setDone(true)}>
+        End the read
+      </button>
+      <Conversation initial="instant" resize="instant">
+        <ConversationContent>
+          <ChatLoadOlder {...args} history={history} />
+          <div data-message-key="m-1" className="h-150">
+            <button type="button">Copy</button>
+          </div>
+        </ConversationContent>
+      </Conversation>
+    </div>
+  );
+}

@@ -33,6 +33,7 @@ import {
   ChatMarkdownGate,
   useChatMarkdownReady,
 } from "./session/use-chat-markdown-ready";
+import type { OlderHistory } from "./transcript/chat-load-older";
 import { ChatTranscript } from "./transcript/chat-transcript";
 import { type ChatComposer, ChatComposerBody } from "./composer/chat-composer";
 import { PendingDeliveries } from "./composer/pending-deliveries";
@@ -51,6 +52,7 @@ import { NewChatGreeting } from "./new-chat-greeting";
 // `useChatHistorySync` (see use-chat-conversation.ts).
 const EMPTY_HISTORY: ChatHistory = {
   messages: [],
+  loadedPages: 0,
   compaction: null,
   latestRun: null,
   droppedMessages: [],
@@ -173,11 +175,9 @@ function deriveChatSessionRender(
       chatId,
       ...history,
       chatMessages,
-      hasOlderMessages: historyQuery.hasNextPage,
-      isLoadingOlderMessages: historyQuery.isFetchingNextPage,
+      olderHistory: sessionState.olderHistory,
       initialChatExists,
       persistedChat: session.kind === "persisted",
-      onLoadOlderMessages: sessionState.onLoadOlderMessages,
       onFinished,
       onTargetSendInterrupted,
       onSendFailed,
@@ -267,14 +267,12 @@ type ChatSessionContentProps = Omit<ChatHistory, "messages"> & {
   persistedChat: boolean;
   chatId: string;
   chatMessages: Array<UIMessage>;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
+  olderHistory: OlderHistory;
   initialChatExists: boolean;
   // This live view was mounted by an accepted `#msg-N` send. The last-turn
   // restore skips it (#1084): the composer already holds the selections that
   // send used, while the cached history can still be the pre-send snapshot.
   mountedAfterTargetSend: boolean;
-  onLoadOlderMessages: () => void;
   onFinished: () => boolean;
   onTargetSendInterrupted: () => boolean;
   onSendFailed: () => void;
@@ -333,9 +331,7 @@ type ChatSessionMainProps = Pick<
 > & {
   markdown: ReturnType<typeof useChatMarkdownReady>;
   chatId: string;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
-  onLoadOlderMessages: () => void;
+  olderHistory: OlderHistory;
   transcript: ReturnType<typeof useChatConversation>["transcript"];
   status: ReturnType<typeof useChatConversation>["status"];
   onInspectContext: (runId: string) => void;
@@ -347,9 +343,7 @@ function ChatSessionMain({
   chatId,
   compaction,
   droppedMessages,
-  hasOlderMessages,
-  isLoadingOlderMessages,
-  onLoadOlderMessages,
+  olderHistory,
   transcript,
   status,
   onInspectContext,
@@ -368,9 +362,7 @@ function ChatSessionMain({
         displayMessages={transcript.displayMessages}
         compaction={compaction}
         compactionIndex={transcript.compactionIndex}
-        hasOlderMessages={hasOlderMessages}
-        isLoadingOlderMessages={isLoadingOlderMessages}
-        onLoadOlderMessages={onLoadOlderMessages}
+        olderHistory={olderHistory}
         availableModels={transcript.availableModels}
         roles={transcript.roles}
         status={status}

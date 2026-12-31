@@ -390,6 +390,7 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
       ],
       // This Chat has messages but no Run: the follow-up actions have nothing
       // to act on.
+      hasOlder: false,
       latestRun: null,
       droppedMessages: [],
     });
@@ -432,6 +433,85 @@ d('POST /api/v1/chats/:id/messages — streaming loop', () => {
     );
 
     expect(anonymousRead.status).toBe(401);
+  });
+
+  it('ends a page by size, says when older messages exist, and joins its pages', async () => {
+    const heavyChatId = await createChat(userAId, 'Heavy history');
+    const heavyText = 'x'.repeat(100 * 1024);
+
+    const seqs = await tenantDb.runAs(userAId, async (tx) => {
+      const messagesRepo = new MessagesRepository(tx);
+      const created: Array<number> = [];
+
+      for (let turn = 0; turn < 4; turn += 1) {
+        const question = await messagesRepo.create({
+          chatId: heavyChatId,
+          role: 'user',
+          senderUserId: userAId,
+          parts: [{ type: 'text', text: `question ${turn}` }],
+        });
+
+        const answer = await messagesRepo.create({
+          chatId: heavyChatId,
+          role: 'assistant',
+          senderUserId: null,
+          parts: [
+            // The newest reply is larger than a page on its own.
+            { type: 'text', text: heavyText.repeat(turn === 3 ? 3 : 1) },
+          ],
+          inReplyTo: question.id,
+        });
+
+        created.push(question.seq, answer.seq);
+      }
+
+      return created;
+    });
+
+    const readPage = async (query: string) => {
+      const response = await request(http)
+        .get(`/api/v1/chats/${heavyChatId}/messages?${query}`)
+        .set('Cookie', cookieA);
+
+      expect(response.status).toBe(200);
+
+      return z
+        .object({
+          messages: z.array(z.object({ seq: z.number() })),
+          hasOlder: z.boolean(),
+        })
+        .transform(({ messages, hasOlder }) => ({
+          seqs: messages.map(({ seq }) => seq),
+          hasOlder,
+        }))
+        .parse(response.body);
+    };
+
+    // The newest reply fills the page, which keeps the message it answers.
+    expect(await readPage('limit=40')).toEqual({
+      seqs: seqs.slice(6),
+      hasOlder: true,
+    });
+    expect(await readPage('limit=1')).toEqual({
+      seqs: seqs.slice(7),
+      hasOlder: true,
+    });
+    // Three replies of 100 KiB reach the budget with the oldest one.
+    expect(await readPage(`limit=40&beforeSeq=${seqs[6]}`)).toEqual({
+      seqs: seqs.slice(0, 6),
+      hasOlder: false,
+    });
+    expect(await readPage(`limit=40&targetSeq=${seqs[3]}`)).toEqual({
+      seqs: seqs.slice(0, 4),
+      hasOlder: false,
+    });
+
+    const foreign = await request(http)
+      .get(`/api/v1/chats/${heavyChatId}/messages?beforeSeq=${seqs[6]}`)
+      .set('Cookie', cookieB);
+
+    expect(foreign.status).toBe(404);
+    expect(foreign.body).not.toHaveProperty('hasOlder');
   });
 
   it('omits retained read bytes from the owner history and reveals nothing to another owner', async () => {

@@ -69,6 +69,9 @@ export type Compaction = Required<
 
 export type ChatMessagesResponse = {
   messages: Array<ChatMessageResponse>;
+  /** Whether a message older than this page exists. A page ends by size as well
+   *  as by count, so its length does not tell. */
+  hasOlder: boolean;
   compaction: Compaction | null;
   /**
    * The Chat's newest Run as the same read reports it (turn-actions D12): the
@@ -112,6 +115,7 @@ export function normalizeChatMessagesResponse(
   return {
     compaction: compaction ?? null,
     messages,
+    hasOlder: response.hasOlder,
     latestRun: response.latestRun,
     droppedMessages: response.droppedMessages,
   };
@@ -120,6 +124,8 @@ export function normalizeChatMessagesResponse(
 /** The combined shape `ChatPage` renders from — one query, one fetch. */
 export type ChatHistory = {
   messages: Array<UIMessage>;
+  /** How many pages these messages came from. */
+  loadedPages: number;
   compaction: Compaction | null;
   latestRun: ChatLatestRunResponse | null;
   droppedMessages: Array<DroppedMessagesOfTurn>;
