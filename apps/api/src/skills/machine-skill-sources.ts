@@ -100,6 +100,11 @@ const COLLAPSED_SCHEME = new RegExp(`^(${MACHINE_SCHEME}):/(?!/)`, 'iu');
 export type MachineSkillSources = {
   /** Routes Machine-locator keys to the snapshot; every other path to NODE_SKILL_FILE_SYSTEM. */
   readonly fileSystem: SkillCatalogFileSystem;
+  /**
+   * Whether each source directory that exists was read to its end. False after
+   * a bound, a failed request, or a source that could not be listed whole.
+   */
+  readonly complete: boolean;
 };
 
 /**
@@ -137,7 +142,7 @@ export async function snapshotMachineSkillSources(input: {
 
   await snapshot.collect();
 
-  return { fileSystem: snapshot };
+  return { fileSystem: snapshot, complete: snapshot.complete };
 }
 
 /** What one path the catalog may ask about looks like on the Machine. */
@@ -176,6 +181,7 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
   private requests = 0;
   private bytes = 0;
   private stopped = false;
+  complete = true;
 
   constructor(private readonly options: SnapshotOptions) {}
 
@@ -271,8 +277,18 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
     if (narrowed === undefined) return undefined;
 
     // A source that is missing, unreadable, or over the child bound is skipped
-    // exactly as a local one is.
-    if (isNativeFailure(narrowed) || narrowed.truncated) return undefined;
+    // exactly as a local one is. Only a missing one leaves nothing unread.
+    if (isNativeFailure(narrowed)) {
+      if (!isAbsentDirectory(narrowed.type)) this.complete = false;
+
+      return undefined;
+    }
+
+    if (narrowed.truncated) {
+      this.complete = false;
+
+      return undefined;
+    }
 
     const pending: SnapshottedSource = {
       source,
@@ -458,6 +474,7 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
   /** Refuse every later request: the rest of the skills are skipped. */
   private stop(): void {
     this.stopped = true;
+    this.complete = false;
   }
 
   /** Narrow one untrusted answer, stopping the snapshot when it is not one. */
@@ -471,6 +488,11 @@ class MachineSkillSnapshot implements SkillCatalogFileSystem {
 
     return narrowed;
   }
+}
+
+/** Whether a refused listing proves that no directory is there. */
+function isAbsentDirectory(type: NativeFailureType): boolean {
+  return type === 'not_found' || type === 'not_regular_file';
 }
 
 /** What one `fs.read` answer proves about a path the catalog asks about. */

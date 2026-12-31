@@ -10,8 +10,6 @@
  * that follow from it.
  */
 
-import { type FsStatResult } from '@workspace/machine-protocol';
-
 import { createWorkspaceMachineAvailabilityItem } from '../../chats/machine-context-item-producers';
 import { type AuthoredContextItemPart } from '../../chats/context-item';
 import { type WorkspaceDetachReason } from '../../chats/workspace-binding';
@@ -19,12 +17,6 @@ import { type Chat } from '../../db/schema';
 import { createMachineInstructionProbe } from '../../instructions/machine-instruction-scope';
 import { type ReadPage } from '../../instructions/instruction-files';
 import { type MachineConnector } from '../../machines/machine-connector.service';
-import { MachineUnavailableError } from '../../machines/machine-session-errors';
-import {
-  formatMachineLocator,
-  parseMachineLocator,
-} from '../../locators/machine-locator';
-import { readFsStatResult } from '../../machines/machine-results';
 import {
   SkillCatalog,
   type SkillCatalogPort,
@@ -33,15 +25,17 @@ import {
   snapshotMachineSkillSources,
   type MachineSkillRequest,
 } from '../../skills/machine-skill-sources';
-import {
-  decidePermission,
-  evaluateCanonicalWithRejectTexts,
-} from '../../tools/permissions';
 import { type CompiledPolicy } from '../../tools/permissions';
 import { machineWorkspaceRoot } from '../../machines/workspace-path';
 
 import { type InRunAttempt } from '../in-run-context-items';
 import { machineAttemptKey, machineEnvelope } from '../machine-attempt';
+import {
+  boundMachineRoot,
+  rootDetachReason,
+  verifyMachineRoot,
+  type MachineRootVerdict,
+} from '../machine-root-check';
 import type { PermissionMode } from '../../db/schema/permission-mode';
 
 /**
@@ -199,66 +193,6 @@ export async function decideMachineWorkspace(
   };
 }
 
-/** The absolute path and canonical locator a stored root names on a Machine. */
-function boundRoot(
-  root: string,
-  machineName: string,
-): { readonly path: string; readonly locator: string } | undefined {
-  const parsed = parseMachineLocator(root);
-
-  if (parsed.kind === 'path') {
-    if (parsed.name !== machineName) return undefined;
-    const locator = formatMachineLocator(parsed.name, parsed.path);
-
-    return locator === undefined ? undefined : { path: parsed.path, locator };
-  }
-
-  // A root stored before the canonical format is a bare absolute path on the
-  // Machine the binding names (history replay).
-  if (!root.startsWith('/') || root.startsWith('//')) return undefined;
-  const locator = formatMachineLocator(machineName, root);
-
-  return locator === undefined ? undefined : { path: root, locator };
-}
-
-/** One `enter_workspace` call over `path`, for a permission text. */
-function workspaceEntryCall(path: string) {
-  return { toolId: 'enter_workspace', args: { path } };
-}
-
-/**
- * The operator gates every re-checked root passes once its canonical form
- * matched: `enter_workspace` must be allowlisted, and the saved policy must
- * allow the root (design D7). Both re-checks decide on the canonical locator
- * and keep a reject's effect in every spelling of the same path: the root's
- * decoded absolute path, and the stored text when it differs (a bare legacy
- * root, another percent spelling).
- */
-function rootDetachReason(
-  params: BoundMachineRequest,
-  bound: { readonly path: string; readonly locator: string },
-): WorkspaceDetachReason | undefined {
-  if (!params.toolAllowlist.includes('enter_workspace'))
-    return 'tool_not_allowed';
-
-  const rejectTexts = [workspaceEntryCall(bound.path)];
-
-  if (params.root !== bound.path && params.root !== bound.locator)
-    rejectTexts.push(workspaceEntryCall(params.root));
-
-  const decision = decidePermission(
-    params.permissionPolicy,
-    params.effectivePermissionMode,
-    (evaluate) =>
-      evaluateCanonicalWithRejectTexts(evaluate, {
-        canonical: workspaceEntryCall(bound.locator),
-        rejectTexts,
-      }),
-  );
-
-  return decision.decision === 'allow' ? undefined : 'permission_rejected';
-}
-
 /**
  * The availability of the Machine an unbound Chat addresses: `machines.default`
  * decided once per attempt, the same way a bound Machine is. Absent without a
@@ -332,12 +266,6 @@ async function checkBoundMachine(
   return { kind: 'bound' };
 }
 
-/** What the Machine's own root re-check found. */
-type MachineRootVerdict =
-  | { readonly verdict: 'keep' }
-  | { readonly verdict: 'unavailable' }
-  | { readonly verdict: 'detach'; readonly reason: WorkspaceDetachReason };
-
 /**
  * The root re-check of a bound Machine, run only once the Machine answered:
  * the registered root is re-probed through the Machine, its canonical form
@@ -347,89 +275,38 @@ type MachineRootVerdict =
 async function checkMachineRoot(
   params: BoundMachineRequest,
 ): Promise<MachineRootVerdict> {
-  const bound = boundRoot(params.root, params.machineName);
+  const bound = boundMachineRoot(params.root, params.machineName);
 
   if (bound === undefined) return { verdict: 'detach', reason: 'root_missing' };
 
-  const probe = await probeMachineRoot({
+  const found = await verifyMachineRoot({
     connector: params.connector,
     machineName: params.machineName,
-    path: bound.path,
-    identity: params.identity,
-    warn: params.warn,
+    bound,
+    envelope: machineEnvelope({
+      runId: params.identity.runId,
+      deliverySequence: params.identity.deliverySequence,
+    }),
+    signal: params.identity.signal,
+    refused: () =>
+      params.warn(
+        `Machine ${params.machineName} refused the Workspace root check for ${bound.path}`,
+      ),
   });
 
-  if (probe.verdict !== 'probed') return probe;
+  if (found.verdict !== 'keep') return found;
 
-  if (probe.stat === undefined || probe.stat.kind !== 'directory') {
-    return { verdict: 'detach', reason: 'root_missing' };
-  }
+  const reason = rootDetachReason(
+    {
+      root: params.root,
+      mode: params.effectivePermissionMode,
+      toolAllowlist: params.toolAllowlist,
+      permissionPolicy: params.permissionPolicy,
+    },
+    bound,
+  );
 
-  const canonical =
-    probe.stat.realPath === undefined
-      ? undefined
-      : formatMachineLocator(params.machineName, probe.stat.realPath);
-
-  // A Machine that reports no real path (or a path this locator grammar cannot
-  // spell) is not the bound root either: both detach as a moved root.
-  if (canonical !== bound.locator) {
-    return { verdict: 'detach', reason: 'root_moved' };
-  }
-
-  const reason = rootDetachReason(params, bound);
-
-  return reason === undefined
-    ? { verdict: 'keep' }
-    : { verdict: 'detach', reason };
-}
-
-/**
- * One `fs.stat` of a bound Machine root. A lost session is its own verdict,
- * never a missing root: a Machine that went away must not detach a binding its
- * Chat would still have on its return.
- */
-async function probeMachineRoot(params: {
-  readonly connector: MachinePreparationConnector;
-  readonly machineName: string;
-  readonly path: string;
-  readonly identity: MachineAttemptIdentity;
-  readonly warn: (message: string) => void;
-}): Promise<
-  | { readonly verdict: 'probed'; readonly stat: FsStatResult | undefined }
-  | { readonly verdict: 'unavailable' }
-  | { readonly verdict: 'detach'; readonly reason: WorkspaceDetachReason }
-> {
-  try {
-    return {
-      verdict: 'probed',
-      stat: readFsStatResult(
-        await params.connector.request(
-          params.machineName,
-          'fs.stat',
-          {
-            envelope: machineEnvelope({
-              runId: params.identity.runId,
-              deliverySequence: params.identity.deliverySequence,
-            }),
-            path: params.path,
-          },
-          { signal: params.identity.signal },
-        ),
-      ),
-    };
-  } catch (error) {
-    if (error instanceof MachineUnavailableError) {
-      return { verdict: 'unavailable' };
-    }
-
-    // A daemon refusal — the path is no longer registered, the budget ran out —
-    // leaves nothing this Chat can address, exactly as a root that is gone does.
-    params.warn(
-      `Machine ${params.machineName} refused the Workspace root check for ${params.path}`,
-    );
-
-    return { verdict: 'detach', reason: 'root_missing' };
-  }
+  return reason === undefined ? found : { verdict: 'detach', reason };
 }
 
 /**

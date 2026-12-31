@@ -306,6 +306,8 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
+    expect(sources.complete).toBe(true);
+
     const snapshot = new SkillCatalog([], sources.fileSystem).getSnapshot(
       workspaceSkillSources(MACHINE_ROOT),
     );
@@ -471,6 +473,8 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
+    expect(sources.complete).toBe(false);
+
     const catalog = new SkillCatalog([], sources.fileSystem);
     expect(() =>
       catalog.getSnapshot(workspaceSkillSources(MACHINE_ROOT)),
@@ -495,6 +499,8 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
+    expect(sources.complete).toBe(false);
+
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -513,6 +519,8 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
+    expect(sources.complete).toBe(false);
+
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -530,6 +538,8 @@ describe('snapshotMachineSkillSources', () => {
     const machine = new FakeMachine(agentsSkills(children));
 
     const sources = await snapshotSkills(machine);
+
+    expect(sources.complete).toBe(false);
 
     expect(machine.calls.length).toBeLessThanOrEqual(
       MAX_MACHINE_SKILL_REQUESTS,
@@ -555,6 +565,8 @@ describe('snapshotMachineSkillSources', () => {
     const machine = new FakeMachine(agentsSkills(children));
 
     const sources = await snapshotSkills(machine);
+
+    expect(sources.complete).toBe(false);
 
     expect(machine.calls.length).toBeLessThan(MAX_MACHINE_SKILL_REQUESTS);
     expect(
@@ -588,6 +600,8 @@ describe('snapshotMachineSkillSources', () => {
       budgetMs: 5,
     });
 
+    expect(sources.complete).toBe(false);
+
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -602,6 +616,8 @@ describe('snapshotMachineSkillSources', () => {
     );
 
     const sources = await snapshotSkills(machine);
+
+    expect(sources.complete).toBe(false);
 
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
@@ -618,6 +634,8 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
+    expect(sources.complete).toBe(false);
+
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
         workspaceSkillSources(MACHINE_ROOT),
@@ -632,6 +650,8 @@ describe('snapshotMachineSkillSources', () => {
     );
 
     const sources = await snapshotSkills(machine);
+
+    expect(sources.complete).toBe(false);
 
     expect(
       new SkillCatalog([], sources.fileSystem).getSnapshot(
@@ -659,6 +679,8 @@ describe('snapshotMachineSkillSources', () => {
     );
 
     const sources = await snapshotSkills(machine);
+
+    expect(sources.complete).toBe(true);
 
     const snapshot = new SkillCatalog([], sources.fileSystem).getSnapshot(
       workspaceSkillSources(MACHINE_ROOT),
@@ -899,6 +921,8 @@ describe('snapshotMachineSkillSources', () => {
 
     const sources = await snapshotSkills(machine);
 
+    expect(sources.complete).toBe(true);
+
     expect(
       machine.calls
         .filter((call) => call.method === 'fs.list')
@@ -1064,6 +1088,8 @@ describe('snapshotMachineSkillSources', () => {
     );
 
     const sources = await snapshotSkills(machine);
+
+    expect(sources.complete).toBe(false);
 
     expect(() =>
       sources.fileSystem.readDirectory(`${MACHINE_ROOT}/.agents/skills`),
