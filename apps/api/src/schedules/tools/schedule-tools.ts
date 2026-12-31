@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { isCompactCommand } from '../../chats/commands';
 import { ChatsRepository } from '../../chats/chats-repository';
 import { formatScheduleTime } from '../../chats/schedule-item';
-import { chatDeliveries, type ChatSchedule } from '../../db/schema';
+import {
+  chatDeliveries,
+  messages,
+  runs,
+  type ChatSchedule,
+} from '../../db/schema';
 import { type Db } from '../../db/tenant-db.service';
 import { resolveInstanceTimezone } from '../../prompts/temporal-anchor';
 import { loadPackagedTemplate } from '../../prompts/template-engine';
@@ -59,13 +64,25 @@ const describeAll = async (tx: Db, context: ToolContext) =>
 
 /**
  * Only the owner makes schedules, or one instruction could grow without them
- * (scheduled-runs D6). A message of the owner that reached the Run counts, and
- * a command such as `/compact` does not.
+ * (scheduled-runs D6). The origin of the Run is no proof, because a monitor
+ * wakes a Run of the origin `owner` too. The owner must have started the Run
+ * with a send or a follow-up, or sent a message that reached it. A command such
+ * as `/compact` is no such message.
  */
 async function isOwnersRun(tx: Db, context: ToolContext): Promise<boolean> {
-  if (context.jobSettings?.origin === 'owner') return true;
-
   if (context.runId === undefined) return false;
+
+  const [run] = await tx
+    .select({
+      sender: messages.senderUserId,
+      followUpAction: runs.followUpAction,
+    })
+    .from(runs)
+    .leftJoin(messages, eq(messages.id, runs.messageId))
+    .where(and(eq(runs.id, context.runId), eq(runs.userId, context.userId)));
+
+  if (run?.sender === context.userId || run?.followUpAction != null)
+    return true;
 
   const delivered = await tx
     .select({ producer: chatDeliveries.producer, parts: chatDeliveries.parts })

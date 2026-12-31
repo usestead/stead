@@ -140,6 +140,35 @@ describe('bash input validation', () => {
       expect(run).not.toHaveBeenCalled();
     },
   );
+
+  it('refuses a watched job in a Run that a schedule started', async () => {
+    const run = vi.fn();
+
+    const context: ToolContext = {
+      ...testContext(),
+      bashJobs: { run, recheckJob: vi.fn() },
+      jobSettings: {
+        selector: 'm',
+        permissionMode: 'default',
+        origin: 'schedule',
+      },
+    };
+
+    await expect(
+      runTool(
+        bashTool,
+        { command: 'printf never', async: true, monitor: true },
+        context,
+        5,
+      ),
+    ).resolves.toMatchObject({
+      status: 'error',
+      type: 'not_allowed',
+      message:
+        'A Run that a schedule started cannot watch anything. Start the job without monitor: true.',
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
 });
 
 /** `bash` as one attempt declares it to the provider and binds it to run. */

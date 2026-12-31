@@ -60,6 +60,8 @@ const unitTest = {
     'src/github/pull-request/poller.query.unit.test.ts',
     'src/github/pull-request/store.query.unit.test.ts',
     'src/reports/reports.query.unit.test.ts',
+    'src/schedules/schedules.query.unit.test.ts',
+    'src/runs/schedules/schedule-run.query.unit.test.ts',
     // Runs its own migrated PostgreSQL Testcontainer; only Stryker's mutation
     // Vitest config includes it, not the ordinary unit project.
     'src/runs/persistence/native-receipts-repository.test.ts',
@@ -170,6 +172,8 @@ export default defineConfig({
                 'src/github/pull-request/poller.query.unit.test.ts',
                 'src/github/pull-request/store.query.unit.test.ts',
                 'src/reports/reports.query.unit.test.ts',
+                'src/schedules/schedules.query.unit.test.ts',
+                'src/runs/schedules/schedule-run.query.unit.test.ts',
                 'src/runs/chat-messages/chat-message-reply.query.unit.test.ts',
                 'evals/**/*.test.ts',
               ],

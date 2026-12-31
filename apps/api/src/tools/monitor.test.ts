@@ -110,6 +110,10 @@ describe('monitor tool admission', () => {
     ['unavailable', 'A live capture baseline is unavailable.'],
     ['permission_denied', 'The monitor or its source is not permitted.'],
     ['source_changed', 'The source changed while Stead took a baseline.'],
+    [
+      'not_allowed',
+      'A Run that a schedule started cannot watch anything. State in your reply what the owner can watch.',
+    ],
   ] as const)('reports %s without watch metadata', async (state, message) => {
     const { value, admission } = context(true);
 
