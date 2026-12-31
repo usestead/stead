@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  CHAT_HISTORY_MAX_PAGES,
-  CHAT_HISTORY_PAGE_SIZE,
-  paginateAllMessages,
-} from "./paginate-messages";
+import { paginateAllMessages } from "./paginate-messages";
 import type { ChatMessageResponse } from "./history";
 
 // A message with just the fields the paginator reads (seq); id encodes order.
@@ -20,78 +16,71 @@ const page = (endSeq: number, n: number) =>
   Array.from({ length: n }, (_, i) => m(endSeq - n + 1 + i));
 
 describe("paginateAllMessages", () => {
-  it("a single short page → one fetch, all rows", async () => {
-    const fetchPage = vi.fn().mockResolvedValue({ messages: page(3, 3) });
+  it("one page that is the whole chat → one fetch, all rows", async () => {
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValue({ messages: page(3, 3), hasOlder: false });
+
     const all = await paginateAllMessages(fetchPage);
     expect(all.map((x) => x.seq)).toEqual([1, 2, 3]);
     expect(fetchPage).toHaveBeenCalledTimes(1);
     expect(fetchPage).toHaveBeenCalledWith(undefined);
   });
 
-  it("full page then short page → merged oldest→newest, cursor = oldest seq", async () => {
-    // Newest page first: seqs 101..200 (PAGE_SIZE), then older 1..50.
+  it("walks past a short page while older messages exist, oldest→newest", async () => {
+    // The newest page ended by size: three rows, and more below.
     const fetchPage = vi
       .fn()
-      .mockResolvedValueOnce({ messages: page(200, CHAT_HISTORY_PAGE_SIZE) })
-      .mockResolvedValueOnce({ messages: page(50, 50) });
+      .mockResolvedValueOnce({ messages: page(200, 3), hasOlder: true })
+      .mockResolvedValueOnce({ messages: page(197, 197), hasOlder: false });
 
     const all = await paginateAllMessages(fetchPage);
-    expect(all[0].seq).toBe(1); // oldest first
-    expect(all.at(-1)?.seq).toBe(200); // newest last
-    expect(all).toHaveLength(CHAT_HISTORY_PAGE_SIZE + 50);
-    // second call fetched strictly older than the oldest of page 1 (seq 101).
-    expect(fetchPage).toHaveBeenNthCalledWith(2, 101);
+    expect(all.map((x) => x.seq)).toEqual(page(200, 200).map((x) => x.seq));
+    // The second call reads strictly older than the oldest row of page 1.
+    expect(fetchPage).toHaveBeenNthCalledWith(2, 198);
   });
 
   it("empty first page → []", async () => {
-    const fetchPage = vi.fn().mockResolvedValue({ messages: [] });
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValue({ messages: [], hasOlder: false });
+
     expect(await paginateAllMessages(fetchPage)).toEqual([]);
     expect(fetchPage).toHaveBeenCalledTimes(1);
   });
 
-  it("full page then empty → stops (exact multiple of page size)", async () => {
-    const fetchPage = vi
-      .fn()
-      .mockResolvedValueOnce({ messages: page(100, CHAT_HISTORY_PAGE_SIZE) })
-      .mockResolvedValueOnce({ messages: [] });
-
-    const all = await paginateAllMessages(fetchPage);
-    expect(all).toHaveLength(CHAT_HISTORY_PAGE_SIZE);
-    expect(fetchPage).toHaveBeenCalledTimes(2);
-  });
-
-  it("caps at CHAT_HISTORY_MAX_PAGES for a very long chat (safety valve)", async () => {
-    // Full pages with a strictly-decreasing cursor → advances forever; the cap
-    // is what stops it (loads the latest MAX_PAGES*PAGE_SIZE turns).
-    let endSeq = 100_000;
+  it("reads a very long chat to its start", async () => {
+    let endSeq = 30_000;
 
     const fetchPage = vi.fn().mockImplementation(() => {
-      const p = page(endSeq, CHAT_HISTORY_PAGE_SIZE);
-      endSeq -= CHAT_HISTORY_PAGE_SIZE;
+      const messages = page(endSeq, 1000);
+      endSeq -= 1000;
 
-      return Promise.resolve({ messages: p });
+      return Promise.resolve({ messages, hasOlder: endSeq > 0 });
     });
 
     const all = await paginateAllMessages(fetchPage);
-    expect(fetchPage).toHaveBeenCalledTimes(CHAT_HISTORY_MAX_PAGES);
-    expect(all).toHaveLength(CHAT_HISTORY_MAX_PAGES * CHAT_HISTORY_PAGE_SIZE);
+    expect(fetchPage).toHaveBeenCalledTimes(30);
+    expect(all).toHaveLength(30_000);
+    expect(all[0]?.seq).toBe(1);
   });
 
-  it("breaks if the cursor does not advance (server ignores beforeSeq) WITHOUT duplicating the page", async () => {
-    // Always returns the same full page → would loop forever without the guard,
-    // and — the guard runs before merging — must not double-count that page either.
+  it("rejects when a page cannot load, so no caller sees a part of the chat", async () => {
     const fetchPage = vi
       .fn()
-      .mockResolvedValue({ messages: page(200, CHAT_HISTORY_PAGE_SIZE) });
+      .mockResolvedValueOnce({ messages: page(200, 3), hasOlder: true })
+      .mockRejectedValueOnce(new Error("offline"));
+
+    await expect(paginateAllMessages(fetchPage)).rejects.toThrow("offline");
+  });
+
+  it("stops if the cursor does not advance, without a duplicate page", async () => {
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValue({ messages: page(200, 100), hasOlder: true });
 
     const all = await paginateAllMessages(fetchPage);
-    // First page accepted and merged; second call returns the SAME cursor
-    // (101, not < 101) → rejected before merging, so only the first page's
-    // messages are kept, not two copies of the same 100 rows.
     expect(fetchPage).toHaveBeenCalledTimes(2);
-    expect(all).toHaveLength(CHAT_HISTORY_PAGE_SIZE);
-    expect(all.map((x) => x.seq)).toEqual(
-      page(200, CHAT_HISTORY_PAGE_SIZE).map((x) => x.seq),
-    );
+    expect(all.map((x) => x.seq)).toEqual(page(200, 100).map((x) => x.seq));
   });
 });
