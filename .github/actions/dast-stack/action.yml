@@ -33,10 +33,12 @@ runs:
         node --import tsx e2e/support/db-server.ts >dast-report/logs/db.log 2>&1 &
         node --import tsx e2e/support/model-server.ts >dast-report/logs/model.log 2>&1 &
         node --import tsx e2e/support/mcp-server.ts >dast-report/logs/mcp.log 2>&1 &
+        node --import tsx e2e/support/telegram-server.ts >dast-report/logs/telegram.log 2>&1 &
         ready() { curl -fsS -o /dev/null --retry 180 --retry-delay 1 --retry-connrefused "$1"; }
         ready http://localhost:4302/ready
         ready http://localhost:4303/ready
         ready http://localhost:4304/ready
+        ready http://localhost:4305/ready
         (cd apps/api && exec node dist/main) >dast-report/logs/api.log 2>&1 &
         ready http://localhost:4301/
 
