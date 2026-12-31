@@ -1,8 +1,7 @@
 import type { TenantTransactionExecutor } from '../../db/tenant-db.service';
-import { BUILT_IN_DEFAULTS } from '../../instance-config/stead-config-defaults';
-import type { SteadConfig } from '../../instance-config/stead-config';
 import type { Queue } from '../../queue/queue';
 import { asDouble } from '../../testing/support';
+import type { TelegramBot } from '../bot-api/telegram-bot';
 import { TELEGRAM_POLL_QUEUE } from './queues';
 import { TelegramChannelService } from './telegram-channel.service';
 
@@ -17,7 +16,7 @@ const queue = (): Pick<
   unschedule: () => Promise.resolve(),
 });
 
-async function boot(channels: SteadConfig['channels']) {
+async function boot(configured: TelegramBot['configured']) {
   const q = queue();
   const consume = vi.spyOn(q, 'consume');
   const schedule = vi.spyOn(q, 'schedule');
@@ -25,12 +24,9 @@ async function boot(channels: SteadConfig['channels']) {
 
   await new TelegramChannelService(
     q,
-    {
-      config: { ...BUILT_IN_DEFAULTS, channels },
-      productUserAgent: 'stead/test',
-    },
-    asDouble({}),
+    { configured, request: () => Promise.reject(new Error('unused')) },
     asDouble<TenantTransactionExecutor>({}),
+    { send: vi.fn(), isOpen: vi.fn() },
   ).onApplicationBootstrap();
 
   return { consume, schedule, unschedule };
@@ -39,7 +35,9 @@ async function boot(channels: SteadConfig['channels']) {
 describe('TelegramChannelService', () => {
   it('polls the configured bot', async () => {
     const { consume, schedule, unschedule } = await boot({
-      telegram: { token: '42:a', botId: '42', apiOrigin: 'https://x' },
+      token: '42:a',
+      botId: '42',
+      apiOrigin: 'https://x',
     });
 
     expect(consume).toHaveBeenCalledOnce();
@@ -53,7 +51,7 @@ describe('TelegramChannelService', () => {
   });
 
   it('ends the schedule of a bot that is not configured any more', async () => {
-    const { consume, schedule, unschedule } = await boot({});
+    const { consume, schedule, unschedule } = await boot(undefined);
 
     expect(unschedule).toHaveBeenCalledWith(TELEGRAM_POLL_QUEUE);
     expect(consume).not.toHaveBeenCalled();
