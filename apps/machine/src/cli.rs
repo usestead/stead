@@ -51,6 +51,9 @@ enum Command {
     },
     /// Print identity: instance id, release, build id, protocol version.
     Info,
+    /// Run one job of the daemon, which starts this command with the job on stdin.
+    #[command(hide = true)]
+    SuperviseJob { directory: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -106,6 +109,10 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 identity.protocol_version,
                 identity.instance_id
             ))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::SuperviseJob { directory } => {
+            machine_jobs::supervise(&directory)?;
             Ok(ExitCode::SUCCESS)
         }
     }

@@ -1,71 +1,13 @@
-#![expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "Fixture helpers fail the test on setup or RPC errors"
-)]
 mod common;
 
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
+use common::jobs::{Processes, REPORT_IDS, cancel, create, find, request, wait_settled};
 use machine_protocol::v1::{
-    CreateJobRequest, JobState, ListJobsRequest, LostCause, OutputStream, ReadOutputRequest,
-    create_job_response, job_service_client::JobServiceClient, watch_jobs_response,
+    JobState, ListJobsRequest, LostCause, OutputStream, ReadOutputRequest, create_job_response,
+    job_service_client::JobServiceClient, watch_jobs_response,
 };
 use tokio::time::timeout;
-
-fn request(id: &str, command: &str) -> CreateJobRequest {
-    CreateJobRequest {
-        job_id: id.into(),
-        owner: "owner-a".into(),
-        command: command.into(),
-        cwd: None,
-        env: HashMap::new(),
-        timeout: None,
-    }
-}
-
-async fn create(
-    client: &mut JobServiceClient<tonic::transport::Channel>,
-    id: &str,
-    command: &str,
-) -> machine_protocol::v1::Job {
-    match client
-        .create_job(request(id, command))
-        .await
-        .unwrap()
-        .into_inner()
-        .result
-        .unwrap()
-    {
-        create_job_response::Result::Job(job) => job,
-        create_job_response::Result::Failure(failure) => panic!("unexpected failure: {failure:?}"),
-    }
-}
-
-async fn wait_settled(
-    client: &mut JobServiceClient<tonic::transport::Channel>,
-    id: &str,
-) -> machine_protocol::v1::Job {
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let jobs = client
-                .list_jobs(ListJobsRequest {})
-                .await
-                .unwrap()
-                .into_inner()
-                .jobs;
-            if let Some(job) = jobs
-                .into_iter()
-                .find(|job| job.id == id && job.state != JobState::Running as i32)
-            {
-                return job;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap()
-}
 
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
@@ -207,25 +149,11 @@ async fn cancel_kills_process_group_and_timeout_expires() {
         .unwrap_err();
     assert_eq!(error.code(), tonic::Code::NotFound);
     let timeout_id = "3123456789abcdef0123456789abcdef";
-    let mut timed = request(timeout_id, "sleep 30");
+    let mut timed = request(timeout_id, &format!("{REPORT_IDS}sleep 30"));
     timed.timeout.get_or_insert_with(Default::default).nanos = 100_000_000;
     client.create_job(timed).await.unwrap();
     let timed = wait_settled(&mut client, timeout_id).await;
-    let stored: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(
-            machine
-                .state_dir()
-                .join("jobs")
-                .join(timeout_id)
-                .join("job.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let pid = stored["pid"].as_u64().unwrap() as u32;
-    let pid = rustix::process::Pid::from_raw(pid.cast_signed()).unwrap();
-    let group_empty = rustix::process::test_kill_process_group(pid)
-        .is_err_and(|error| error == rustix::io::Errno::SRCH);
+    let group_empty = Processes::of(&machine, timeout_id).await.group_is_empty();
     match timed.state {
         state if state == JobState::TimedOut as i32 => {
             assert!(group_empty, "timed-out job still has a process group");
@@ -318,14 +246,14 @@ async fn timeout_is_lost_when_a_live_parent_keeps_a_group_member_unreaped() {
     let command = r#"python3 -c 'import os,time
 child=os.fork()
 if child == 0:
-    while True: time.sleep(1)
+    time.sleep(30)
 os.setsid()
 open("timeout-helper.pid", "w").write(str(os.getpid()))
 os.close(1)
 os.close(2)
 time.sleep(30)
 os.waitpid(child, 0)' & wait"#;
-    let mut timed = request(id, command);
+    let mut timed = request(id, &format!("{REPORT_IDS}{command}"));
     timed.timeout.get_or_insert_with(Default::default).seconds = 1;
     client.create_job(timed).await.unwrap();
 
@@ -336,14 +264,7 @@ os.waitpid(child, 0)' & wait"#;
         .parse::<u32>()
         .unwrap();
     let helper_pid = rustix::process::Pid::from_raw(helper_pid.cast_signed()).unwrap();
-    let job: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(machine.state_dir().join("jobs").join(id).join("job.json")).unwrap(),
-    )
-    .unwrap();
-    let pid = job["pid"].as_u64().unwrap() as u32;
-    let pid = rustix::process::Pid::from_raw(pid.cast_signed()).unwrap();
-    let group_empty = rustix::process::test_kill_process_group(pid)
-        .is_err_and(|error| error == rustix::io::Errno::SRCH);
+    let group_empty = Processes::of(&machine, id).await.group_is_empty();
     let _ = rustix::process::kill_process(helper_pid, rustix::process::Signal::KILL);
 
     assert!(
@@ -368,7 +289,7 @@ async fn normal_exit_kills_survivors_and_bounds_held_output_pipes() {
         ),
         ("9123456789abcdef0123456789abcdef", "sleep 30 & exit 0"),
     ] {
-        create(&mut client, id, command).await;
+        create(&mut client, id, &format!("{REPORT_IDS}{command}")).await;
         let job = timeout(Duration::from_secs(2), wait_settled(&mut client, id))
             .await
             .expect("normal exit should settle promptly");
@@ -380,15 +301,9 @@ async fn normal_exit_kills_survivors_and_bounds_held_output_pipes() {
             state => panic!("expected a successful or unproved stop, got {state}"),
         }
 
-        let stored: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(machine.state_dir().join("jobs").join(id).join("job.json")).unwrap(),
-        )
-        .unwrap();
-        let pid = rustix::process::Pid::from_raw(stored["pid"].as_u64().unwrap() as i32).unwrap();
         if job.state == JobState::Succeeded as i32 {
             assert!(
-                rustix::process::test_kill_process_group(pid)
-                    .is_err_and(|error| error == rustix::io::Errno::SRCH),
+                Processes::of(&machine, id).await.group_is_empty(),
                 "settled successful job still has a process-group member"
             );
         }
@@ -468,7 +383,7 @@ async fn jobs_outlive_a_dropped_client_connection() {
 }
 
 #[tokio::test]
-async fn daemon_restart_marks_unfinished_jobs_lost_with_persisted_truncation() {
+async fn daemon_restart_keeps_the_truncation_of_a_running_job() {
     let machine = common::Machine::new();
     machine.cli(&["limits", "set", "--job-output-bytes", "8"]);
     let (_daemon, channel) = machine.attach().await;
@@ -495,28 +410,17 @@ async fn daemon_restart_marks_unfinished_jobs_lost_with_persisted_truncation() {
     .await
     .unwrap();
     machine.cli(&["limits", "set", "--job-output-bytes", "64"]);
-    let daemon_pid = machine.daemon_pid().unwrap();
-    std::process::Command::new("kill")
-        .arg(daemon_pid.to_string())
-        .status()
-        .unwrap();
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    machine.end_daemon(rustix::process::Signal::TERM).await;
 
     drop(client);
     let (_restarted, channel) = machine.attach().await;
     let mut client = JobServiceClient::new(channel);
-    let lost = client
-        .list_jobs(ListJobsRequest {})
-        .await
-        .unwrap()
-        .into_inner()
-        .jobs
-        .into_iter()
-        .find(|job| job.id == id)
-        .unwrap();
-    assert_eq!(lost.state, JobState::Lost as i32);
-    assert_eq!(lost.lost_cause, LostCause::DaemonRestarted as i32);
-    assert!(lost.stdout.unwrap().truncated);
+    let running = find(&mut client, id).await.unwrap();
+    assert_eq!(running.state, JobState::Running as i32);
+    assert!(running.stdout.unwrap().truncated);
+    let stopped = cancel(&mut client, id).await.stdout.unwrap();
+    assert!(stopped.truncated);
+    assert_eq!(stopped.bytes, 8);
 }
 #[tokio::test]
 async fn settled_output_bytes_include_the_final_burst() {
@@ -590,28 +494,14 @@ async fn cancel_after_group_proof_preserves_the_original_exit() {
     create(
         &mut client,
         id,
-        "setsid sh -c 'sleep 2; printf late' & exit 0",
+        &format!("{REPORT_IDS}setsid sh -c 'sleep 2; printf late' & exit 0"),
     )
     .await;
-    let stored: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(machine.state_dir().join("jobs").join(id).join("job.json")).unwrap(),
-    )
-    .unwrap();
-    let pid = stored["pid"].as_u64().unwrap() as u32;
-    timeout(Duration::from_secs(2), async {
-        loop {
-            if rustix::process::test_kill_process_group(
-                rustix::process::Pid::from_raw(pid.cast_signed()).unwrap(),
-            )
-            .is_err_and(|error| error == rustix::io::Errno::SRCH)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+    let processes = Processes::of(&machine, id).await;
+    common::jobs::until("the group to be empty", async || {
+        processes.group_is_empty().then_some(())
     })
-    .await
-    .unwrap();
+    .await;
     let job = client
         .cancel_job(machine_protocol::v1::CancelJobRequest {
             request_id: "cancel-after-proof".into(),
