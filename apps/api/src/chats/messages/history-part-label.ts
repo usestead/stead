@@ -17,8 +17,8 @@ import {
   type UnknownRecord,
 } from '@workspace/runtime-safety';
 
-import { mapStoredParts } from './retained-media-egress';
-import { TOOL_PART_PREFIX } from './tool-observation-part';
+import { mapStoredParts } from '../retained-media-egress';
+import { TOOL_PART_PREFIX } from '../tool-observation-part';
 
 /** A tool call whose input, output, and error text are larger is a label. */
 export const TOOL_BODY_INLINE_BYTES = 1024;

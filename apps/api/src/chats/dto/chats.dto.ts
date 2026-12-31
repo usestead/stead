@@ -40,7 +40,7 @@ import {
   type SendableDeliveryMode,
 } from './chat-deliveries.dto';
 import { withoutRetainedMedia } from '../retained-media-egress';
-import { toHistoryParts } from '../history-part-label';
+import { toHistoryParts } from '../messages/history-part-label';
 import { withoutProviderMetadata } from '../provider-metadata-egress';
 import {
   ChatWorkspaceResponse,
