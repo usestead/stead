@@ -76,7 +76,8 @@ MUST be enqueued in that transaction.
 ### Requirement: One update cannot block the bot
 
 Stead MUST NOT wait for an answer of the bot before it handles the next update. When an update fails three
-times while the datastore works, Stead MUST log the kind of the failure and MUST move past the update.
+times while the datastore works, Stead MUST log the kind of the failure and MUST move past the update. The
+bot MUST then tell a linked owner that the message was not accepted.
 
 #### Scenario: An update that Stead refuses
 
@@ -91,14 +92,14 @@ times while the datastore works, Stead MUST log the kind of the failure and MUST
 #### Scenario: An update that always fails
 
 - **WHEN** the handling of an update fails three times
-- **THEN** the updates after it are handled
+- **THEN** the updates after it are handled, and the bot says that this message was not accepted
 
 ### Requirement: The owner links their Telegram account
 
 An owner MUST start the link in Stead. Stead MUST give the owner a `t.me` link with a random code. The
 code MUST expire after 10 minutes, MUST work one time, and MUST be stored as a hash. A new code MUST
-replace the last one. The bot MUST confirm the link with the email address of the Stead account and the
-command `/unlink`.
+replace the last one. The bot MUST confirm the link with the email address of the Stead account, or its
+name without one, and the command `/unlink`.
 
 #### Scenario: The owner opens the link
 
@@ -145,7 +146,7 @@ ignore each update that does not come from a private chat.
 ### Requirement: A text message is an owner send
 
 A text message from a linked account MUST be an owner send in the current Chat of the link. With a live
-Run, it MUST be a steer. Without a current Chat, or when that Chat is archived or deleted, the message
+Run, it MUST be a steer, unless that Run has more authority than the send. Without a current Chat, or when that Chat is archived or deleted, the message
 MUST start a new Chat, which becomes the current one.
 
 #### Scenario: The first message
@@ -166,8 +167,8 @@ MUST start a new Chat, which becomes the current one.
 ### Requirement: The bot has three commands
 
 `/start` MUST handle a link. `/new` MUST clear the current Chat, and text after it MUST be the first
-message of a new Chat. `/unlink` MUST remove the link. For each other command of a linked account, the bot
-MUST name these three, and Stead MUST store nothing.
+message of a new Chat. `/unlink` MUST remove the link. For `/compact`, `/rename`, and a message that is
+only an unknown command, the bot MUST name these three, and Stead MUST store nothing.
 
 #### Scenario: The owner asks for a new Chat
 
@@ -183,6 +184,11 @@ MUST name these three, and Stead MUST store nothing.
 
 - **WHEN** a linked owner sends `/compact`
 - **THEN** the bot names its commands, and the Chat does not change
+
+#### Scenario: A message that starts with a path
+
+- **WHEN** a linked owner sends `/home/leo/app does not start`
+- **THEN** the text is an owner send
 
 #### Scenario: The account removes the link
 
@@ -219,14 +225,15 @@ queue item, and the bot MUST say that it waits.
 
 ### Requirement: The replies of a Run return to Telegram
 
-When a turn Run ends `completed`, the bot MUST send each reply of that Run that has visible text, in
-order. This rule MUST hold only while the newest owner send of that Chat came from Telegram. It MUST also
-hold for a Run that a background job, a monitor, or a Chat-to-Chat message started.
+When a Run ends `completed`, the bot MUST send the visible text of its final reply. Before it, the bot
+MUST send each earlier reply of that Run that is complete and ends with text, in order. This rule MUST
+hold only while the newest owner send of that Chat came from Telegram. It MUST also hold for a Run that a
+background job, a monitor, or a Chat-to-Chat message started.
 
 #### Scenario: A reply
 
 - **WHEN** the Run of a Telegram message ends `completed`
-- **THEN** the owner gets its reply in Telegram
+- **THEN** the owner gets its reply in Telegram, also when that message started the Chat
 
 #### Scenario: A steer from Telegram
 
@@ -237,6 +244,16 @@ hold for a Run that a background job, a monitor, or a Chat-to-Chat message start
 
 - **WHEN** the owner sends a second question while the Run writes the answer to the first
 - **THEN** both answers arrive, in order
+
+#### Scenario: A steer between two steps
+
+- **WHEN** a steer closes a reply that ends with a tool call, and the Run then gives its final reply
+- **THEN** only the final reply arrives
+
+#### Scenario: A failover during the answer
+
+- **WHEN** a model request fails in the middle of the answer, and another model answers
+- **THEN** only the complete answer arrives
 
 #### Scenario: A background job ends later
 
@@ -266,8 +283,9 @@ hold the error. For a `cancelled` Run and for a compaction Run, the bot MUST sen
 ### Requirement: A long reply is divided
 
 Text above 4,096 UTF-16 units MUST arrive as several messages in order. For one Run, the bot MUST send at
-most five, and the last one MUST say that the rest is in Stead. When Telegram limits the rate, the bot
-MUST wait at least the time that Telegram names. A failure MUST repeat at most the part that failed.
+most five. Above that, it MUST leave out earlier replies first. When it cuts the final reply, the last
+message MUST say that the rest is in Stead. When Telegram limits the rate, the bot MUST wait at least the
+time that Telegram names. A failure or a crash MUST repeat at most one part.
 
 #### Scenario: A reply of 6,000 characters
 
@@ -278,6 +296,11 @@ MUST wait at least the time that Telegram names. A failure MUST repeat at most t
 
 - **WHEN** the third part of a reply gets a rate limit
 - **THEN** the third part is sent after the wait, and the first two are not sent again
+
+#### Scenario: A process stops between two parts
+
+- **WHEN** a process stops after it sent a part and enqueued the next one
+- **THEN** that part can arrive two times, and each later part arrives one time
 
 ### Requirement: The owner sees and removes the link
 
