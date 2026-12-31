@@ -67,6 +67,8 @@ describe('ChatReadRepository date queries', () => {
 
     expect(count.sql).toContain('c.owner_user_id = $1');
 
+    expect(count.sql).toContain('c.spawned_by_chat_id IS NULL');
+
     expect(count.sql).toContain(
       "current_setting('app.current_user_id', true) = $2",
     );
