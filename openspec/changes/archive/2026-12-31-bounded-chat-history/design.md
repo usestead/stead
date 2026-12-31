@@ -34,14 +34,14 @@ is 948 B at p50 and 2.3 kB at most.
 
 Read in source at the named commit; nothing was run.
 
-| Product                                                             | Page                                              | Tool bodies                                          |
-| ------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------- |
-| [OpenClaw](../../../docs/research/harnesses/openclaw.md) `e3e3448b` | whole messages, 512 KiB; its web asks for 256 KiB | cut previews; `chat.message.get` returns the message |
-| [OMP](../../../docs/research/harnesses/oh-my-pi.md) `ec0a1a52`      | whole messages, 768 KiB                           | none found                                           |
-| [bb](../../../docs/research/harnesses/bb.md) `55819e96`             | rows inside a turn, 4 MiB                         | output deferred over 1,000 characters                |
-| [T3 Code](../../../docs/research/harnesses/t3-code.md) `0bee2e3f`   | items inside a turn, 1 MiB                        | output omitted, input summarized, one item read      |
-| [Codex](../../../docs/research/harnesses/codex-cli.md) `cfbdbdcc`   | items inside a turn, 25 by count                  | output deferred on request, one item read            |
-| [Paseo](../../../docs/research/harnesses/paseo.md) `355ff467`       | rows inside a turn, 512 KiB                       | cut to 64 KiB, no full read found                    |
+| Product                                                                | Page                                              | Tool bodies                                          |
+| ---------------------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------- |
+| [OpenClaw](../../../../docs/research/harnesses/openclaw.md) `e3e3448b` | whole messages, 512 KiB; its web asks for 256 KiB | cut previews; `chat.message.get` returns the message |
+| [OMP](../../../../docs/research/harnesses/oh-my-pi.md) `ec0a1a52`      | whole messages, 768 KiB                           | none found                                           |
+| [bb](../../../../docs/research/harnesses/bb.md) `55819e96`             | rows inside a turn, 4 MiB                         | output deferred over 1,000 characters                |
+| [T3 Code](../../../../docs/research/harnesses/t3-code.md) `0bee2e3f`   | items inside a turn, 1 MiB                        | output omitted, input summarized, one item read      |
+| [Codex](../../../../docs/research/harnesses/codex-cli.md) `cfbdbdcc`   | items inside a turn, 25 by count                  | output deferred on request, one item read            |
+| [Paseo](../../../../docs/research/harnesses/paseo.md) `355ff467`       | rows inside a turn, 512 KiB                       | cut to 64 KiB, no full read found                    |
 
 This design takes OpenClaw's page of whole messages and 256 KiB, and the explicit
 "deferred" flag with one item read of T3 Code, bb, and Codex. It rejects OpenClaw's
