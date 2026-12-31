@@ -244,3 +244,12 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 1.25rem;
 }
+
+/*
+ * Streamdown defers each off-screen code block and gives it a height of 200px. A
+ * block above the reader takes its real height when it nears the screen, which
+ * moves the text being read by the difference: hundreds of pixels for a long one.
+ */
+[data-streamdown="code-block"] {
+  content-visibility: visible !important;
+}

@@ -28,7 +28,7 @@ import { toast } from "@workspace/ui/components/sonner";
 import { StopCircleIcon } from "lucide-react";
 
 import { cancelRun } from "@/lib/services/chat/runs";
-import { ChatLoadOlder } from "./chat-load-older";
+import { ChatLoadOlder, type OlderHistory } from "./chat-load-older";
 import { CompactionBoundary } from "./compaction-boundary";
 import { ChatMessageRow } from "./chat-message-row";
 import { messageBoundaries } from "./message-boundaries";
@@ -439,9 +439,7 @@ type ChatTranscriptProps = {
   displayMessages: Array<UIMessage>;
   compaction: Compaction | null;
   compactionIndex: number;
-  hasOlderMessages: boolean;
-  isLoadingOlderMessages: boolean;
-  onLoadOlderMessages: () => void;
+  olderHistory: OlderHistory;
   availableModels: ReadonlyArray<AvailableModel>;
   roles: ReadonlyArray<ModelRoleResponse>;
   status: ChatStatus;
@@ -487,19 +485,13 @@ function TranscriptFailure(props: ChatTranscriptProps) {
  *  and a send/stream error. Split out of `ChatTranscript` as its own
  *  self-contained region — reuses its parent's full prop set. */
 function ChatTranscriptBody(props: ChatTranscriptProps) {
-  const {
-    displayMessages,
-    hasOlderMessages,
-    isLoadingOlderMessages,
-    onLoadOlderMessages,
-  } = props;
+  const { displayMessages, olderHistory, status } = props;
 
   return (
     <>
       <ChatLoadOlder
-        hasOlder={hasOlderMessages}
-        isLoading={isLoadingOlderMessages}
-        onLoadOlder={onLoadOlderMessages}
+        history={olderHistory}
+        streaming={status === "submitted" || status === "streaming"}
         oldestMessageKey={messageRenderKeys(displayMessages)[0] ?? null}
       />
       <ChatTranscriptMessages {...props} />

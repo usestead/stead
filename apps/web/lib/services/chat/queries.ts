@@ -200,21 +200,18 @@ const fetchChatMessagesPage = async ({
 
 /**
  * The `beforeSeq` cursor for the page after `lastPage`, or `undefined` when
- * the walk is done. Mirrors the guards the old eager walk had
- * (paginate-messages.ts): a short page means the chat start was reached, and
- * a non-advancing cursor (a server that ignored `beforeSeq`) must stop the
- * walk — under the scroll-driven loader it would otherwise refetch the same
- * page forever. `seq` starts at 1, so a page whose oldest row is seq 1
- * already holds the chat's first message.
+ * no older message exists. A non-advancing cursor (a server that ignored
+ * `beforeSeq`) must stop the walk too: under the scroll-driven loader it would
+ * otherwise refetch the same page forever.
  */
 export function olderPageParam(
-  lastPage: { messages: Array<{ seq: number }> },
+  lastPage: { messages: Array<{ seq: number }>; hasOlder: boolean },
   lastPageParam: ChatMessagesPageParam,
 ): number | undefined {
-  if (lastPage.messages.length < CHAT_WINDOW_SIZE) return undefined;
+  if (!lastPage.hasOlder) return undefined;
   const cursor = lastPage.messages[0]?.seq;
 
-  if (cursor === undefined || cursor <= 1) return undefined;
+  if (cursor === undefined) return undefined;
 
   if (lastPageParam !== null && cursor >= lastPageParam) return undefined;
 
@@ -336,7 +333,7 @@ export function chatMessagesQueryOptions(
 
 /**
  * Windowed chat history (#187): the initial fetch is ONE page (the newest
- * `CHAT_WINDOW_SIZE` messages) instead of the old eager 20-page walk,
+ * messages, at most `CHAT_WINDOW_SIZE` and about 256 KiB) instead of the old eager 20-page walk,
  * and `fetchNextPage` loads strictly-older pages on demand as the reader
  * scrolls toward the top. Invalidation (after a completed turn) refetches
  * only the pages already loaded, re-deriving each cursor from the fresh

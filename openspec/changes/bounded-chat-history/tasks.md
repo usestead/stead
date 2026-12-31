@@ -44,14 +44,14 @@ estimates.
 
 ## 2. `bounded-chat-history/page-budget` (closes #2511 and #2455)
 
-- [ ] 2.1 Read rows in batches, end the page at the budget, and return `hasOlder` (D3); verify in integration tests the scenarios of "A history page is bounded by bytes" and "The history states whether older messages exist", and a `targetSeq` page.
-- [ ] 2.2 Add a property test: for random message sizes, a walk over `beforeSeq` returns each message one time, in order, and ends with `hasOlder: false`.
-- [ ] 2.3 Use `hasOlder` in the web query, the server prefetch, and the hydration seed; verify that a short page is not the start of the Chat.
-- [ ] 2.4 Make the three changes of D7; verify with one story for each scenario of "A page that fits the screen can load older messages", and one in which a load that adds nothing is followed by the next load.
-- [ ] 2.5 Add the answered message to a page that a reply ends (D4); verify in integration tests each case of "A page does not separate a reply from its message", with `limit: 1`, where the page has only the reply, and with a story that Regenerate sends the correct message id. Add an adoption test: a finished reply over the budget keeps the loaded older rows, and its user message stays above it.
-- [ ] 2.6 Walk every page in the export (D6); verify 30 pages, and that a failed read reports a failure and saves no file. Verify that a public share of two pages still shows both.
-- [ ] 2.7 Regenerate the client, amend the changeset, and run the focused E2E `history-pagination.spec.ts` with one Chat whose first page ends by bytes.
-- [ ] 2.8 Measure the first page again on the same installation, read-only, and record it in the PR.
+- [x] 2.1 Read rows in batches, end the page at the budget, and return `hasOlder` (D3); verify in integration tests the scenarios of "A history page is bounded by bytes" and "The history states whether older messages exist", and a `targetSeq` page.
+- [x] 2.2 Add a property test: for random message sizes, a walk over `beforeSeq` returns each message one time, in order, and ends with `hasOlder: false`.
+- [x] 2.3 Use `hasOlder` in the web query, the server prefetch, and the hydration seed; verify that a short page is not the start of the Chat.
+- [x] 2.4 Make the three changes of D7; verify with one story for each scenario of "A page that fits the screen can load older messages", and one in which a load that adds nothing is followed by the next load.
+- [x] 2.5 Add the answered message to a page that a reply ends (D4); verify in integration tests each case of "A page does not separate a reply from its message", and with `limit: 1`, where the page has only the reply. The page then holds the row that the existing Regenerate stories and E2E use. Add an adoption test: a finished reply over the budget keeps the loaded older rows, and its user message stays above it.
+- [x] 2.6 Walk every page in the export (D6); verify 30 pages, and that a failed read reports a failure and saves no file. Verify that a public share of two pages still shows both.
+- [x] 2.7 Regenerate the client, amend the changeset, and run the focused E2E `history-pagination.spec.ts` with one Chat whose first page ends by bytes.
+- [x] 2.8 Measure the first page again on the same installation, read-only, and record it in the PR.
 
 ## 3. `bounded-chat-history/finalize`
 

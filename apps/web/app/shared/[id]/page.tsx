@@ -34,24 +34,21 @@ async function fetchAllSharedMessages(
   let title: string | null = null;
 
   const messages = await paginateAllMessages<SharedChatMessage>(
-    (beforeSeq) => {
+    async (beforeSeq) => {
       const options: Parameters<typeof fetchSharedChat>[1] = {
         limit: CHAT_HISTORY_PAGE_SIZE,
       };
 
       if (beforeSeq !== undefined) options.beforeSeq = beforeSeq;
+      const page = await fetchSharedChat(id, options);
+      title = page.title;
 
-      return fetchSharedChat(id, options).then((page) => {
-        title = page.title;
-
-        return page;
-      });
+      return {
+        messages: page.messages,
+        // A share's page ends by count alone, so a short one is the last.
+        hasOlder: page.messages.length === CHAT_HISTORY_PAGE_SIZE,
+      };
     },
-    // Uncapped walk: faithfulness is the invariant for a share (see the
-    // api-side removal of the message cap) — per-request cost is already
-    // bounded by the page size, so the OWNER page's 20-page safety valve
-    // must not silently truncate the shared conversation on top of that.
-    Infinity,
   );
 
   return { title, messages };
