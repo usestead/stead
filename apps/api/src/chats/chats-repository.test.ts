@@ -117,6 +117,20 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
     },
   );
 
+  it.each([
+    [{}, false],
+    [{ subagents: 'with' as const }, true],
+  ])('findByOwner lists subagents only when asked: %j', async (filter, all) => {
+    const { db, queries } = makeMockDb();
+    await new ChatsRepository(db)
+      .findByOwner(ownerUserId, filter)
+      .catch(() => null);
+
+    expect(querySqlContains(queries, '"spawned_by_chat_id" is null')).toBe(
+      !all,
+    );
+  });
+
   it('findByOwner applies the caller cap and filters polymorphic pins to chats', async () => {
     const { db, queries } = makeMockDb();
     await new ChatsRepository(db)

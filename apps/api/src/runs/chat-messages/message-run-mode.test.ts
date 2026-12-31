@@ -1,5 +1,7 @@
+import { type Table } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 
+import { runs } from '../../db/schema';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
 import { asDouble } from '../../testing/support';
@@ -95,8 +97,9 @@ describe('latestOwnerMode', () => {
     ['none for another Chat', [], [{ mode: null }], undefined],
     ['none for a Chat that is gone', [], [], undefined],
   ])('answers %s', async (_name, selected, spawned, expected) => {
-    const answers = [selected, spawned];
-    const db = asDouble<Db>({ select: () => queryOf(answers.shift() ?? []) });
+    const db = asDouble<Db>({
+      select: () => queryOf((table) => (table === runs ? selected : spawned)),
+    });
 
     expect(
       await latestOwnerMode(db, { chatId: 'chat-1', ownerUserId: 'owner-1' }),
@@ -104,12 +107,18 @@ describe('latestOwnerMode', () => {
   });
 });
 
-/** A query whose rows are `rows`, however it is built. */
-function queryOf(rows: Array<object>) {
+/** A query whose rows depend on its table alone. */
+function queryOf(rowsOf: (table: Table) => Array<object>) {
+  let rows: Array<object> = [];
+
   const steps = {
-    from: () => steps,
+    from: (table: Table) => {
+      rows = rowsOf(table);
+
+      return steps;
+    },
+    innerJoin: () => steps,
     where: () => Object.assign(Promise.resolve(rows), steps),
-    leftJoin: () => steps,
     orderBy: () => steps,
     limit: () => Promise.resolve(rows),
   };
