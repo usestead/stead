@@ -15,8 +15,8 @@ research covers has them. Leo named personal assistant bots as a focus on 2026-1
 - At each time Stead starts a Run in that Chat, and the model gets the instruction as a context item. The
   reply is an ordinary reply of the Chat.
 - A schedule waits while a Run is live. After downtime it fires one time.
-- A scheduled Run takes the lower of `default` and the mode that the owner last accepted in that Chat. It
-  has the new Run origin `schedule`, with its own column in the failover matrix.
+- A scheduled Run takes the lower of `default` and the mode that the owner last accepted in that Chat. It has the new Run origin `schedule`, with its own column in the failover matrix. It uses no owner
+  Credential, and it starts no Run in another Chat and no monitor.
 - The owner sees the schedules of a Chat in Session details, and all of them in Settings. There the owner
   pauses, resumes, and deletes them.
 
@@ -46,13 +46,15 @@ research covers has them. Leo named personal assistant bots as a focus on 2026-1
 ### Modified Capabilities
 
 - `model-failover`: the Run origin `schedule`, and its column in the matrix.
-- `context-injection`: the producer `schedule` in the author-time order.
+- `context-injection`: the producer `schedule` in the author-time order, and what the packaged prompt says
+  about it.
 - `chat-messaging`: a scheduled Run is on a new write chain.
 
 ## Impact
 
-- `apps/api`: one table with forced RLS, one value of the `run_origin` enum, one queue, two tools with
-  their descriptions, one packaged context item, and four owner routes. `cron-parser` becomes a direct
+- `apps/api`: one table with forced RLS, one value of the `run_origin` enum, one
+  discovery function, one cron queue, two tools with their descriptions, one packaged context item, one
+  exception in the packaged prompt, and four owner routes. An operator runs `db:provision-rls` again. `cron-parser` becomes a direct
   dependency. The clients are regenerated.
 - `apps/web`: a section in Session details, a page in Settings, and the row of a scheduled turn.
 - Documentation: tool reference pages, an operator page, the threat model, the glossary, and SPEC.

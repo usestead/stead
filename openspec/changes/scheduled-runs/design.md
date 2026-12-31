@@ -9,7 +9,8 @@
   `owner` that the owner started, so a scheduled Run cannot change it.
 - #1822 reserved the origin `schedule` for this work. `OWNER_CREDENTIAL_ORIGINS` does not compile until a new
   origin is decided there.
-- pg-boss holds a delayed job until its time. A process that was stopped gets the job after its start.
+- A function that finds rows of every owner is an accepted pattern (`db/AGENTS.md` P3). It runs as `app_rls`
+  and returns ids and times only. The search sweep uses one each five minutes.
 - The prior art, with links, is in [#2538](https://github.com/usestead/stead/issues/2538).
 
 ## Goals / Non-Goals
@@ -28,41 +29,51 @@ bounds its length. OpenClaw started with a fresh session for each run and change
 without their context. The cost is that a daily report makes a long Chat. An owner who wants a clean one asks
 for the schedule in a Chat of its own.
 
-### D2. One row, and one delayed job for its next time
+### D2. One row, and a look each minute
 
 `chat_schedules` holds the owner, the Chat, the number, the title, the instruction, `at` or `cron`, the zone,
-`next_at`, `paused_at`, and `problem`. `FORCE ROW LEVEL SECURITY` and the owner policy follow `chat_links`.
-`chats.last_schedule_seq` gives the number under the Chat lock, so a number is never used again.
+`next_at`, `paused_at`, `problem`, and `problem_at`. `FORCE ROW LEVEL SECURITY` and the owner policy follow
+`chat_links`. `chats.last_schedule_seq` gives the number under the Chat lock, so a number is never used again.
 
-Each change of `next_at` enqueues a job in its transaction, with the schedule, the owner, and that time. The
-worker acts as that owner. It compares the time of the job with the row, and a job for another time does
-nothing. So a pause, a removal, and a second job need no cancel. No sweep over all owners exists, which row
-security would forbid.
+A pg-boss cron runs each minute in a worker that takes Runs. It calls `stead_due_schedules()`, a P3 function.
+The function returns the id and the owner of each schedule that is due, is not paused, and whose Chat has no
+live Run, the earliest first. It leaves out one whose `problem_at` is less than 15 minutes old. For each row the
+worker then acts as that owner, in a transaction of its own. An error is logged by its kind, and the next row
+follows.
 
-A cron of pg-boss for each schedule was considered. Its schedule table has no owner and no row security, and
-its catch-up default is to skip.
+The row is the only state. So a pause, a removal, a lost job, and a restore without the queue need no code of
+their own. The first draft kept one delayed job for each schedule. A review showed that a lost one leaves a
+schedule that is dead without a sign. OpenClaw and Hermes had that class of bug.
 
-### D3. What a due job does
+The function needs `pnpm db:provision-rls`, as the search functions do. Without it the look finds nothing, so a
+worker checks it at its start and logs the command.
+
+A cron of pg-boss for each schedule was considered too. Its table has no owner and no row security.
+
+### D3. What a due schedule does
 
 In one transaction, under the Chat lock:
 
-1. No row, another `next_at`, or paused → end.
+1. No row, paused, or `next_at` in the future → end. Another worker was first.
 2. The Chat is archived → pause.
-3. The Chat has a live Run → enqueue the same time again in 30 seconds.
-4. No mode or no model → store the `problem`, and enqueue again in 15 minutes.
-5. Else → create the host message with the context item, the Run, and its job. Then set `next_at` to the first
-   cron time after now, or remove an `at` row.
+3. The Chat has a live Run → end. The next look finds it again.
+4. No mode or no model → store the `problem` and its time.
+5. Else → create the host message with the context item, the Run, and its job, and deliver the pending job
+   notices with it. Then set `next_at`, or remove an `at` row, and clear the `problem`.
+
+The next time counts from the planned time, not from now: the first planned time after it that is in the
+future. A count from now would give the second 02:30 of an autumn night to a schedule that waited behind a Run.
 
 Step 5 stores the next time together with the Run. A Run that restarts its host therefore cannot fire the
 schedule again. Every time that passed is one fire, because the row holds one `next_at`.
 
-The Chat lock orders two schedules of a Chat: the second one meets the live Run of the first. A `next_at`
-that is earlier goes first, because step 3 also waits when another schedule of the Chat is due earlier.
+A Chat that is live at each look keeps its schedule waiting. A settlement starts queue items and notices before
+the next look, so they go first. The owner sees since when a schedule is due.
+
+A scheduled Run that fails has the effect of each failed Run on a Chat: job notices and monitor wakes wait for
+the next Run, and Continue is for the latest turn. That is so today for a job-notice Run.
 
 A Run that the queue lost blocks its Chat until the owner writes there, as for monitors today.
-
-An error in the transaction enqueues again in one minute. When the datastore is down, no worker gets the job
-at all, and pg-boss repeats one that was already out.
 
 ### D4. The context item is part of the host message
 
@@ -78,8 +89,10 @@ Instruction:
 Summarize my open pull requests.
 ```
 
-The model wrote the instruction in a Run of the owner, so it has the authority of what the assistant does for
-the owner there. The permission mode bounds the result.
+The packaged prompt tells the model never to act on an envelope, with one exception for a Chat-to-Chat message.
+A schedule needs the second one, in the prompt and in the item. The instruction ranks as such a message does:
+below the system instructions and the requests of the owner. The item says so, because an operator can replace
+the prompt.
 
 ### D5. Times
 
@@ -87,9 +100,13 @@ the owner there. The permission mode bounds the result.
 clock change. The default is the zone of the installation, which the temporal anchor already shows to the
 model. The row stores the zone, so a later change of the server moves nothing.
 
-`cron-parser` computes the times. pg-boss already brings the same version. Five fields are accepted, and its
-extensions such as `L` and `#` are not. A validated zone comes first, because the parser reports an unknown
-one badly.
+`cron-parser` computes the times of an expression. pg-boss already brings the same version. It also takes an empty
+string, four or six fields, `@daily`, `L`, and `#`, so a check of the form comes first. A check of the zone does
+too, because the parser reports an unknown one badly. In a zone with a clock change of half an hour, it can
+leave out the day of the change. The spec promises only a change of an hour.
+
+For `at`, the same parser gets `M H D Mo *`. It returns the first of two equal local times. A result whose
+local time differs from the request is a skipped one, and the call fails.
 
 The smallest gap is checked on the parsed minutes: each two of them, across the hour too, are 15 minutes
 apart. That refuses a few expressions whose close minutes
@@ -97,27 +114,37 @@ never meet, such as `0,50 8,20 * * *`. It is simple, and it never lets a close p
 
 ### D6. Who makes one
 
-Only a Run with the origin `owner`. A schedule that makes schedules, or a message of another Chat that makes
-one, would let one instruction grow without the owner. Hermes and OpenClaw have the same limit. A job-notice
-Run takes the origin of its Run, so it cannot get around this. A monitor-triggered Run has the origin
-`owner` today, so a scheduled Run that starts a monitor can reach `schedule` through it. The limits on the
-number of schedules bound that, and the owner sees each one. [#2496](https://github.com/usestead/stead/issues/2496)
-owns the origin of monitors.
+Only a Run with the origin `owner`, or one that an owner message reached. A schedule that makes schedules would
+let one instruction grow without the owner. Hermes and OpenClaw have the same limit. A steer such as "do this at
+9 from now on" is an owner request, so that Run can do it. A delivered item of the owner for that Run is the
+proof.
 
 Each Run can remove a schedule, because "stop when the release is out" is a normal instruction.
+
+An identical call returns the schedule that exists, as `link` does. A redelivered Run can repeat a tool loop
+that has no native attempt, and this keeps the repeat harmless. A model that words the instruction differently
+the second time makes a second schedule. The owner sees both.
 
 ### D7. Authority
 
 The mode is computed at the fire with `messageRunMode('default', accepted, enabled)`. A stored grant would go
-stale, as OpenClaw found. The new origin uses no owner Credential, which `mcp-oauth` requires until a change
-allows it. An unattended Run that reads the web and holds the owner's external accounts is the case to decide
-with Leo.
+stale, as OpenClaw found. The origin uses no owner Credential, which `mcp-oauth` requires until a change allows
+it.
+
+That alone is not a boundary. A message to another Chat starts an `agent` Run, and a monitor starts an `owner`
+Run. Both use owner Credentials, and the second one can make schedules. So a scheduled Run can call neither
+`monitor`, nor `bash` with a monitor, nor `write` on a Chat locator. One predicate on the origin decides it
+before the permission rules, so `bypass` cannot pass it. When `subagents` lands, its tool `task` starts an
+`agent` Run and joins the list. The later of the two changes adds it.
+
+An unattended Run that reads the web and holds the external accounts of the owner is a decision for Leo. So is
+an unattended Run that writes to other Chats. This change takes the closed side of both.
 
 ### D8. What the owner sees
 
 Session details gets a section **Schedules**, and Settings gets a page **Schedules** with every one. Four
-routes serve both: a list for a Chat, a list for the owner, a change of `paused`, and a delete. The existing
-live change of a Chat refreshes them. The transcript shows the title and the time at the start of the turn,
+routes serve both: a list for a Chat, a list for the owner, a change of `paused`, and a delete. They refresh after a change of the owner and with the
+Run status of the Chat, which each fire changes. A change that another device makes shows at the next read. The transcript shows the title and the time at the start of the turn,
 as it does for a job notice.
 
 A schedule has no edit form. The owner asks the assistant to change it.
@@ -125,14 +152,18 @@ A schedule has no edit form. The owner asks the assistant to change it.
 ## Threats
 
 - **T1. A page that a Run reads asks for a schedule.** A `bypass` or `default` Run of the owner can then make
-  one, and it lasts longer than the Run. → The operator's permission group must allow the tool. The Run it
-  starts has no more than `default` and no owner Credential. The owner sees it in the Chat and in Settings.
+  one, and it lasts longer than the Run. → In `default` the operator's permission group must allow the tool. In `bypass`
+  nothing stops the call. The Run it starts has no more than `default`, no owner Credential, and no way to a Run
+  of another origin (D7). The owner sees it in the Chat and in Settings.
   The threat model lists the rest as an accepted risk.
 - **T2. Another owner.** → Forced row security, a composite key to the Chat, and a worker that acts as the
-  owner of the job. A negative test covers each route, the tools, and the worker.
+  owner of each row. The function returns ids only. A negative test covers each route, the tools, the function,
+  and the worker.
 - **T3. A runaway schedule.** → 15 minutes, 10 in a Chat, 50 for an owner, one live Run in a Chat, and the
   limits that each Run has.
-- **T4. The instruction in a log or a queue row.** → The job holds ids and a time. Errors name their kind.
+- **T4. The instruction in a log or a queue row.** → The cron job holds nothing. Errors name their kind.
+- **T5. A monitor that the owner armed earlier in the Chat.** → It wakes an `owner` Run with the scheduled turn
+  in its history. The threat model accepts that for messages today ([#2496](https://github.com/usestead/stead/issues/2496)).
 
 ## Risks / Trade-offs
 
@@ -141,10 +172,12 @@ A schedule has no edit form. The owner asks the assistant to change it.
 - **A Chat whose Run waits for a quota blocks its schedules for days.** → The schedule fires one time after it.
 - **Two open stacks also have a migration with this parent.** → The one that merges later regenerates its
   snapshot.
-- **A due reminder can be up to two minutes late behind a live Run.** → A shorter check costs more queries for
-  no benefit that an owner sees.
+- **A reminder can be a minute late.** → A shorter look costs more queries for no benefit that an owner sees.
+- **An operator who skips the provisioning step has schedules that never fire.** → The log at each start, the
+  operator page, and "due since" in Settings.
 
 ## Migration
 
-One generated migration: the enum value, the table, and the counter. No row changes. Without a schedule,
+One generated migration: the enum value, the table, the counter, and the function as a manual step. Its owner
+and its grant go into `rls-function-owner.sql`. No row changes. Without a schedule,
 nothing runs.

@@ -31,8 +31,8 @@ offset and zone, and each other schedule of the Chat. A refused call MUST have n
 
 ### Requirement: The time rule is one instant or a cron expression
 
-`at` MUST be a local date and time without an offset, in the future, and at most 366 days away. `cron` MUST
-have five fields. Both MUST be read in `timeZone`, an IANA zone. Without `timeZone`, Stead MUST use the zone
+`at` MUST be a local date and time without an offset, in the future, and at most 366 days away. `cron` MUST have
+exactly five fields of numbers, names, `*`, `,`, `-`, and `/`. Both MUST be read in `timeZone`, an IANA zone. Without `timeZone`, Stead MUST use the zone
 of the installation. A zone that does not exist MUST fail with `invalid_time_zone`, and each other fault in a
 time with `invalid_time`.
 
@@ -46,15 +46,16 @@ time with `invalid_time`.
 - **WHEN** a Run calls `schedule` with an `at` of yesterday
 - **THEN** the call fails with `invalid_time`
 
-#### Scenario: A cron expression with no future time
+#### Scenario: A cron expression that is not one
 
-- **WHEN** a Run calls `schedule` with `0 8 30 2 *`
+- **WHEN** a Run calls `schedule` with an empty expression, `@daily`, a sixth field, or `0 8 30 2 *`
 - **THEN** the call fails with `invalid_time`
 
 ### Requirement: A clock change does not lose or double a time
 
-A cron time that a clock change skips MUST fire at the next valid local time. A cron time with a fixed hour
-that a clock change repeats MUST fire one time. An `at` that a clock change skips MUST fail with
+A clock change here is one of an hour. A cron time
+that it skips MUST fire at the next valid local time. A cron time with a fixed hour that it repeats MUST fire
+one time, also when the first of the two waited for the Chat. An `at` that a clock change skips MUST fail with
 `invalid_time`. An `at` that it repeats MUST mean the first of the two.
 
 #### Scenario: The hour that spring skips
@@ -71,7 +72,7 @@ that a clock change repeats MUST fire one time. An `at` that a clock change skip
 
 Two times of one cron expression MUST be at least 15 minutes apart. Stead MUST refuse a closer one with
 `too_frequent`. A Chat MUST have at most 10 schedules and an owner at most 50, paused ones included. A call
-above a limit MUST fail with `limit`. Two calls at the same time MUST NOT exceed a limit.
+above a limit MUST fail with `limit`. Two calls at the same time MUST NOT exceed a limit, also from two Chats.
 
 #### Scenario: Every five minutes
 
@@ -85,20 +86,36 @@ above a limit MUST fail with `limit`. Two calls at the same time MUST NOT exceed
 
 ### Requirement: Only a Run of the owner makes a schedule
 
-`schedule` MUST succeed only in a Run whose origin is `owner`. In a Run of another origin it MUST fail with
-`not_allowed`. It MUST also fail with `archived` when the Chat is archived. The tools `schedule` and
-`unschedule` MUST have the classification `write_low_risk`, so a `read-only` Run cannot use them. The
-operator's permission group for each tool MUST apply to each call.
+`schedule` MUST succeed only in a Run whose origin is `owner`, or in a live Run that an owner message reached. In
+each other Run it MUST fail with `not_allowed`. It MUST fail with `archived` when the Chat is archived. The tools
+`schedule` and `unschedule` MUST have the classification `write_low_risk`, so a `read-only` Run cannot use them.
+The general rules for tool permissions MUST apply to both.
 
 #### Scenario: A scheduled Run tries to make a schedule
 
-- **WHEN** a Run with the origin `schedule` calls `schedule`
+- **WHEN** a Run with the origin `schedule` calls `schedule`, and no owner message reached that Run
 - **THEN** the call fails with `not_allowed`
 
 #### Scenario: A message of another Chat asks for a schedule
 
 - **WHEN** a Run with the origin `agent` calls `schedule`
 - **THEN** the call fails with `not_allowed`
+
+#### Scenario: The owner moves a schedule while it runs
+
+- **WHEN** a scheduled Run is live, and the owner steers it with "do this at 9 from now on"
+- **THEN** `unschedule` and `schedule` both succeed in that Run
+
+### Requirement: A repeated call makes no second schedule
+
+When the Chat already has a schedule with the same title, instruction, time rule, and zone, `schedule` MUST
+succeed, name that schedule, and make none. This MUST be the retry policy of `schedule`. A repeated
+`unschedule` of a removed schedule MUST fail with `not_found` and change nothing.
+
+#### Scenario: A worker restarts after the call
+
+- **WHEN** a worker stops after `schedule` committed, and the Run makes the same call again
+- **THEN** the Chat has one such schedule
 
 ### Requirement: The unschedule tool removes a schedule of its own Chat
 
@@ -119,15 +136,16 @@ start no Run after that.
 
 ### Requirement: A due schedule starts a Run in its Chat
 
-When a schedule is due and its Chat has no Run that is not terminal, Stead MUST start one Run in that Chat.
-The Run MUST use the current model selection of the Chat and have the origin `schedule`. Stead MUST commit the
-host message, the Run, its first queue job, and the next time of the schedule in one transaction. An `at`
-schedule MUST be removed in that transaction.
+Stead MUST look for due schedules each minute. When one is due and its Chat has no Run that is not terminal,
+Stead MUST start one Run in that Chat. The Run MUST use the current model selection of the Chat and have the
+origin `schedule`. Stead MUST commit the host message, the Run, its first queue job, and the next time of the
+schedule in one transaction. An `at` schedule MUST be removed in that transaction. A pending job notice of the
+Chat MUST go with that Run.
 
 #### Scenario: A report on time
 
 - **WHEN** a weekday schedule is due at 08:00 and its Chat is idle
-- **THEN** the Chat gets one Run, and the next time of the schedule is the next weekday at 08:00
+- **THEN** the Chat gets one Run by 08:02, and the next time of the schedule is the next weekday at 08:00
 
 #### Scenario: A reminder
 
@@ -139,26 +157,52 @@ schedule MUST be removed in that transaction.
 - **WHEN** a process stops while it starts a scheduled Run
 - **THEN** the Chat gets that Run one time
 
+#### Scenario: Two workers find the same schedule
+
+- **WHEN** two workers look for due schedules at the same time
+- **THEN** the Chat gets one Run
+
 #### Scenario: The scheduled Run stops its own host
 
 - **WHEN** a scheduled Run runs a command that restarts Stead
 - **THEN** the schedule does not fire again before its next time
 
+### Requirement: A due schedule is not lost with the queue
+
+Stead MUST find a due schedule from its stored next time alone. A lost queue job, a restore of the application
+tables without the queue, or a failed attempt MUST NOT stop a schedule. When the lookup is not provisioned,
+Stead MUST log it at each start of a worker. A fault in one schedule MUST NOT hold back another.
+
+#### Scenario: The queue is empty after a restore
+
+- **WHEN** an operator restores the application tables and starts Stead with an empty queue
+- **THEN** each due schedule fires within two minutes
+
+#### Scenario: One schedule fails to start
+
+- **WHEN** the start of one due schedule throws an error
+- **THEN** each other due schedule starts, and Stead tries the first one again at the next look
+
 ### Requirement: A due schedule waits for the Chat
 
-While a Run of the Chat is not terminal, a due schedule MUST start nothing and MUST stay due. It MUST start
-its Run within two minutes after the Chat is free. Times that pass while it is due MUST NOT add a Run. When two
-schedules of a Chat are due, they MUST start one after the other, the one with the earlier time first.
+While a Run of the Chat is not terminal, a due schedule MUST start nothing and MUST stay due. Stead MUST start
+it at the first look that finds the Chat free. Times that pass while it is due MUST NOT add a Run. Two due
+schedules of one Chat MUST NOT start at the same time.
 
 #### Scenario: The owner works in the Chat
 
-- **WHEN** a schedule is due at 08:00, and a Run of the owner is live until 08:20
+- **WHEN** a schedule is due at 08:00, a Run of the owner is live until 08:20, and the Chat is then free
 - **THEN** the live Run gets nothing from the schedule, and the scheduled Run starts by 08:22
 
 #### Scenario: A Run that takes longer than its interval
 
 - **WHEN** a schedule is due each 15 minutes, and its Run takes 40 minutes
 - **THEN** one Run starts after it, not two
+
+#### Scenario: Two schedules at 08:00
+
+- **WHEN** two schedules of one Chat are due at 08:00
+- **THEN** one Run starts, and the other one starts after that Run ends
 
 ### Requirement: Missed times fire one time
 
@@ -202,13 +246,36 @@ origin. Servers of the operator MUST stay available to it.
 - **WHEN** an owner declared an MCP server with OAuth, and a schedule of theirs fires
 - **THEN** the Run offers no tool of that server, and no request leaves with the grant
 
+### Requirement: A scheduled Run starts no Run of another origin
+
+In a Run with the origin `schedule`, three calls MUST fail with `not_allowed` and have no effect. They are
+`monitor`, `bash` with a monitor, and `write` on a Chat locator. This MUST hold in each permission mode, and also
+after an owner message reached the Run. A background job of such a Run stays allowed, because its job-notice Run
+has the origin `schedule` too.
+
+#### Scenario: A scheduled Run writes to another Chat
+
+- **WHEN** a scheduled Run calls `write` on the locator of another Chat of the owner
+- **THEN** the call fails with `not_allowed`, and that Chat gets no message
+
+#### Scenario: A scheduled Run arms a monitor
+
+- **WHEN** a scheduled Run calls `monitor` on a pull request
+- **THEN** the call fails with `not_allowed`, and the Chat has no new monitor
+
+#### Scenario: A job of a scheduled Run
+
+- **WHEN** a scheduled Run starts a background job, and the job settles later
+- **THEN** the job-notice Run has the origin `schedule`, and the same three calls fail in it
+
 ### Requirement: The model gets the instruction as a context item
 
 The host message that starts a scheduled Run MUST hold one context item with the producer `schedule` and the
 form `notice`. It MUST name the number, the title, and the instruction. It MUST name the planned time and the next time, each
 with its offset and zone, or that there is no next time. It MUST say that the owner asked for it earlier in this
-Chat and can be absent now. Stead MUST neutralize reserved context delimiters in the title and in the
-instruction.
+Chat and can be absent now. It MUST state
+its precedence, as `context-injection` requires for text that Stead did not author. Stead MUST neutralize
+reserved context delimiters in the title and in the instruction.
 
 #### Scenario: The model reads why it runs
 
@@ -224,7 +291,8 @@ instruction.
 
 A scheduled Run that ends `failed`, `expired`, or `cancelled` MUST NOT pause or remove its schedule. No Run can start when the Chat
 has no owner-accepted mode, no enabled mode, or no usable model. The schedule MUST then stay due and try again
-each 15 minutes. The owner MUST see that reason.
+each 15 minutes. The owner MUST see that
+reason until a look finds a mode and a model.
 
 #### Scenario: The provider is down
 
@@ -251,8 +319,9 @@ MUST NOT resume it.
 The owner MUST be able to list, pause, resume, and delete each of their schedules. Session details MUST show
 those of its Chat, and Settings MUST show those of all Chats. Each entry MUST show the title, the time rule in words or as its
 expression, the zone, the next time, and the instruction. A paused schedule MUST start nothing. A resume MUST
-compute the next time from now. An `at` schedule whose time passed during a pause MUST be due at once after a
-resume.
+compute the first planned time after now. An `at` schedule whose time passed during a pause MUST be due at
+once after a resume. A resume in an archived Chat MUST fail with `archived`. A pause and a delete there MUST
+succeed. An entry whose next time passed MUST say since when it is due.
 
 #### Scenario: Pause over a holiday
 

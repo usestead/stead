@@ -17,13 +17,13 @@ The scenarios of `scheduled-runs` are the acceptance of #2538.
 
 ## 1. `scheduled-runs/core`
 
-- [ ] 1.1 Add the table, the counter, and the origin `schedule` (D2). Decide the origin in the failover matrix and in the Credential map. Verify that `pnpm db:generate` then reports no change and `db:check` passes, and verify each scenario of the `model-failover` delta and of "A scheduled Run uses no owner Credential".
-- [ ] 1.2 Add the time rules over `cron-parser` (D5). Verify each scenario of "The time rule is one instant or a cron expression", "A clock change does not lose or double a time", and the gap of "Schedules have limits" with unit tests in fixed zones. Compare the gap rule with a list of real next times over a year for generated expressions.
-- [ ] 1.3 Add `schedule` and `unschedule` with their descriptions and failures (D6). Verify each scenario of the tool requirements and the two limits, with two calls at the same time.
-- [ ] 1.4 Add the queue and the due job (D3). Verify each scenario of "A due schedule starts a Run in its Chat", "A due schedule waits for the Chat", "Missed times fire one time", "A failure does not stop a schedule", and "An archived Chat pauses its schedules" with integration tests over the real queue and a Run worker.
-- [ ] 1.5 Add the context item (D4) and the ceiling (D7). Verify each scenario of both requirements and of the `context-injection` and `chat-messaging` deltas. Read what the model fixture receives.
-- [ ] 1.6 Prove the isolation of the tools and of the due job between two owners with negative integration tests.
-- [ ] 1.7 Add the threats, the glossary term, the SPEC entry, and the changeset. Verify `pnpm lint:markdown`.
+- [ ] 1.1 Add the table, the counter, and the origin `schedule` (D2). Add `stead_due_schedules()` and its provisioning. Decide the origin in the failover matrix and in the Credential map. Verify that `pnpm db:generate` then reports no change and `db:check` passes, and verify each scenario of the `model-failover` delta and of "A scheduled Run uses no owner Credential".
+- [ ] 1.2 Add the time rules over `cron-parser` (D5). Verify each scenario of "The time rule is one instant or a cron expression", "A clock change does not lose or double a time", and the gap of "Schedules have limits" with unit tests in fixed zones, also for a next time that counts from a planned time in a repeated hour. Compare the gap rule with a list of real next times over a year for generated expressions.
+- [ ] 1.3 Add `schedule` and `unschedule` with their descriptions and failures (D6). Verify each scenario of the tool requirements, of "A repeated call makes no second schedule", and of the two limits, with two calls at the same time from two Chats.
+- [ ] 1.4 Add the look and the fire (D2, D3). Verify each scenario of "A due schedule starts a Run in its Chat", "A due schedule is not lost with the queue", "A due schedule waits for the Chat", "Missed times fire one time", "A failure does not stop a schedule", and "An archived Chat pauses its schedules" with integration tests over the real queue and a Run worker.
+- [ ] 1.5 Add the context item with its exception in the packaged prompt (D4), the ceiling, and the three refusals (D7). Verify each scenario of both requirements and of the `context-injection` and `chat-messaging` deltas. Read what the model fixture receives.
+- [ ] 1.6 Prove the isolation of the tools, the function, and the look between two owners with negative integration tests.
+- [ ] 1.7 Add the threats, the glossary term with the Run origin and failover entries, the SPEC entry, the failover column in `providers/routing.md`, the host trigger in `background-jobs.md`, and the changeset. Verify `pnpm lint:markdown`.
 
 ## 2. `scheduled-runs/surfaces`
 
