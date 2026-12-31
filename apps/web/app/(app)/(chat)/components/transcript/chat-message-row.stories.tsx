@@ -17,7 +17,10 @@ import type {
   ModelRoleResponse,
 } from "@/lib/api/generated/models";
 import { toChatUiMessages } from "@/lib/services/chat/history";
-import { chatMessageItem } from "@/lib/services/chat/context-part-fixtures";
+import {
+  chatMessageItem,
+  scheduleItem,
+} from "@/lib/services/chat/context-part-fixtures";
 import { rawChatMessage } from "@/lib/services/chat/message-fixtures";
 import * as modelQueries from "@/lib/services/models/queries";
 import type {
@@ -2539,6 +2542,38 @@ export const HostChatMessage: Story = {
     );
     await expect(canvas.getAllByRole("button")).toEqual([
       canvas.getByRole("button", { name: /^Message text from/ }),
+    ]);
+  },
+};
+
+/**
+ * A turn that a schedule started has a host row of its own: the notice, and
+ * none of the owner's message actions.
+ *
+ * @summary a due schedule renders as the start of its turn
+ */
+export const HostSchedule: Story = {
+  args: {
+    renderKey: "host-schedule",
+    message: toChatUiMessages({
+      messages: [
+        rawChatMessage({
+          id: "host-schedule",
+          seq: 46,
+          role: "user",
+          host: true,
+          parts: [scheduleItem],
+        }),
+      ],
+    })[0]!,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Schedule:/u)).toHaveTextContent(
+      "Schedule: Pull requests, planned for 2027-01-04 08:00 GMT+1",
+    );
+    // The time opens its other zones; there is no fork and no copy.
+    await expect(canvas.getAllByRole("button")).toEqual([
+      canvas.getByRole("button", { name: "2027-01-04 08:00 GMT+1" }),
     ]);
   },
 };

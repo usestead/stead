@@ -34,6 +34,10 @@ import {
   isCompactionContinuePart,
   type CompactionContinuePart,
 } from "./compaction-continue";
+import {
+  isScheduleNoticePart,
+  type ScheduleNoticePart,
+} from "./schedule-notice";
 
 export type ChatMessageResponse = {
   id: string;
@@ -134,11 +138,12 @@ type RenderableControlPart =
   | InterruptedNoticePart
   | JobNoticePart
   | ChatMessageNoticePart
-  | CompactionContinuePart;
+  | CompactionContinuePart
+  | ScheduleNoticePart;
 
 /** Whether this app renders a server context item on that role: the
  *  model-switch marker, prompt-imports disclosure, regenerate, interrupted,
- *  and job notices, and Chat-to-Chat messages on user messages, and
+ *  job, and schedule notices, and Chat-to-Chat messages on user messages, and
  *  instructions on either role. */
 function isRenderableControlPart(
   role: UIMessage["role"],
@@ -152,7 +157,8 @@ function isRenderableControlPart(
         isInterruptedNoticePart(part) ||
         isJobNoticePart(part) ||
         isChatMessageNoticePart(part) ||
-        isCompactionContinuePart(part)
+        isCompactionContinuePart(part) ||
+        isScheduleNoticePart(part)
     : isInstructionsPart(part);
 }
 
@@ -161,7 +167,8 @@ function isRenderableControlPart(
  * its stored position: exactly the producers this app renders from stored
  * parts. This includes model-switch and prompt-import disclosures staged on a
  * user message, instructions on user or assistant messages, and regenerate,
- * interrupted, and job notices and Chat-to-Chat messages on user messages.
+ * interrupted, job, and schedule notices and Chat-to-Chat messages on user
+ * messages.
  * Every other producer stays invisible, and a part no server message vouches
  * for is dropped.
  *

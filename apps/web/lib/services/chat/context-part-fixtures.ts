@@ -160,3 +160,21 @@ export const withPayload = <Item extends { data: object }>(
   ...item,
   data: { ...item.data, payload },
 });
+
+/** The item of a turn that a schedule started, as the API stores it. */
+export const scheduleItem = {
+  type: "data-context" as const,
+  data: {
+    v: 1 as const,
+    producer: "schedule" as const,
+    form: "notice" as const,
+    runId: "a5dc235e-1de8-4aad-84d8-e0e247b6a135",
+    payload: {
+      number: 2,
+      title: "Pull requests",
+      plannedAt: "2027-01-04T07:00:00.000Z",
+      timeZone: "Europe/Madrid",
+    },
+    text: '<system-reminder producer="schedule" form="notice">model-facing text</system-reminder>',
+  },
+};
