@@ -51,7 +51,9 @@ At start the daemon MUST take over each job whose supervisor is alive. The job s
 it settles with the result of its supervisor. A job that ended while no daemon ran MUST settle with the result that
 its supervisor wrote. A job without a result and without a supervisor MUST settle as `lost`. The cause MUST be
 `machine_rebooted` when the stored boot id differs, and `daemon_restarted` for a job that never had a supervisor.
-Otherwise the daemon MUST report no cause. The output of each of these jobs MUST stay readable. The daemon MUST NOT
+Otherwise the daemon MUST end the process group of the
+command, if its leader is still the process that the supervisor started. It MUST report no cause after the proof
+that the group is empty, and `cancel_unproved` without that proof. The output of each of these jobs MUST stay readable. The daemon MUST NOT
 decide by a process id whether a supervisor is alive.
 
 #### Scenario: A job of a crashed daemon is lost
@@ -77,7 +79,13 @@ decide by a process id whether a supervisor is alive.
 #### Scenario: The supervisor is killed
 
 - **WHEN** the supervisor of a job is killed
-- **THEN** the job is `lost` without a cause, and its partial output is readable
+- **THEN** the process group of the command is empty, the job is `lost` without a cause, and its partial output is
+  readable
+
+#### Scenario: The process id belongs to another process
+
+- **WHEN** the supervisor of a job is killed, and the recorded process id belongs to another process by then
+- **THEN** the daemon kills nothing, and the job is `lost` with the cause `cancel_unproved`
 
 #### Scenario: The Machine restarts
 
