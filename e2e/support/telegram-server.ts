@@ -6,6 +6,7 @@
  * to the bot, and `GET /control/messages?account=<id>` lists what the bot sent.
  */
 
+import { EventEmitter, once } from "node:events";
 import http, { type IncomingMessage } from "node:http";
 
 import {
@@ -24,10 +25,12 @@ type Update = {
 
 const updates: Array<Update> = [];
 const sent: Array<{ account: string; text: string }> = [];
+const arrivals = new EventEmitter();
 let nextUpdateId = Math.floor(Date.now() / 1000);
 
 type Call = {
   offset?: number;
+  timeout?: number;
   chat_id?: string;
   account?: number;
   text?: string;
@@ -54,9 +57,24 @@ function receive({ account = 0, text = "" }: Call): void {
     },
   });
   nextUpdateId += 1;
+  arrivals.emit("update");
 }
 
-/** The result of one Bot API method. An empty poll answers at once. */
+/** Telegram holds an empty poll until an update comes or its time ends. */
+async function getUpdates({ offset = 0, timeout = 0 }: Call) {
+  const kept = updates.filter(({ update_id }) => update_id >= offset);
+  updates.splice(0, updates.length, ...kept);
+
+  if (kept.length === 0) {
+    await once(arrivals, "update", {
+      signal: AbortSignal.timeout(timeout * 1000),
+    }).catch(() => undefined);
+  }
+
+  return [...updates];
+}
+
+/** The result of one Bot API method. */
 function callMethod(method: string, call: Call) {
   if (method === "getMe") return { id: 1, username: TELEGRAM_BOT_USERNAME };
 
@@ -66,13 +84,7 @@ function callMethod(method: string, call: Call) {
     return {};
   }
 
-  const kept = updates.filter(
-    ({ update_id }) => update_id >= (call.offset ?? 0),
-  );
-
-  updates.splice(0, updates.length, ...kept);
-
-  return kept;
+  return getUpdates(call);
 }
 
 async function handle(request: IncomingMessage) {
@@ -96,7 +108,10 @@ async function handle(request: IncomingMessage) {
 
   const method = url.pathname.split("/").at(-1) ?? "";
 
-  return { ok: true, result: callMethod(method, await readCall(request)) };
+  return {
+    ok: true,
+    result: await callMethod(method, await readCall(request)),
+  };
 }
 
 http
