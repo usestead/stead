@@ -65,7 +65,9 @@ Run, check the bounds, insert the child Chat, then call the shipped `sendChatMes
 written message. The new row needs no lock. A refusal, a full write chain, or a crash before commit
 leaves no Chat. The result is recorded in the same transaction. Recovery never spawns twice: a Run
 whose worker stopped after the commit settles `outcome_unknown`, as after any native effect, and the
-answer of the subagent still arrives and starts the next Run.
+answer of the subagent still arrives. It starts the next Run when the source Run ended before it. An
+answer that arrives while the dead Run still counts as live stays pending, because a failed Run starts no
+Run. The next message in that Chat then delivers it, as `chat-messaging` defines.
 
 The child row copies the Project, the Workspace root, executor, and pin of the source Chat. It starts
 with no told state, so its first turn narrates the Workspace as any new Chat does. Its title is the
@@ -96,7 +98,9 @@ the owner's explicit act.
 - **Total.** Each spawn charges the source Run's write chain, so one owner action cannot create an
   unbounded number. The chain is also charged for each answer, and an answer at the limit is dropped
   without a word to the model. A spawn therefore needs a free place for the answer of each live
-  subagent of the Chat too. Other writes on the chain can still take those places.
+  subagent of the Chat too. Other writes on the chain can still take those places. So can a spawn in
+  the moment between the end of a subagent and the job that sends its answer: that subagent counts as
+  live no more, and its answer is not charged yet. Such an answer is dropped at the limit, as any other.
 
 The live count bounds spawns and not writes: a parent can give more work to an idle subagent at the
 limit. A Run that waits on a usage limit counts, since it holds its place until it ends.
@@ -104,8 +108,11 @@ limit. A Run that waits on a usage limit counts, since it holds its place until 
 The lock order is the source Chat, the source Run, and the write chain. A Machine `bash` call takes the
 same two rows in that order, and its transaction has no retry, so a spawn in the same step must not
 hold the Run while it waits for the Chat. A written message takes its source Run, the _recipient_ Chat,
-and the write chain. A write from Chat B to Chat A while A spawns holds only B's Run, so there is no
-cycle.
+and the write chain. A write from Chat B to Chat A while A spawns holds only B's Run, so those two form
+no cycle. Two Chats that each write to the other during a `bash` call of the same step can form one, with
+or without a spawn, and that is so today. Postgres then ends one transaction. A spawn and a written
+message retry theirs. The admission of `bash` does not: its call fails before the command starts, so
+nothing ran.
 
 ### D5. What the subagent is told
 
