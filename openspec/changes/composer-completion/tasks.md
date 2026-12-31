@@ -23,11 +23,14 @@ The scenarios of `composer-completion` are the acceptance of #1671 and #1672, an
 
 ## 2. `composer-completion/composer`
 
-- [ ] 2.1 Add the list and its keys (D1, D5, D7, D8) with the commands (D4). Verify each scenario of the command, key, Escape, order, and screen reader requirements with stories that press real keys.
-- [ ] 2.2 Add the skills (D3), also for a new Chat. Verify each scenario of the skill and plain-text requirements with stories.
-- [ ] 2.3 Insert in one step of the undo history (D6). Verify the undo in a browser, because jsdom has no `execCommand`.
+- [x] 2.1 Add the list and its keys (D1, D5, D7, D8) with the commands (D4). Verify each scenario of the command, key, Escape, order, and screen reader requirements with stories that press real keys.
+- [x] 2.2 Add the skills (D3), also for a new Chat. Verify each scenario of the skill and plain-text requirements with stories.
+- [x] 2.3 Insert in one step of the undo history (D6). Verify the undo in a browser, because jsdom has no `execCommand`.
 - [ ] 2.4 Verify with a browser test that the owner completes a command and a skill, and that the send carries the text of the draft. Record which checks by hand were made: Safari, Firefox, an IME, a phone, a screen reader.
-- [ ] 2.5 Add the reference page and the web part of the changeset. Verify `pnpm lint:markdown`.
+  - `e2e/web/chat/composer-completion.spec.ts` is written and not run yet.
+  - Made in Chromium with keys of the browser: a choice, Ctrl+Z, a redo, Escape, Shift+Tab, and a click on an entry.
+  - Not made: Safari, Firefox, an IME, a phone, and a screen reader. The stories only simulate a composition and a tap.
+- [x] 2.5 Add the reference page and the web part of the changeset. Verify `pnpm lint:markdown`.
 
 ## 3. `composer-completion/finalize`
 

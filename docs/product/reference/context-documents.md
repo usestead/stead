@@ -230,6 +230,23 @@ descriptions only. Package form, invocation controls, and import bounds are in
 [skill locators](locators/skill.md#behavior) and
 [skills](../operator/skills.md).
 
+In the web client, `$` opens a
+[list](chat-commands.md#the-list-in-the-composer) of the skills that the message
+can activate: those of the operator and those of the Chat's Workspace, which the
+list marks. It opens only where the message can activate a skill, so not in
+code, after a backslash, or for an amount such as `$5`. The client reads the
+skills at the first `$` and again after a minute, after an error, or in another
+Workspace.
+
+The list says when skills are missing: while it loads, after an error, when a
+source could not be read, and for a new Chat with a chosen working directory.
+The skills of that Workspace show after the first message. A missing skill can
+have the name you typed. Enter therefore sends the message until you move the
+highlight, and Tab still inserts the entry.
+
+A listed skill can still fail to activate, because the `read` rules decide when
+the Run loads it.
+
 ## What you can check
 
 The transcript shows a chip on the message that carries the item. An
