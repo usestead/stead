@@ -6,6 +6,8 @@
  * it must stay silent.
  */
 
+import type { ComponentProps } from "react";
+
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -13,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
 import { chatQueryKeys, type ChatResponse } from "@/lib/services/chat/queries";
-import type { ChatView } from "@/lib/services/chat/seen";
 import {
   emptyResponse,
   jsonResponse,
@@ -79,20 +80,22 @@ const listed = (queryClient: QueryClient) =>
   queryClient.getQueryData<InfiniteData<Array<ChatResponse>>>(LIST_KEY)
     ?.pages[0]?.[0]?.unseenRun;
 
-function open(
-  view: Partial<Omit<ChatView, "unseenRun">>,
-  unseenRun?: ChatResponse["unseenRun"],
-) {
+type ReportedView = Partial<
+  Omit<ComponentProps<typeof ChatSeenReporter>, "chatId">
+>;
+
+function open(view: ReportedView, unseenRun?: ChatResponse["unseenRun"]) {
   const queryClient = newTestQueryClient();
 
   if (unseenRun !== undefined) seedList(queryClient, unseenRun);
 
-  const element = (next: Partial<Omit<ChatView, "unseenRun">>) => (
+  const element = (next: ReportedView) => (
     <QueryClientProvider client={queryClient}>
       <ChatSeenReporter
         chatId={CHAT}
         latestRun={null}
         messages={[]}
+        mountedAfterTargetSend={false}
         showsNewest
         {...next}
       />
@@ -103,8 +106,7 @@ function open(
 
   return {
     queryClient,
-    update: (next: Partial<Omit<ChatView, "unseenRun">>) =>
-      rerender(element(next)),
+    update: (next: ReportedView) => rerender(element(next)),
   };
 }
 
@@ -133,6 +135,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -256,6 +259,51 @@ describe("ChatSeenReporter", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("stays silent while the newest view stands in for a message address", async () => {
+    // An in-app link to `#msg-N` renders the newest view once before the
+    // message's window replaces it.
+    window.history.replaceState(null, "", "/chat/x#msg-3");
+    open({ latestRun: turn("failed") }, failed);
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports from the newest view that a send at a message address returned to", async () => {
+    window.history.replaceState(null, "", "/chat/x#msg-3");
+    open({ latestRun: turn("failed"), mountedAfterTargetSend: true }, failed);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("reports a turn that failed without a reply before a compaction", async () => {
+    open(
+      {
+        latestRun: { id: OTHER_RUN, kind: "compaction", status: "completed" },
+      },
+      failed,
+    );
+    await waitFor(async () =>
+      expect(await reports()).toEqual([{ runId: RUN }]),
+    );
+  });
+
+  it("clears a mark that a list read from before the report puts back", async () => {
+    let answer = () => {};
+
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(emptyResponse());
+        }),
+    );
+    const { queryClient } = open({ latestRun: turn("failed") }, failed);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    act(() => seedList(queryClient, failed));
+    expect(listed(queryClient)).toEqual(failed);
+    answer();
+    await waitFor(() => expect(listed(queryClient)).toBeNull());
+  });
+
   it("reports the shown Run when no loaded record has the field", async () => {
     open({ latestRun: turn("completed") });
 
@@ -280,5 +328,17 @@ describe("ChatSeenReporter", () => {
     setAttention(false);
     setAttention(true);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("reports the next Run after a failed report", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({}, 500)));
+    const { queryClient, update } = open({ latestRun: turn("failed") }, failed);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    update({ latestRun: turn("completed", OTHER_RUN) });
+    act(() => seedList(queryClient, { id: OTHER_RUN, outcome: "completed" }));
+    await waitFor(async () =>
+      expect(await reports()).toEqual([{ runId: RUN }, { runId: OTHER_RUN }]),
+    );
   });
 });

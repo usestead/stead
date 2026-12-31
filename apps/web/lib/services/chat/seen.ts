@@ -38,8 +38,9 @@ const OUTCOME_STATUSES: ReadonlySet<ChatLatestRunResponse["status"]> = new Set([
 
 /**
  * The Run whose end this view shows and the owner has not seen, or null. The
- * history's latest Run can be a compaction that followed the turn, and a Run
- * that failed before its first output has no reply, so either proves the view.
+ * newest window shows how the latest turn ended when the history's latest Run
+ * is that turn, or a compaction that followed it. A window at a message address
+ * shows it only when it holds a reply of the Run.
  */
 export function shownUnseenRunId(view: ChatView): string | null {
   const { unseenRun, latestRun, messages, showsNewest } = view;
@@ -55,7 +56,8 @@ export function shownUnseenRunId(view: ChatView): string | null {
 
   if (runId === null) return null;
 
-  if (showsNewest && endedTurn === runId) return runId;
+  if (showsNewest && (endedTurn === runId || latestRun?.kind === "compaction"))
+    return runId;
 
   const showsReply = messages.some(
     (message) =>
@@ -120,8 +122,13 @@ export async function acknowledgeRun(
       undefined,
       createAuthenticatedBrowserFetch(globalThis.fetch),
     );
-    // A list read that began before the report can have put the mark back.
+    // A list read that began before the report can have put the mark back, or
+    // can still do so when it answers, so one in flight starts again.
     clearUnseenRun(queryClient, chatId, runId);
+    void queryClient.invalidateQueries({
+      queryKey: chatQueryKeys.lists(),
+      predicate: (query) => query.state.fetchStatus === "fetching",
+    });
   } catch {
     void queryClient.invalidateQueries({ queryKey: chatQueryKeys.lists() });
     void queryClient.invalidateQueries({

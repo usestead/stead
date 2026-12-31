@@ -30,6 +30,7 @@ type ChatSessionMainProps = Pick<
 > & {
   markdown: ReturnType<typeof useChatMarkdownReady>;
   chatId: string;
+  mountedAfterTargetSend: boolean;
   hasOlderMessages: boolean;
   isLoadingOlderMessages: boolean;
   onLoadOlderMessages: () => void;
@@ -56,6 +57,7 @@ export function ChatSessionMain(props: ChatSessionMainProps) {
         chatId={chatId}
         latestRun={transcript.latestRun}
         messages={transcript.displayMessages}
+        mountedAfterTargetSend={props.mountedAfterTargetSend}
         showsNewest={targetSeq === null}
       />
       <ChatTranscript

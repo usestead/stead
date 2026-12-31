@@ -128,6 +128,22 @@ export const UnseenFailure: Story = {
 };
 
 /**
+ * The open chat's own page reports its outcome, so its row shows no mark.
+ *
+ * @summary open pinned chat with an unseen outcome (no dot)
+ */
+export const OpenWithUnseenFailure: Story = {
+  args: UnseenFailure.args,
+  parameters: { nextjs: { navigation: { pathname: "/chat/c1" } } },
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByLabelText("Run failed"),
+    ).toBeNull();
+  },
+};
+
+/**
  * A live Run waiting for jobs shows background activity in the pinned rail.
  *
  * @summary pinned chat with a Run awaiting jobs
