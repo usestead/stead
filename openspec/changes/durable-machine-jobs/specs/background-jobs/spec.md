@@ -4,9 +4,8 @@
 
 ### Requirement: Daemon facts determine when a job is lost
 
-A job MUST settle as `lost`, with its outcome unknown, when its daemon reports
-it `lost`, when the daemon does not know the job after the creating attempt
-has ended, or when the daemon instance id changed. The read MUST name the
+A job MUST settle as `lost`, with its outcome unknown, when its daemon reports it `lost`. It MUST also settle so when
+the daemon does not know the job after the creating attempt has ended, or when the daemon instance id changed. The read MUST name the
 cause and tell the model to check the environment. When the daemon reports no cause, the read MUST say that the cause
 is not known. A known start refusal
 MUST remove the unstarted binding and return a known refusal, not a lost job. A restart of the daemon MUST NOT settle a

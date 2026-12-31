@@ -17,7 +17,7 @@ The scenarios of the two deltas are the acceptance of #1946.
 
 ## 1. `durable-machine-jobs/supervisor`
 
-- [ ] 1.1 Move the start, the output, the lifetime, and the result into the supervisor (D1, D3). Keep each test of `apps/machine/tests/jobs.rs` that does not contradict the delta. Verify each scenario of "A job runs under a supervisor of its own" and "The result of a job never changes" against the real binary. Measure the start and the memory of one supervisor, and record both in the design.
+- [ ] 1.1 Move the start, the output, the lifetime, and the result into the supervisor (D1, D3). Keep each test of `apps/machine/tests/jobs.rs` that does not contradict the delta. The four that read a process id from `job.json` take it from the output of their command. Verify each scenario of "A job runs under a supervisor of its own" and "The result of a job never changes" against the real binary. Measure the start and the memory of one supervisor, and record both in the design.
 - [ ] 1.2 Take over the jobs of an earlier daemon (D2). Verify each scenario of "A restarted daemon reports unfinished jobs as lost" with a daemon that is killed and started again, and the count of the limit after a restart. Simulate the reboot with another boot id. Verify that a daemon with a running job ends within one second of `SIGTERM`.
 - [ ] 1.3 Send a stop through the named pipe (D4). Verify a stop after a takeover, a second stop, a stop at the end of the command, and a stop without a supervisor.
 - [ ] 1.4 Add the text for a `lost` job without a cause to the API (D5). Verify the `background-jobs` delta with an API integration test against the real daemon.

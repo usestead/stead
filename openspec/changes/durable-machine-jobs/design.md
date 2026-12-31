@@ -33,14 +33,15 @@ supervisor for the daemon itself.
 and writes the command, the environment, the lifetime, and the output ceiling as JSON to its stdin. Nothing of
 it is in the arguments, where each process of the computer could read it.
 
-The supervisor starts a session of its own, takes the lock, and starts `bash` in a new process group. It then
+The supervisor starts a session of its own, opens `control`, takes the lock, and starts `bash` in a new process group. It then
 does what the tasks of the daemon do today: copy the output with its ceiling, enforce the lifetime, prove that
 the group is empty, and write `status.json`. The daemon keeps no second copy of this code. It reads the files,
 also for the sizes and the ceiling marks of a running job.
 
 The supervisor answers with one line on stdout: started, or why `bash` did not start. After a refusal the daemon
 removes the directory. When no answer comes in 10 seconds, the job stays `running`, and the lock decides what
-becomes of it. The daemon does not hold its table of jobs while it waits.
+becomes of it. The daemon does not hold its table of jobs while it waits. A second start with the same job id waits for the first
+answer.
 
 On Linux the daemon starts `/proc/self/exe`. After an upgrade the path of the binary names another file or
 none, and a probe showed that a start by path then fails.
@@ -55,8 +56,8 @@ descriptor. The kernel releases the lock at each end of the process, also after 
 has to compare a process id, a start time, and a boot id.
 
 A daemon only ever takes the lock as shared. Its own waiter can then not look like a supervisor to another
-check. It waits for the end of a supervisor in a thread of its own, outside the runtime. A thread of the
-runtime would hold up each shutdown of the daemon for five seconds.
+check. It waits for the end of a supervisor in a thread of its own, outside the runtime. A thread of the runtime would hold up each shutdown of the daemon for five seconds. It starts to wait only after the
+answer of the supervisor, the end of its stdout, or the 10 seconds. Before that, a free lock says nothing.
 
 At its start the daemon looks at each directory with `job.json` and without `status.json`:
 
@@ -70,7 +71,8 @@ At its start the daemon looks at each directory with `job.json` and without `sta
 It looks for the result after it took the lock, because the supervisor writes it before it releases the lock.
 
 A daemon can end between the directory and the lock. The next one then writes `lost` while it holds the shared
-lock. The supervisor waits for its lock, finds the result, and ends without a start of the command.
+lock. The supervisor waits for its lock. It starts the command only when there is no result and `job.json` is still there,
+checked in that order. A delete removes `job.json` first, so a job that the installation deleted never starts.
 
 ### D3. The first result wins
 
@@ -80,9 +82,14 @@ a hub could read thus never changes.
 
 ### D4. A stop goes through the named pipe
 
-A stop is one byte in `control`. The supervisor reads the pipe, kills the process group, and proves that it is
+A stop is one byte in `control`. The supervisor opens the pipe for reading and writing, so it never sees an end of
+file. It reads the pipe, kills the process group, and proves that it is
 empty. A probe showed the cases: without a supervisor the open fails at once, a second stop does nothing, and
 the command does not inherit the pipe.
+
+The daemon opens the pipe without blocking. A full pipe holds a stop already, and that counts as delivered. A failed
+open or write is tried again until the second below ends or the lock is free. The supervisor looks for a stop
+immediately before it starts the command, and then writes `cancelled` without a start.
 
 There is no process id and no signal in it, so a stop cannot reach another process. `SIGTERM` keeps its normal
 meaning. A shutdown of the computer sends it too, and a supervisor that wrote `cancelled` for it would claim a
@@ -118,6 +125,14 @@ pipe. A daemon must read the files of each older version. A new field is optiona
 
 When the installation deletes a `lost` job whose supervisor still runs, the directory goes away. The supervisor
 cannot write a result then, and it ends with its command.
+
+### D8. What a stop does not reach
+
+The issue wants a stop to reach everything that the supervisor holds. As the parent of each process that lost its own,
+a supervisor could end them all. A command can start a daemon that others use, for example with `attach`, a build
+server, or a shared SSH connection. Such a stop would end it, and with the Machine daemon also the jobs of other
+owners. A stop thus reaches the process group, as
+[bash-execution](../../specs/bash-execution/spec.md) says today.
 
 ## Risks / Trade-offs
 

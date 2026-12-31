@@ -29,6 +29,11 @@ A replaced or deleted binary MUST NOT stop the running daemon from starting a jo
 - **WHEN** another file replaces the binary while the daemon runs, and a start arrives
 - **THEN** the job runs
 
+#### Scenario: A stop during the start
+
+- **WHEN** the installation cancels a job before its supervisor started the command
+- **THEN** the job is `cancelled`, and the command never runs
+
 ### Requirement: The result of a job never changes
 
 A job MUST have one status record, and the first one that is written MUST stay.
