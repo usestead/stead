@@ -17,9 +17,7 @@ section.
 5. Merge requires Leo's explicit permission.
 
 Bug fixes and chores may skip OpenSpec only when they do not change a product
-contract; the [review budget](#review-budget) still applies to them. Use an
-issue whenever scope, acceptance, or follow-up ownership would otherwise be
-implicit.
+contract; the [review budget](#review-budget) still applies to them.
 
 ## Review budget
 
