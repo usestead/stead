@@ -355,7 +355,7 @@ components:
               selector: gpt-5.5
               modelId: gpt-5.5
               permissionMode: default
-              origin: owner
+              delegated: false
               status: running_model
               error: null
               quotaWait: null
@@ -375,7 +375,7 @@ components:
               selector: gpt-5.5
               modelId: gpt-5.5
               permissionMode: default
-              origin: owner
+              delegated: false
               status: awaiting_quota
               error: null
               quotaWait:

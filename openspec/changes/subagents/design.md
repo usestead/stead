@@ -133,8 +133,9 @@ a Chat by its id, so the response repeats no title.
 
 The live record loader reads through the list query. It skips the filter, so an open page of a subagent
 stays live, and the record names the source Chat. The client drops such a record from each cached list
-and raises no "Reply ready" notice for its Runs, except one that the owner started. The Run response
-holds the `origin` for that. The notify trigger watches `spawned_by_chat_id`, so
+and raises no "Reply ready" notice for its Runs, except one that the owner started. The Run
+response says so in `delegated`, which the server computes: a monitor starts a Run with the origin
+`owner` too, so the origin does not tell who started it. The notify trigger watches `spawned_by_chat_id`, so
 the deletion of the source moves its subagents into each open list. Until the control layer ships, the
 loader sends nothing for a subagent.
 

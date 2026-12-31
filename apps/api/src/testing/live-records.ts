@@ -67,7 +67,7 @@ export function liveRunRecord(
   return {
     id: LIVE_RUN_ID,
     kind: 'turn',
-    origin: 'owner',
+    delegated: false,
     chatId: LIVE_CHAT_ID,
     messageId: null,
     selector: 'system:openai:gpt-5.4-mini',

@@ -134,7 +134,7 @@ async function requestJobStop(
 
 /** A Run that the owner started in a subagent is the work of the owner. */
 const isOwnersWork = ({ run }: SubagentState): boolean =>
-  !isTerminalRunStatus(run.status) && run.origin === 'owner';
+  !isTerminalRunStatus(run.status) && run.startedByOwner;
 
 /**
  * Resolve every target in the owner's scope, then record the requests, all in

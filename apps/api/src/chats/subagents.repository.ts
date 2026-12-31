@@ -2,16 +2,11 @@
 
 import { and, countDistinct, desc, eq, sql } from 'drizzle-orm';
 
-import {
-  chats,
-  runs,
-  type Chat,
-  type RunOrigin,
-  type RunStatus,
-} from '../db/schema';
+import { chats, runs, type Chat, type RunStatus } from '../db/schema';
 import { type PermissionMode } from '../db/schema/permission-mode';
 import { type Db } from '../db/tenant-db.service';
 import { nonTerminalRun } from '../runs/run-status';
+import { startedByOwner } from '../runs/started-by-owner';
 
 type NewSubagent = {
   readonly id: string;
@@ -30,7 +25,7 @@ export type SubagentState = {
   readonly run: {
     readonly id: string;
     readonly status: RunStatus;
-    readonly origin: RunOrigin;
+    readonly startedByOwner: boolean;
   };
 };
 
@@ -70,7 +65,11 @@ export class SubagentsRepository {
     subagentId?: string,
   ): Promise<Array<SubagentState>> {
     const latest = this.db
-      .select({ id: runs.id, status: runs.status, origin: runs.origin })
+      .select({
+        id: runs.id,
+        status: runs.status,
+        startedByOwner: startedByOwner(this.db).as('started_by_owner'),
+      })
       .from(runs)
       .where(eq(runs.chatId, chats.id))
       // A live Run is the latest one, also when the clock stepped back.
@@ -83,7 +82,11 @@ export class SubagentsRepository {
         chatId: chats.id,
         title: chats.title,
         createdAt: chats.createdAt,
-        run: { id: latest.id, status: latest.status, origin: latest.origin },
+        run: {
+          id: latest.id,
+          status: latest.status,
+          startedByOwner: latest.startedByOwner,
+        },
       })
       .from(chats)
       .innerJoinLateral(latest, sql`true`)

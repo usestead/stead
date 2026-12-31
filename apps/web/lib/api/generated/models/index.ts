@@ -287,7 +287,6 @@ export * from "./revokeSessionsScope";
 export * from "./runResponse";
 export * from "./runResponseError";
 export * from "./runResponseKind";
-export * from "./runResponseOrigin";
 export * from "./runResponsePermissionMode";
 export * from "./runResponseStatus";
 export * from "./saveOwnerMcpServerRequest";

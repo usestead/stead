@@ -344,7 +344,6 @@ export class RunsRepository {
       id: string;
       chatId: string;
       chatTitle: string | null;
-      chatSpawnedByChatId: string | null;
       status: RunStatus;
       createdAt: Date;
       awaiting: Run['awaiting'];
@@ -355,7 +354,6 @@ export class RunsRepository {
         id: runs.id,
         chatId: runs.chatId,
         chatTitle: chats.title,
-        chatSpawnedByChatId: chats.spawnedByChatId,
         status: runs.status,
         createdAt: runs.createdAt,
         awaiting: runs.awaiting,

@@ -5,12 +5,10 @@ import { IsIn, IsInt, IsOptional, Min } from 'class-validator';
 import {
   modelContextPromptSource,
   runKinds,
-  runOrigin,
   runStatus,
   type Run,
   type RunEvent,
   type RunKind,
-  type RunOrigin,
   type RunStatus,
   type SystemPromptReceipt,
 } from '../../db/schema';
@@ -63,11 +61,11 @@ export class RunResponse {
   kind!: RunKind;
 
   @ApiProperty({
-    enum: runOrigin.enumValues,
     description:
-      'What started the Run: the owner, or a Chat-to-Chat message of another Run.',
+      'Whether the Run is work of a subagent that the owner did not start. ' +
+      'Its result goes to the Chat that created the subagent.',
   })
-  origin!: RunOrigin;
+  delegated!: boolean;
 
   @ApiProperty({
     description:
@@ -207,13 +205,13 @@ export class ContextReceiptResponse {
 }
 
 /** Explicit egress allowlist (mirror toPublicUser) — never return the raw row. */
-export function toRunResponse(run: Run): RunResponse {
+export function toRunResponse(run: Run, delegated: boolean): RunResponse {
   return {
     id: run.id,
     chatId: run.chatId,
     messageId: run.messageId,
     kind: run.kind,
-    origin: run.origin,
+    delegated,
     selector: run.selector,
     modelId: run.modelId,
     permissionMode: run.permissionMode,

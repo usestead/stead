@@ -4,14 +4,15 @@
  * may take of it.
  */
 
-import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 
-import { chats, messages, runEvents, runs } from '../../db/schema';
+import { chats, runs } from '../../db/schema';
 import {
   PERMISSION_MODES_BY_AUTHORITY,
   type PermissionMode,
 } from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
+import { startedByOwner } from '../started-by-owner';
 
 /**
  * The owner-accepted mode of a Chat: the mode of its latest Run that an owner
@@ -27,27 +28,11 @@ export async function latestOwnerMode(
   const [selected] = await tx
     .select({ mode: runs.permissionMode })
     .from(runs)
-    .leftJoin(
-      runEvents,
-      and(eq(runEvents.runId, runs.id), eq(runEvents.eventType, 'run.created')),
-    )
-    .leftJoin(
-      messages,
-      and(
-        eq(messages.chatId, chatId),
-        sql`${messages.id}::text = ${runEvents.payload}->>'messageId'`,
-      ),
-    )
     .where(
       and(
         eq(runs.chatId, chatId),
         eq(runs.userId, ownerUserId),
-        eq(runs.origin, 'owner'),
-        or(
-          eq(messages.senderUserId, ownerUserId),
-          isNotNull(runs.followUpAction),
-          eq(runs.kind, 'compaction'),
-        ),
+        startedByOwner(tx),
       ),
     )
     .orderBy(desc(runs.createdAt), desc(runs.id))

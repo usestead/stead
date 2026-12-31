@@ -40,6 +40,7 @@ import {
 import { ProjectsRepository } from '../../projects/projects-repository';
 import { toRunResponse, type RunResponse } from '../../runs/dto/runs.dto';
 import { RunsRepository } from '../../runs/runs-repository';
+import { isDelegatedRun } from '../../runs/started-by-owner';
 
 /** Record reads the hub needs; an absent record is `undefined`. */
 export type LiveRecordLoader = {
@@ -152,7 +153,7 @@ export class TenantLiveRecordLoader implements LiveRecordLoader {
     return this.tenantDb.runAs(owner, async (tx) => {
       const run = await new RunsRepository(tx).findById(runId, owner);
 
-      return run ? toRunResponse(run) : undefined;
+      return run && toRunResponse(run, await isDelegatedRun(tx, run));
     });
   }
 }

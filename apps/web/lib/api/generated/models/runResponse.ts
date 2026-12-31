@@ -8,7 +8,6 @@
 import type { QuotaWaitResponse } from "./quotaWaitResponse";
 import type { RunResponseError } from "./runResponseError";
 import type { RunResponseKind } from "./runResponseKind";
-import type { RunResponseOrigin } from "./runResponseOrigin";
 import type { RunResponsePermissionMode } from "./runResponsePermissionMode";
 import type { RunResponseStatus } from "./runResponseStatus";
 
@@ -18,8 +17,8 @@ export interface RunResponse {
   /** @nullable */
   messageId: string | null;
   kind: RunResponseKind;
-  /** What started the Run: the owner, or a Chat-to-Chat message of another Run. */
-  origin: RunResponseOrigin;
+  /** Whether the Run is work of a subagent that the owner did not start. Its result goes to the Chat that created the subagent. */
+  delegated: boolean;
   /** The `@role` or model id the Run recorded when it was admitted. */
   selector: string;
   modelId: string;

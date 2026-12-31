@@ -24,7 +24,6 @@ import {
 import {
   activeRunsQueryKeys,
   activeRunsToTrackArgs,
-  isDelegatedRun,
   refreshUnsentHostMessage,
   syncRunHistory,
   fetchActiveRuns,
@@ -356,11 +355,11 @@ function handleTerminalRun(
     tabHidden: "document" in globalThis ? document.hidden : false,
   });
 
-  const delegated = isDelegatedRun(queryClient, meta.chatId, run);
   drop(runId);
   invalidateEndedChat(queryClient, meta.chatId);
 
-  if (run.kind === "turn" && !delegated) {
+  // The result of delegated work goes to the Chat that delegated it.
+  if (run.kind === "turn" && !run.delegated) {
     notifyTerminalRun(outcome, meta, setOutcomes, routerRef);
   }
 }

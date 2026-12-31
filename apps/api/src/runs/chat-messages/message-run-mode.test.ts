@@ -65,27 +65,20 @@ describe('latestOwnerMode', () => {
     expect(queries).toEqual([
       {
         sql:
-          'select "runs"."permission_mode" from "runs"' +
-          ' left join "run_events" on (("run_events"."run_id" = "runs"."id")' +
-          ' and ("run_events"."event_type" = $1))' +
-          ' left join "messages" on (("messages"."chat_id" = $2)' +
-          ` and ("messages"."id"::text = "run_events"."payload"->>'messageId'))` +
-          ' where (("runs"."chat_id" = $3) and ("runs"."user_id" = $4)' +
-          ' and ("runs"."origin" = $5)' +
-          ' and ((("messages"."sender_user_id" = $6)' +
-          ' or (("runs"."follow_up_action" is not null))' +
-          ' or ("runs"."kind" = $7))))' +
-          ' order by "runs"."created_at" desc, "runs"."id" desc limit $8',
-        params: [
-          'run.created',
-          'chat-1',
-          'chat-1',
-          'owner-1',
-          'owner',
-          'owner-1',
-          'compaction',
-          1,
-        ],
+          'select "permission_mode" from "runs"' +
+          ' where (("runs"."chat_id" = $1) and ("runs"."user_id" = $2)' +
+          ' and (((("runs"."origin" = $3)' +
+          ' and (((("runs"."follow_up_action" is not null))' +
+          ' or ("runs"."kind" = $4)' +
+          ' or (exists (select "messages"."id" from "run_events"' +
+          ' inner join "messages" on "messages"."id"::text' +
+          ` = "run_events"."payload"->>'messageId'` +
+          ' where (("run_events"."run_id" = "runs"."id")' +
+          ' and ("run_events"."event_type" = $5)' +
+          ' and ("messages"."chat_id" = "runs"."chat_id")' +
+          ' and ("messages"."sender_user_id" = "runs"."user_id"))))))))))' +
+          ' order by "runs"."created_at" desc, "runs"."id" desc limit $6',
+        params: ['chat-1', 'owner-1', 'owner', 'compaction', 'run.created', 1],
       },
     ]);
   });
