@@ -269,6 +269,7 @@ export class ChatsRepository {
     const conditions = [
       eq(chats.ownerUserId, ownerUserId),
       isNull(chats.archivedAt),
+      isNull(chats.spawnedByChatId),
       not(eq(chats.id, filter.excludeId)),
       isNotNull(chats.title),
       sql`btrim(${chats.title}) <> ''`,

@@ -419,6 +419,7 @@ describe('ProjectLinksRepository resolver reads', () => {
     expect(lastQuery(queries).sql).toContain('"workspace_root" = $2');
     expect(lastQuery(queries).sql).toContain('"workspace_executor_id" = $3');
     expect(lastQuery(queries).sql).toContain('"archived_at" is null');
+    expect(lastQuery(queries).sql).toContain('"spawned_by_chat_id" is null');
     expect(lastQuery(queries).sql).toContain('count(*)::int');
     expect(lastQuery(queries).params).toEqual([OWNER, '/srv/stead', 'host']);
   });
