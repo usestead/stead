@@ -9,7 +9,7 @@ export class AddChatLinkDto {
     maxLength: 2048,
     example: 'https://github.com/usestead/stead/pull/7',
     description:
-      'A pull request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`.',
+      'A GitHub pull request or GitLab merge request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`.',
   })
   @IsString()
   @MinLength(1)
@@ -21,7 +21,9 @@ export class ChatLinkCiResponse {
   @ApiProperty({ example: 'SUCCESS', description: 'The CI rollup state.' })
   state!: string;
 
-  @ApiProperty({ description: 'Check runs and status contexts of the head.' })
+  @ApiProperty({
+    description: 'The checks or pipeline jobs of the head that run.',
+  })
   total!: number;
 
   @ApiProperty({ description: 'The checks among them that passed.' })
@@ -74,7 +76,7 @@ export class ChatLinkResponse {
     type: () => ChatLinkStatusResponse,
     nullable: true,
     description:
-      'Null without a GitHub token, without `read`, when `read` refuses the URL, or when GitHub returned no pull request.',
+      'Null without `read`, when `read` refuses the URL, or when the forge returned nothing. A pull request also needs the GitHub token, and a merge request the `gitlab` web adapter.',
   })
   status!: ChatLinkStatusResponse | null;
 }

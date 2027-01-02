@@ -146,10 +146,12 @@ function revealTrack(control: HTMLElement) {
 /** Opens the add field from its row and returns the field. */
 async function openField(canvas: ReturnType<typeof within>) {
   await userEvent.click(
-    canvas.getByRole("button", { name: "Link pull request" }),
+    canvas.getByRole("button", { name: "Link pull or merge request" }),
   );
 
-  const input = canvas.getByRole("textbox", { name: "Pull request URL" });
+  const input = canvas.getByRole("textbox", {
+    name: "Pull or merge request URL",
+  });
 
   await expect(input).toHaveFocus();
 
@@ -202,9 +204,9 @@ export const NoLinks: Story = {
     await expect(canvas.queryByRole("link")).toBeNull();
     await expect(canvas.getAllByRole("listitem")).toHaveLength(1);
     await expect(
-      canvas.getByRole("list", { name: "Linked pull requests" }),
+      canvas.getByRole("list", { name: "Linked changes" }),
     ).toContainElement(
-      canvas.getByRole("button", { name: "Link pull request" }),
+      canvas.getByRole("button", { name: "Link pull or merge request" }),
     );
   },
 };
@@ -239,6 +241,53 @@ export const PullRequestStates: Story = {
     await expect(
       canvas.getByText("github.com/usestead/stead/pull/7"),
     ).toBeVisible();
+  },
+};
+
+/**
+ * Use for a Chat that links both forges: a GitLab merge request reads `!8` where a pull request reads `#8`, in the row, its name, and its Unlink control. A link without status shows its full group path and its URL.
+ *
+ * @summary Merge requests beside a pull request with the same number
+ */
+export const MergeRequests: Story = {
+  args: {
+    links: [
+      link({ url: "https://github.com/usestead/stead/pull/8", number: 8 }),
+      link({
+        id: "link-2",
+        url: "https://gitlab.com/group/project/-/merge_requests/8",
+        number: 8,
+        status: { ...STATUS, title: "Add the exporter", state: "MERGED" },
+      }),
+      link({
+        id: "link-3",
+        url: "https://gitlab.com/group/sub/project/-/merge_requests/9",
+        number: 9,
+        status: null,
+      }),
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("link", { name: /^Open pull request #8: /u }),
+    ).toHaveAccessibleDescription(/^#8 /u);
+    await expect(
+      canvas.getByRole("link", {
+        name: "Merged merge request !8: Add the exporter, opens in a new tab",
+      }),
+    ).toHaveAccessibleDescription(/^!8 /u);
+    await expect(
+      canvas.getByRole("link", {
+        name: "Merge request group/sub/project!9, opens in a new tab",
+      }),
+    ).toHaveAttribute(
+      "href",
+      "https://gitlab.com/group/sub/project/-/merge_requests/9",
+    );
+
+    for (const name of ["Unlink #8", "Unlink !8", "Unlink !9"]) {
+      await expect(canvas.getByRole("button", { name })).toBeInTheDocument();
+    }
   },
 };
 
@@ -395,7 +444,7 @@ export const Loading: Story = {
   args: { loading: true },
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByRole("status", { name: "Loading pull requests" }),
+      canvas.getByRole("status", { name: "Loading linked changes" }),
     ).toBeVisible();
   },
 };
@@ -439,7 +488,7 @@ export const AddWithEnter: Story = {
     );
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(
-      canvas.getByRole("button", { name: "Link pull request" }),
+      canvas.getByRole("button", { name: "Link pull or merge request" }),
     ).toHaveFocus();
   },
 };
@@ -464,7 +513,7 @@ export const AddSettledElsewhere: Story = {
     onAdded();
     await waitFor(() => expect(canvas.queryByRole("textbox")).toBeNull());
     await expect(
-      canvas.getByRole("button", { name: "Link pull request" }),
+      canvas.getByRole("button", { name: "Link pull or merge request" }),
     ).not.toHaveFocus();
   },
 };
@@ -481,7 +530,7 @@ export const AddInvalidValue: Story = {
 
     await userEvent.type(input, "github.com/usestead/stead/issues/7");
     await expect(input).toHaveAccessibleDescription(
-      "Use github.com/owner/repo/pull/N",
+      "Use github.com/owner/repo/pull/N or gitlab.com/group/project/-/merge_requests/N",
     );
     await expect(input).toHaveAttribute("aria-invalid", "false");
     await expect(canvas.queryByRole("alert")).toBeNull();
@@ -489,7 +538,7 @@ export const AddInvalidValue: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(canvas.getByRole("alert")).toHaveTextContent(
-      "Use github.com/owner/repo/pull/N",
+      "Use github.com/owner/repo/pull/N or gitlab.com/group/project/-/merge_requests/N",
     );
     await expect(args.onAdd).not.toHaveBeenCalled();
 
@@ -552,7 +601,7 @@ export const AddCancelled: Story = {
     await expect(reached).toEqual([]);
     await expect(canvas.queryByRole("textbox")).toBeNull();
     await expect(
-      canvas.getByRole("button", { name: "Link pull request" }),
+      canvas.getByRole("button", { name: "Link pull or merge request" }),
     ).toHaveFocus();
     await expect(await openField(canvas)).toHaveValue("");
 
@@ -588,7 +637,7 @@ export const AddPending: Story = {
 
     await userEvent.type(input, `${PR_URL}{Enter}`);
     await expect(
-      await canvas.findByRole("status", { name: "Linking the pull request" }),
+      await canvas.findByRole("status", { name: "Linking" }),
     ).toBeVisible();
     await expect(input).toHaveAttribute("readonly");
 

@@ -28,17 +28,17 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 
 import {
-  parsePullRequestUrl,
-  pullRequestReference,
-  type PullRequestUrl,
-} from "@/lib/services/chat-links/pull-request-url";
+  changeReference,
+  parseChangeUrl,
+  type ChangeUrl,
+} from "@/lib/services/chat-links/change-url";
 
-interface LinkPullRequestProps {
+interface LinkChangeProps {
   /** An add is in flight: the field keeps its value and takes no other. */
   adding: boolean;
   /** The server's sentence for the last failed add. */
   addError?: string;
-  /** Adds a normalized pull request URL; `onAdded` runs once it is linked. */
+  /** Adds a normalized URL; `onAdded` runs once it is linked. */
   onAdd: (url: string, onAdded: () => void) => void;
 }
 
@@ -47,16 +47,16 @@ const QUIET_LABEL =
   "text-muted-foreground group-hover/menu-button:text-sidebar-accent-foreground group-focus-visible/menu-button:text-sidebar-accent-foreground";
 
 /**
- * The last row of the linked pull requests: "Link pull request", which turns
+ * The last row of the linked changes: "Link pull or merge request", which turns
  * into a URL field in place, and back once the link is made or cancelled.
  */
-export function LinkPullRequestItem(props: LinkPullRequestProps) {
-  const { actionRef, inputRef, ...editor } = useLinkPullRequestEditor(props);
+export function LinkChangeItem(props: LinkChangeProps) {
+  const { actionRef, inputRef, ...editor } = useLinkChangeEditor(props);
 
   return (
     <SidebarMenuItem>
       {editor.open ? (
-        <LinkPullRequestField
+        <LinkChangeField
           {...editor}
           inputRef={inputRef}
           adding={props.adding}
@@ -64,7 +64,7 @@ export function LinkPullRequestItem(props: LinkPullRequestProps) {
       ) : (
         <SidebarMenuButton ref={actionRef} onClick={editor.start}>
           <PlusIcon aria-hidden="true" className={QUIET_LABEL} />
-          <span className={QUIET_LABEL}>Link pull request</span>
+          <span className={QUIET_LABEL}>Link pull or merge request</span>
         </SidebarMenuButton>
       )}
     </SidebarMenuItem>
@@ -101,11 +101,7 @@ function useSwapFocus(open: boolean) {
   };
 }
 
-function useLinkPullRequestEditor({
-  adding,
-  addError,
-  onAdd,
-}: LinkPullRequestProps) {
+function useLinkChangeEditor({ adding, addError, onAdd }: LinkChangeProps) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   // Red only after the owner tried to submit, never while still typing.
@@ -126,14 +122,14 @@ function useLinkPullRequestEditor({
   const submit = (text: string) => {
     if (adding || text.trim() === "") return;
 
-    const pullRequest = parsePullRequestUrl(text);
+    const change = parseChangeUrl(text);
 
-    setAttempted(pullRequest === undefined);
+    setAttempted(change === undefined);
 
-    if (pullRequest === undefined) return;
+    if (change === undefined) return;
 
     setSubmitted(text);
-    onAdd(pullRequest.url, () => close(true));
+    onAdd(change.url, () => close(true));
   };
 
   return {
@@ -153,7 +149,7 @@ function useLinkPullRequestEditor({
 }
 
 type FieldProps = Omit<
-  ReturnType<typeof useLinkPullRequestEditor>,
+  ReturnType<typeof useLinkChangeEditor>,
   "actionRef" | "inputRef"
 > & {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -166,8 +162,8 @@ function keepFocus(event: MouseEvent) {
 }
 
 /** The row-height URL field, and under it what the value links or why not. */
-function LinkPullRequestField({ inputRef, ...editor }: FieldProps) {
-  const pullRequest = parsePullRequestUrl(editor.value);
+function LinkChangeField({ inputRef, ...editor }: FieldProps) {
+  const change = parseChangeUrl(editor.value);
   const handlers = useFieldHandlers(editor);
   const lineId = useId();
   const hasLine = editor.error !== undefined || editor.value.trim() !== "";
@@ -187,20 +183,20 @@ function LinkPullRequestField({ inputRef, ...editor }: FieldProps) {
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
-          aria-label="Pull request URL"
-          placeholder="Paste a pull request URL"
+          aria-label="Pull or merge request URL"
+          placeholder="Paste a pull or merge request URL"
           value={editor.value}
           readOnly={editor.adding}
           aria-invalid={editor.attempted}
           aria-describedby={hasLine ? lineId : undefined}
           {...handlers.input}
         />
-        <FieldStatus adding={editor.adding} ready={pullRequest !== undefined} />
+        <FieldStatus adding={editor.adding} ready={change !== undefined} />
       </InputGroup>
       <FieldLine
         id={lineId}
         value={editor.value}
-        pullRequest={pullRequest}
+        change={change}
         attempted={editor.attempted}
         error={editor.error}
       />
@@ -215,7 +211,7 @@ function FieldStatus({ adding, ready }: { adding: boolean; ready: boolean }) {
   return (
     <InputGroupAddon align="inline-end" onMouseDown={keepFocus}>
       {adding ? (
-        <Spinner aria-label="Linking the pull request" />
+        <Spinner aria-label="Linking" />
       ) : (
         <Kbd aria-hidden="true">↵</Kbd>
       )}
@@ -244,12 +240,12 @@ function useFieldHandlers(editor: Omit<FieldProps, "inputRef">) {
 
         if (!adding) close(true);
       },
-      // The common case is a copied pull request URL: pasted into an empty
+      // The common case is a copied URL: pasted into an empty
       // field, it links at once. Unlink reverses it.
       onPaste: (event: ClipboardEvent<HTMLInputElement>) => {
         const text = event.clipboardData.getData("text").trim();
 
-        if (adding || value.trim() !== "" || !parsePullRequestUrl(text)) return;
+        if (adding || value.trim() !== "" || !parseChangeUrl(text)) return;
 
         event.preventDefault();
         editor.change(text);
@@ -268,18 +264,18 @@ function useFieldHandlers(editor: Omit<FieldProps, "inputRef">) {
 
 /**
  * The line under the field: the server's refusal, else what the value links,
- * else how a pull request URL looks.
+ * else how each forge's URL looks.
  */
 function FieldLine({
   id,
   value,
-  pullRequest,
+  change,
   attempted,
   error,
 }: {
   id: string;
   value: string;
-  pullRequest: PullRequestUrl | undefined;
+  change: ChangeUrl | undefined;
   attempted: boolean;
   error: string | undefined;
 }) {
@@ -291,10 +287,10 @@ function FieldLine({
     );
   }
 
-  if (pullRequest) {
+  if (change) {
     return (
       <p id={id} className="px-2 text-xs text-muted-foreground">
-        {pullRequestReference(pullRequest)}
+        {changeReference(change)}
       </p>
     );
   }
@@ -309,7 +305,8 @@ function FieldLine({
       role={attempted ? "alert" : undefined}
       className="px-2 text-xs text-muted-foreground"
     >
-      Use github.com/owner/repo/pull/N
+      Use github.com/owner/repo/pull/N or
+      gitlab.com/group/project/-/merge_requests/N
     </p>
   );
 }

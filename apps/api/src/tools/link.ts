@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ChatLinkStore } from '../chat-links/chat-link-store';
-import { parsePullRequestLink } from '../github/pull-request-link';
+import { parseChatLinkTarget } from '../chat-links/chat-link-target';
 import { loadPackagedTemplate } from '../prompts/template-engine';
 import { loadPackagedToolDescription } from '../prompts/tool-descriptions';
 import {
@@ -46,7 +46,7 @@ function scopeOf(context: ToolContext) {
 }
 
 /**
- * `link` and `unlink` change only a Chat-owned record and send no GitHub
+ * `link` and `unlink` change only a Chat-owned record and send no forge
  * request, so they are read-only as `monitor` is (chat-links design D4).
  */
 export const linkTool: Tool<LinkInput> = {
@@ -56,7 +56,7 @@ export const linkTool: Tool<LinkInput> = {
   interruptFate: finishOnInterrupt,
   inputSchema,
   async execute(context, input) {
-    const target = parsePullRequestLink(input.path);
+    const target = parseChatLinkTarget(input.path);
 
     if (target === undefined) return failure('invalid_path');
 
@@ -84,7 +84,7 @@ export const unlinkTool: Tool<LinkInput> = {
   interruptFate: finishOnInterrupt,
   inputSchema,
   async execute(context, input) {
-    const target = parsePullRequestLink(input.path);
+    const target = parseChatLinkTarget(input.path);
 
     if (target === undefined) return failure('invalid_path');
 

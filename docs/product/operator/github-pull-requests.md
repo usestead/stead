@@ -79,9 +79,14 @@ the Chat's links change, and none while it knows a rate limit wait; with
 several API processes, each keeps its own minute. The request cost 1 point
 for 1, 10, and 50 links when measured on 2026-12-19.
 
+Linked GitLab merge requests show the same status. They need no token: an
+enabled `gitlab` [web adapter](web-adapters.md#gitlab) is enough, and turning
+that adapter off stops their status too. A list sends one GitLab request for
+each five projects it links, with the `gitlab.com` token when one is set.
+
 A request that returns nothing logs one warning from `ChatLinksService`
 with the number of admitted links it covered, the failure class, and the
-HTTP status, for example `for 2 link(s): http_status 401.` for a revoked
+HTTP status, for example `for 2 GitHub link(s): http_status 401.` for a revoked
 token. The log holds no upstream text: no message, response body, or
 refused URL.
 

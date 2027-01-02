@@ -15,7 +15,7 @@ export interface ChatLinkResponse {
   origin: ChatLinkResponseOrigin;
   createdAt: string;
   /**
-   * Null without a GitHub token, without `read`, when `read` refuses the URL, or when GitHub returned no pull request.
+   * Null without `read`, when `read` refuses the URL, or when the forge returned nothing. A pull request also needs the GitHub token, and a merge request the `gitlab` web adapter.
    * @nullable
    */
   status: ChatLinkStatusResponse | null;

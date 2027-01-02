@@ -8,7 +8,7 @@
 
 export interface AddChatLinkDto {
   /**
-   * A pull request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`.
+   * A GitHub pull request or GitLab merge request URL. A query and a fragment are removed; any other URL is refused with `invalid_path`.
    * @minLength 1
    * @maxLength 2048
    */

@@ -144,15 +144,15 @@ public share shows.
 _Avoid_: public fork
 
 **Chat link**:
-An owner's record that a Chat is associated with one GitHub pull request,
-added by the assistant or the owner. It reads and watches nothing, and a fork
+An owner's record that a Chat is associated with one GitHub pull request
+or GitLab merge request, added by the assistant or the owner. It reads and watches nothing, and a fork
 or public share does not copy it.
 _Avoid_: attachment, associated resource
 
 **Link key**:
-The pull request URL of a Chat link with lowercase owner and repository names.
+The URL of a Chat link with its repository path in lowercase.
 A Chat has at most one Chat link for each link key.
-_Avoid_: canonical URL (the URL GitHub returns)
+_Avoid_: canonical URL (the URL the forge returns)
 
 **Report**:
 A record the assistant makes, during a Run, of a problem it observed with

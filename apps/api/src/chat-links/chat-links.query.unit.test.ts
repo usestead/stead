@@ -147,7 +147,7 @@ describe('link', () => {
       status: 'error',
       type: 'invalid_path',
       message:
-        'Supply the URL of one GitHub pull request, https://github.com/OWNER/REPO/pull/N.',
+        'Supply the URL of one GitHub pull request, https://github.com/OWNER/REPO/pull/N, or one GitLab merge request, https://gitlab.com/GROUP/PROJECT/-/merge_requests/N.',
     });
     expect(await rows(context)).toEqual([]);
   });
@@ -162,6 +162,21 @@ describe('link', () => {
     });
     expect(await link(context, PR)).toEqual({ status: 'success', url: first });
     expect((await rows(context)).map(({ url }) => url)).toEqual([first]);
+  });
+
+  it('links a merge request once for two spellings of its project', async () => {
+    const context = await chatContext();
+    const url = 'https://gitlab.com/G/p/-/merge_requests/7';
+
+    expect(await link(context, `${url}#note_1`)).toEqual({
+      status: 'success',
+      url,
+    });
+    expect(await link(context, url.toLowerCase())).toEqual({
+      status: 'success',
+      url,
+    });
+    expect(await rows(context)).toHaveLength(1);
   });
 
   it('changes nothing when the same pull request is linked again', async () => {
