@@ -446,9 +446,6 @@ test.describe("personal Knowledge tools (browser, full stack)", () => {
       log.getByText("I found the changed note at notes/new-note.md."),
     ).toBeVisible({ timeout: 30_000 });
 
-    // The pointer rests on the last row. After the reload, the usage of a reply
-    // can be there, and its hover card covers the next row to click.
-    await page.mouse.move(0, 0);
     await page.reload({ waitUntil: "domcontentloaded" });
     await readyComposer(page);
 
