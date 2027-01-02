@@ -174,6 +174,10 @@ describe('toChatResponse', () => {
     return {
       mcpLoginNotices: {},
       queuePausedAt: null,
+      spawnedByChatId: null,
+      spawnedByRunId: null,
+      spawnedByToolCallId: null,
+      spawnPermissionMode: null,
       id: '0b6f5499-dde4-43cf-89fe-037998a0fe64',
       ownerUserId: 'owner',
       title: null,

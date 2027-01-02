@@ -77,6 +77,7 @@ describe('readChatMessage selector and result bounds', () => {
         started: true,
         artifactLocator: undefined,
         writeOffered: true,
+        subagent: false,
       }),
       { type: 'reasoning', text: 'PRIVATE_REASONING' },
       {

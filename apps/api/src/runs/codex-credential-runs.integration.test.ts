@@ -114,6 +114,7 @@ const CONFIG: SteadConfig = {
     ...BUILT_IN_DEFAULTS.defaults,
     selector: MODEL_ID,
     titleGenerationSelector: null,
+    subagentSelector: null,
   },
   providers: [
     { id: 'codex', type: 'openai-codex', credential: CODEX_NAME, headers: {} },

@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { type Db } from '../../db/tenant-db.service';
+import { asDouble } from '../../testing/support';
 import { latestOwnerMode, messageRunMode } from './message-run-mode';
 
 const ALL: ReadonlyArray<PermissionMode> = ['bypass', 'default', 'read-only'];
@@ -89,4 +90,36 @@ describe('latestOwnerMode', () => {
       },
     ]);
   });
+
+  it.each<[string, Array<object>, Array<object>, PermissionMode | undefined]>([
+    ['the mode of that Run', [{ mode: 'bypass' }], [], 'bypass'],
+    [
+      'the mode of the Run that created a subagent',
+      [],
+      [{ mode: 'read-only' }],
+      'read-only',
+    ],
+    ['none for another Chat', [], [{ mode: null }], undefined],
+    ['none for a Chat that is gone', [], [], undefined],
+  ])('answers %s', async (_name, selected, spawned, expected) => {
+    const answers = [selected, spawned];
+    const db = asDouble<Db>({ select: () => queryOf(answers.shift() ?? []) });
+
+    expect(
+      await latestOwnerMode(db, { chatId: 'chat-1', ownerUserId: 'owner-1' }),
+    ).toBe(expected);
+  });
 });
+
+/** A query whose rows are `rows`, however it is built. */
+function queryOf(rows: Array<object>) {
+  const steps = {
+    from: () => steps,
+    where: () => Object.assign(Promise.resolve(rows), steps),
+    leftJoin: () => steps,
+    orderBy: () => steps,
+    limit: () => Promise.resolve(rows),
+  };
+
+  return steps;
+}

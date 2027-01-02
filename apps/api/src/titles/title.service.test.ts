@@ -62,6 +62,7 @@ function makeService(client?: ModelClient) {
         defaults: {
           ...BUILT_IN_DEFAULTS.defaults,
           titleGenerationSelector: titleModel.id,
+          subagentSelector: null,
         },
         providers: [provider],
         models: [titleModel],

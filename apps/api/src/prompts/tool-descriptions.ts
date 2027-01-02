@@ -18,6 +18,7 @@ export const TOOL_PROMPT_IDS = [
   'unlink',
   'report',
   'glob',
+  'task',
 ] as const;
 
 export type ToolPromptId = (typeof TOOL_PROMPT_IDS)[number];

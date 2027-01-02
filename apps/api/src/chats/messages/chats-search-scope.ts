@@ -86,11 +86,18 @@ export function resolveSearchScopes(
 ) {
   const baseOwnerDoc = sql`d.owner_user_id = ${ownerUserId}`;
   const baseOwnerParent = sql`c.owner_user_id = ${ownerUserId}`;
-  const ownerDoc = chatId ? withChatId(baseOwnerDoc, chatId) : baseOwnerDoc;
+
+  // A search of all Chats leaves subagents out; one named Chat can be one.
+  const ownerDoc = chatId
+    ? withChatId(baseOwnerDoc, chatId)
+    : sql`(${baseOwnerDoc} AND d.chat_id NOT IN (
+        SELECT s.id FROM chats s
+        WHERE s.owner_user_id = ${ownerUserId} AND s.spawned_by_chat_id IS NOT NULL
+      ))`;
 
   const ownerParent = chatId
     ? sql`(${baseOwnerParent} AND c.id = ${chatId})`
-    : baseOwnerParent;
+    : sql`(${baseOwnerParent} AND c.spawned_by_chat_id IS NULL)`;
 
   const isRequired = timeRange?.constraint === 'required';
 

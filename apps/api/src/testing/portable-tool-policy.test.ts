@@ -296,6 +296,7 @@ describe('portable web address policy', () => {
       'monitor',
       'link',
       'unlink',
+      'task',
       'report',
     ]);
     expect(PORTABLE_TOOL_PERMISSIONS).not.toHaveProperty(

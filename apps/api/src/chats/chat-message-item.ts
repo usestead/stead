@@ -40,6 +40,7 @@ const renderChatMessage = loadPackagedTemplate<
     readonly relay: boolean;
     readonly failure: boolean;
     readonly writeOffered: boolean;
+    readonly subagent: boolean;
   }
 >(__dirname, 'chat-message');
 
@@ -91,8 +92,10 @@ export function createChatMessageItem(input: {
   readonly artifactLocator: string | undefined;
   /** Whether the tool catalog of the Run offers `write`. */
   readonly writeOffered: boolean;
+  /** Whether the message is the task that this Chat was created for. */
+  readonly subagent: boolean;
 }): AuthoredContextItemPart {
-  const { message, started } = input;
+  const { message, started, writeOffered, subagent } = input;
   const { kind, senderChatId, sourceRunId, title } = message;
   const content = contentPayload(message, input.artifactLocator);
 
@@ -107,6 +110,7 @@ export function createChatMessageItem(input: {
       relation: started ? 'started' : 'joined',
       title,
       ...content,
+      ...(subagent && { subagent }),
     },
     body: renderChatMessage({
       ...content,
@@ -115,16 +119,22 @@ export function createChatMessageItem(input: {
       relayPromised:
         started && message.kind === 'written' && !message.writeBack,
       title: escapeChatMessageTags(chatTitleLabel(title)),
-      written: kind === 'written',
-      relay: kind === 'relay',
-      failure: kind === 'failure',
+      ...kindFlags(kind),
       body: escapeChatMessageTags(
         neutralizeReservedDelimiters(content.body ?? ''),
       ),
-      writeOffered: input.writeOffered,
+      writeOffered,
+      subagent,
     }),
   });
 }
+
+/** The template has no comparison, so each kind is a flag of its own. */
+const kindFlags = (kind: ChatMessage['kind']) => ({
+  written: kind === 'written',
+  relay: kind === 'relay',
+  failure: kind === 'failure',
+});
 
 function contentPayload(
   message: ChatMessage,

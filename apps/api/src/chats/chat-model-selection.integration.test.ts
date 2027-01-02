@@ -88,7 +88,11 @@ const PROVIDER = {
 function configFor(selector: string | null): SteadConfig {
   return {
     ...BUILT_IN_DEFAULTS,
-    defaults: { selector, titleGenerationSelector: null },
+    defaults: {
+      selector,
+      titleGenerationSelector: null,
+      subagentSelector: null,
+    },
     providers: [PROVIDER],
     models: [CODEX, FAST],
     modelRoles: [

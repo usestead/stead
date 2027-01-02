@@ -143,6 +143,12 @@ A new Chat made by another user from a public share. It receives only what the
 public share shows.
 _Avoid_: public fork
 
+**Subagent**:
+A Chat that a Run of another Chat created with `task`, to do one task and return
+its final reply there. While that other Chat exists, the lists of Chats leave the
+subagent out.
+_Avoid_: child agent, subtask, worker
+
 **Chat link**:
 An owner's record that a Chat is associated with one GitHub pull request,
 added by the assistant or the owner. It reads and watches nothing, and a fork
@@ -489,8 +495,9 @@ _Avoid_: access mode
 
 **Owner-accepted mode**:
 The permission mode of the latest Run that the owner started in a Chat, with a
-send, a follow-up Run, or `/compact`. It is the upper limit for a Run that a
-Chat-to-Chat message starts there.
+send, a follow-up Run, or `/compact`. A subagent without such a Run has the mode
+of the Run that created it. It is the upper limit for a Run that a Chat-to-Chat
+message starts there.
 
 **Permission group**:
 The operator's allow and reject rules for one exact tool id, applied to each

@@ -163,6 +163,7 @@ function setup(
       config: {
         runs: {
           maxWritesPerChain: state.limit === undefined ? 100 : state.limit,
+          maxLiveSubagents: 8,
         },
         tools: { permissionModes: state.modes ?? ['default', 'bypass'] },
       },

@@ -77,6 +77,7 @@ import { BashMonitorService } from '../jobs/bash-monitor.service';
 import { ChatMessageReplyService } from './chat-messages/chat-message-reply.service';
 import { ChatMessageReplyWorker } from './chat-messages/chat-message-reply.worker';
 import { ChatMessageWriter } from './chat-messages/chat-message-writer.service';
+import { SubagentSpawner } from './chat-messages/subagent-spawner.service';
 import { MessageRunService } from './chat-messages/message-run.service';
 import { MonitorRunService } from './monitor-run.service';
 import { MonitorRegistry, createMonitorSources } from './monitor-registry';
@@ -203,6 +204,7 @@ export const WORKSPACE_OAUTH_DEPS = Symbol('WORKSPACE_OAUTH_DEPS');
     JobNoticeRunService,
     MessageRunService,
     ChatMessageWriter,
+    SubagentSpawner,
     ChatMessageReplyService,
     ChatMessageReplyWorker,
     MonitorRunService,

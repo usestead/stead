@@ -14,7 +14,7 @@ import { ChatsRepository, type Db } from './chats-repository';
 import { MessagesRepository } from './messages-repository';
 import { RunEventsRepository, RunsRepository } from '../runs/runs-repository';
 import { isRecord, isString } from '@workspace/runtime-safety';
-import type { ChatModelSelection, McpLoginNotices } from '../db/schema';
+import type {} from '../db/schema';
 
 type LoggedQuery = {
   sql: string;
@@ -165,39 +165,7 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
     expect(queryContains(queries, ownerUserId)).toBe(true);
   });
 
-  function stubFindById(
-    impl: (
-      chatId: string,
-      ownerUserId: string,
-    ) => Promise<
-      | {
-          id: string;
-          ownerUserId: string;
-          title: string | null;
-          visibility: 'private' | 'public';
-          createdAt: Date;
-          updatedAt: Date;
-          archivedAt: Date | null;
-          modelSelection: ChatModelSelection | null;
-          projectId: string | null;
-          skillCatalogBaseline: null;
-          skillCatalogRebakedFrom: null;
-          skillCatalogTold: null;
-          workspaceRoot: string | null;
-          workspaceExecutorId: string | null;
-          workspaceGeneration: number;
-          workspacePin: null;
-          artifactSeq: number;
-          mcpLoginNotices: McpLoginNotices;
-          queuePausedAt: Date | null;
-          workspaceTold: string | null;
-          workspaceToldFrom: string | null;
-          workspaceToldAvailable: boolean | null;
-          workspaceDetachReason: string | null;
-        }
-      | undefined
-    >,
-  ) {
+  function stubFindById(impl: ChatsRepository['findById']) {
     return vi
       .spyOn(ChatsRepository.prototype, 'findById')
       .mockImplementation(impl);
@@ -226,6 +194,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -263,6 +235,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -300,6 +276,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -341,6 +321,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -377,6 +361,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -411,6 +399,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,
@@ -448,6 +440,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
       artifactSeq: 0,
       mcpLoginNotices: {},
       queuePausedAt: null,
+      spawnedByChatId: null,
+      spawnedByRunId: null,
+      spawnedByToolCallId: null,
+      spawnPermissionMode: null,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceToldAvailable: null,
@@ -707,6 +703,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
     const archived = {
       mcpLoginNotices: {},
       queuePausedAt: null,
+      spawnedByChatId: null,
+      spawnedByRunId: null,
+      spawnedByToolCallId: null,
+      spawnPermissionMode: null,
       workspacePin: null,
       id: chatId,
       ownerUserId,
@@ -782,6 +782,10 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         artifactSeq: 0,
         mcpLoginNotices: {},
         queuePausedAt: null,
+        spawnedByChatId: null,
+        spawnedByRunId: null,
+        spawnedByToolCallId: null,
+        spawnPermissionMode: null,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceToldAvailable: null,

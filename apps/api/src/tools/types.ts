@@ -252,6 +252,14 @@ export interface ToolContext {
     },
   ) => Promise<ToolResult>;
   /**
+   * Creates a subagent for a `task` call, from the trusted worker service.
+   * Absent in a process without that service, where the call fails closed.
+   */
+  readonly spawnSubagent?: (
+    context: ToolContext,
+    input: { readonly title: string; readonly prompt: string },
+  ) => Promise<ToolResult>;
+  /**
    * The settings a job this Run starts inherits: the Run's selector and
    * selection effort, frozen on the claim (design D8), never the served
    * model's live configuration.

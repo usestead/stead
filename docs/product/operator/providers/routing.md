@@ -252,7 +252,8 @@ happens:
 Each error names the role and the field.
 
 `defaults.selector` is the default model selector.
-`defaults.titleGenerationSelector` is the selector for title generation. Each
+`defaults.titleGenerationSelector` is the selector for title generation, and
+`defaults.subagentSelector` the one for [subagents](../subagents.md). Each
 holds one model id or one role selector, and startup checks that it resolves. A
 role resolves to its first candidate unless the Chat has a fallback hold on a
 later candidate. The hold ends at its revert time, when its model leaves the

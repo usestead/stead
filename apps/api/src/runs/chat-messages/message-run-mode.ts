@@ -6,7 +6,7 @@
 
 import { and, desc, eq, isNotNull, or, sql } from 'drizzle-orm';
 
-import { messages, runEvents, runs } from '../../db/schema';
+import { chats, messages, runEvents, runs } from '../../db/schema';
 import {
   PERMISSION_MODES_BY_AUTHORITY,
   type PermissionMode,
@@ -16,7 +16,9 @@ import { type Db } from '../../db/tenant-db.service';
 /**
  * The owner-accepted mode of a Chat: the mode of its latest Run that an owner
  * send, an owner follow-up, or an owner `/compact` started. A Run that a host
- * message started never changes it. Undefined when the Chat has no such Run.
+ * message started never changes it. A subagent with no such Run has the mode of
+ * the Run that created it (subagents D3): the owner accepted that Run. Undefined
+ * for any other Chat with no such Run.
  */
 export async function latestOwnerMode(
   tx: Db,
@@ -51,7 +53,14 @@ export async function latestOwnerMode(
     .orderBy(desc(runs.createdAt), desc(runs.id))
     .limit(1);
 
-  return selected?.mode;
+  if (selected) return selected.mode;
+
+  const [spawned] = await tx
+    .select({ mode: chats.spawnPermissionMode })
+    .from(chats)
+    .where(and(eq(chats.id, chatId), eq(chats.ownerUserId, ownerUserId)));
+
+  return spawned?.mode ?? undefined;
 }
 
 /** The mode with less authority. */

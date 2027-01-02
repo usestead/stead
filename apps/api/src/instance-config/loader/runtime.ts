@@ -17,7 +17,7 @@ import {
 } from './primitives';
 import { assertSelectorReferencesCatalog } from './model-roles';
 
-/** `defaults.selector`/`defaults.titleGenerationSelector`, cross-checked
+/** The selectors under `defaults`, cross-checked
  *  against the already-resolved model catalog and model roles. */
 export function resolveDefaults(
   raw: RawInstanceConfig | undefined,
@@ -28,32 +28,25 @@ export function resolveDefaults(
   const modelIds = new Set(models.map((model) => model.id));
   const roleNames = new Set(modelRoles.map((role) => role.name));
 
-  const selector = resolveNullableString({
-    configPath: 'defaults.selector',
-    ...readLeaf(raw, 'defaults', 'selector'),
-    env,
-  });
+  const resolveSelector = (key: keyof SteadConfig['defaults']) => {
+    const configPath = `defaults.${key}`;
 
-  const titleGenerationSelector = resolveNullableString({
-    configPath: 'defaults.titleGenerationSelector',
-    ...readLeaf(raw, 'defaults', 'titleGenerationSelector'),
-    env,
-  });
+    const selector = resolveNullableString({
+      configPath,
+      ...readLeaf(raw, 'defaults', key),
+      env,
+    });
 
-  assertSelectorReferencesCatalog(
-    'defaults.selector',
-    selector,
-    modelIds,
-    roleNames,
-  );
-  assertSelectorReferencesCatalog(
-    'defaults.titleGenerationSelector',
-    titleGenerationSelector,
-    modelIds,
-    roleNames,
-  );
+    assertSelectorReferencesCatalog(configPath, selector, modelIds, roleNames);
 
-  return { selector, titleGenerationSelector };
+    return selector;
+  };
+
+  return {
+    selector: resolveSelector('selector'),
+    titleGenerationSelector: resolveSelector('titleGenerationSelector'),
+    subagentSelector: resolveSelector('subagentSelector'),
+  };
 }
 
 /** The largest count that `write_chains.count`, an `integer`, can hold. */
@@ -81,6 +74,7 @@ export function resolveRunsConfig(
       'maxWritesPerChain',
       MAX_CHAIN_COUNT,
     ),
+    maxLiveSubagents: resolveNullableRunLimit(raw, env, 'maxLiveSubagents'),
     // nullable:false guarantees a number, never null — see resolveNumeric.
     heartbeatSeconds: requireResolvedNumber(
       resolveNumeric({
@@ -193,7 +187,11 @@ function credentialKeyConfigError(
 function resolveNullableRunLimit(
   raw: RawInstanceConfig | undefined,
   env: NodeJS.ProcessEnv,
-  key: 'maxOutputTokens' | 'maxWritesPerChain' | 'timeoutSeconds',
+  key:
+    | 'maxLiveSubagents'
+    | 'maxOutputTokens'
+    | 'maxWritesPerChain'
+    | 'timeoutSeconds',
   max?: number,
 ): number | null {
   return resolveNumeric({

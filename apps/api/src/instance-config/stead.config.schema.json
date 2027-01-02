@@ -906,6 +906,10 @@
         "titleGenerationSelector": {
           "$ref": "#/$defs/nullableString",
           "description": "Model selector used to generate chat titles: either a `models[].id` or `@` plus a `modelRoles` key. Must reference a configured model or model role when set (boot failure otherwise); unset means title generation is skipped."
+        },
+        "subagentSelector": {
+          "$ref": "#/$defs/nullableString",
+          "description": "Model selector of a new subagent: either a `models[].id` or `@` plus a `modelRoles` key. Must reference a configured model or model role when set (boot failure otherwise); unset means a subagent copies the selection of the Chat that created it."
         }
       }
     },
@@ -1232,6 +1236,10 @@
         "maxWritesPerChain": {
           "$ref": "#/$defs/nullableNumberOrToken",
           "description": "How many Chat-to-Chat messages one write chain may hold: the messages that one action of the owner led to, in all Chats. At the limit, a Run's write to another Chat is refused. Defaults to 100; null = no limit. Zero, a negative value, a fraction, or a value above 2147483647 fails startup."
+        },
+        "maxLiveSubagents": {
+          "$ref": "#/$defs/nullableNumberOrToken",
+          "description": "How many subagents of one Chat may have a live Run at the same time. At the limit, a `task` call is refused. Defaults to 8; null = no limit. Zero, a negative value, or a fraction fails startup."
         },
         "timeoutSeconds": {
           "$ref": "#/$defs/nullableNumberOrToken",

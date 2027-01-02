@@ -32,6 +32,7 @@ function configuredCodexModels(): ModelsService {
       defaults: {
         selector: CODEX_MODEL_ID,
         titleGenerationSelector: null,
+        subagentSelector: null,
       },
       providers: [
         {

@@ -27,7 +27,7 @@ const run = {
   runId: RUN_ID,
   chatId: CHAT_B,
   userId: 'owner-1',
-  userMessage: { id: MESSAGE_ID },
+  userMessage: { id: MESSAGE_ID, seq: 1 },
 };
 
 const delivery = (overrides: Partial<ChatDelivery> = {}) =>
@@ -70,6 +70,8 @@ function setup(
     mode?: 'default' | 'bypass';
     maxBytes?: number;
     seq?: number | null;
+    subagent?: boolean;
+    messageSeq?: number;
   } = {},
 ) {
   const listDelivered = vi
@@ -87,7 +89,11 @@ function setup(
 
   const context = createChatMessageContext({
     tx: drizzle.mock(),
-    run,
+    run: {
+      ...run,
+      userMessage: { ...run.userMessage, seq: input.messageSeq ?? 1 },
+    },
+    subagent: input.subagent ?? false,
     triggerParts: input.triggerParts ?? [],
     offeredToolIds: input.offered ?? ['read', 'write'],
     permissions: {
@@ -106,6 +112,17 @@ function setup(
 afterEach(() => vi.restoreAllMocks());
 
 describe('createChatMessageContext', () => {
+  it.each([
+    ['the first message of a subagent', { subagent: true }, true],
+    ['a later message to a subagent', { subagent: true, messageSeq: 3 }, false],
+    ['the first message of another Chat', { subagent: false }, false],
+  ])('says that the Chat is a subagent: %s', async (_name, input, said) => {
+    const { items } = await setup(input).context;
+
+    expect(items).toHaveLength(1);
+    expect(items[0]?.data.text.includes('This Chat is a subagent.')).toBe(said);
+  });
+
   it('authors one item for each message delivered to the received message', async () => {
     const second = '77777777-7777-4777-8777-777777777777';
 
@@ -196,6 +213,7 @@ describe('createChatMessageContext', () => {
       started: true,
       artifactLocator: undefined,
       writeOffered: true,
+      subagent: false,
     });
 
     const { context, listDelivered } = setup({

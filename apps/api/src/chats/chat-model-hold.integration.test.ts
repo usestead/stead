@@ -116,7 +116,11 @@ const PROVIDER = {
 
 const CONFIG: SteadConfig = {
   ...BUILT_IN_DEFAULTS,
-  defaults: { selector: '@coding', titleGenerationSelector: null },
+  defaults: {
+    selector: '@coding',
+    titleGenerationSelector: null,
+    subagentSelector: null,
+  },
   providers: [PROVIDER],
   models: [CODEX, SONNET, FAST],
   modelRoles: [

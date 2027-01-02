@@ -39,6 +39,21 @@ export class WriteChainsRepository {
     return charged?.count;
   }
 
+  /** The messages of the chain. Exact after a charge, which locks the row. */
+  async count(chainId: string, ownerUserId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ count: writeChains.count })
+      .from(writeChains)
+      .where(
+        and(
+          eq(writeChains.id, chainId),
+          eq(writeChains.ownerUserId, ownerUserId),
+        ),
+      );
+
+    return row?.count ?? 0;
+  }
+
   /** Move a Run to a new chain, because an action of the owner reached it. */
   async startNewChain(runId: string, ownerUserId: string): Promise<void> {
     await this.db

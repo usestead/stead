@@ -245,7 +245,10 @@ function literalCandidateFilters(
     before: range?.before
       ? sql`AND m.created_at < ${timestamptzParam(range.before)}`
       : sql``,
-    chat: scope.chatId ? sql`AND c.id = ${scope.chatId}` : sql``,
+    // A search of all Chats leaves subagents out; one named Chat can be one.
+    chat: scope.chatId
+      ? sql`AND c.id = ${scope.chatId}`
+      : sql`AND c.spawned_by_chat_id IS NULL`,
   };
 }
 

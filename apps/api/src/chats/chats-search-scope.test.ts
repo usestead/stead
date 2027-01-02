@@ -17,11 +17,15 @@ describe('resolveSearchScopes', () => {
     const { scope, rangePreference } = resolveSearchScopes('owner-1');
 
     const doc = compile(scope.document);
-    expect(doc.sql).toBe('d.owner_user_id = $1');
-    expect(doc.params).toStrictEqual(['owner-1']);
+    expect(doc.sql.replaceAll(/\s+/g, ' ')).toBe(
+      '(d.owner_user_id = $1 AND d.chat_id NOT IN ( SELECT s.id FROM chats s WHERE s.owner_user_id = $2 AND s.spawned_by_chat_id IS NOT NULL ))',
+    );
+    expect(doc.params).toStrictEqual(['owner-1', 'owner-1']);
 
     const parent = compile(scope.parent);
-    expect(parent.sql).toBe('c.owner_user_id = $1');
+    expect(parent.sql).toBe(
+      '(c.owner_user_id = $1 AND c.spawned_by_chat_id IS NULL)',
+    );
     expect(parent.params).toStrictEqual(['owner-1']);
 
     expect(rangePreference).toBeUndefined();
@@ -38,10 +42,12 @@ describe('resolveSearchScopes', () => {
       const { scope } = resolveSearchScopes('owner-1', range);
       const { sql: text, params } = compile(scope.document);
 
-      expect(text).toBe(
-        '(d.owner_user_id = $1 AND d.first_message_at < $2::timestamptz AND d.last_message_at >= $3::timestamptz)',
+      expect(text).toContain('d.owner_user_id = $1');
+      expect(text).toContain(
+        ' AND d.first_message_at < $3::timestamptz AND d.last_message_at >= $4::timestamptz)',
       );
       expect(params).toStrictEqual([
+        'owner-1',
         'owner-1',
         BEFORE.toISOString(),
         AFTER.toISOString(),
@@ -76,7 +82,7 @@ describe('resolveSearchScopes', () => {
       );
 
       expect(afterOnly.sql).not.toContain('first_message_at');
-      expect(afterOnly.sql).toContain('d.last_message_at >= $2::timestamptz');
+      expect(afterOnly.sql).toContain('d.last_message_at >= $3::timestamptz');
 
       const beforeOnly = compile(
         resolveSearchScopes('owner-1', {
@@ -86,7 +92,7 @@ describe('resolveSearchScopes', () => {
       );
 
       expect(beforeOnly.sql).not.toContain('last_message_at');
-      expect(beforeOnly.sql).toContain('d.first_message_at < $2::timestamptz');
+      expect(beforeOnly.sql).toContain('d.first_message_at < $3::timestamptz');
     });
 
     it('applies exactly one clause for a one-sided parent EXISTS range', () => {

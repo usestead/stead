@@ -629,7 +629,11 @@ const HOSTED_MODEL: SystemModelCatalogEntry = {
 /** Two models on two providers: the Run's, and the one hosting the search. */
 const HOSTED_INSTANCE: Pick<SteadConfig, 'defaults' | 'providers' | 'models'> =
   {
-    defaults: { selector: testModelEntry.id, titleGenerationSelector: null },
+    defaults: {
+      selector: testModelEntry.id,
+      titleGenerationSelector: null,
+      subagentSelector: null,
+    },
     providers: [
       {
         id: testModelEntry.provider,

@@ -150,6 +150,7 @@ export class AttemptStagedContextService {
       const chatMessages = await createChatMessageContext({
         tx: input.tx,
         run: input.input,
+        subagent: input.prompt.chat.spawnedByRunId !== null,
         triggerParts: input.triggerParts ?? input.input.userMessage.parts,
         offeredToolIds: input.effectiveContext.admittedIds,
         permissions: input.permissions,
