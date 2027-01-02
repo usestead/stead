@@ -242,7 +242,7 @@ function ChatItemDialogs({
   );
 }
 
-function useChatActivity(chat: ChatResponse) {
+function useChatActivity({ chat, isActive }: ChatItemProps) {
   const runs = useOptionalActiveRuns();
   const live = runs?.activeChatIds.has(chat.id) ?? false;
   const status = runs?.runStatusByChatId.get(chat.id);
@@ -253,7 +253,8 @@ function useChatActivity(chat: ChatResponse) {
     activityStatus: resolveChatActivityStatus({
       processing,
       background: waiting || (!live && (chat.runningJobs ?? 0) > 0),
-      outcome: runs?.unseenRunOutcomes.get(chat.id),
+      // The open Chat's page reports its own outcome as seen.
+      outcome: isActive ? undefined : chat.unseenRun?.outcome,
     }),
     runPhase: processing ? runs?.runPhaseByChatId.get(chat.id) : undefined,
   };
@@ -327,7 +328,7 @@ type ChatItemProps = {
 // A Run update notifies every row. Only pass this Chat's activity through
 // the memo boundary, so unrelated Runs leave the menu and dialogs alone.
 export function ChatItem(props: ChatItemProps) {
-  const activity = useChatActivity(props.chat);
+  const activity = useChatActivity(props);
 
   return <ChatItemContent {...props} {...activity} />;
 }

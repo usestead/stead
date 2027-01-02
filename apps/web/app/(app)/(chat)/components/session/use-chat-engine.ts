@@ -540,21 +540,18 @@ type UseChatPresenceEffectsArgs = {
   messages: Array<UIMessage>;
   chatId: string;
   trackRun: (runId: string, chatId: string, label: string) => void;
-  markChatSeen: (chatId: string) => void;
   refreshChatBinding: () => void;
 };
 
-/** Registers the active run globally (for cross-chat completion toasts) and
- *  clears this chat's unseen badge on open. */
+/** Registers the active run globally, for cross-chat completion toasts. */
 export function useChatPresenceEffects({
   status,
   messages,
   chatId,
   trackRun,
-  markChatSeen,
   refreshChatBinding,
 }: UseChatPresenceEffectsArgs) {
-  // Register the active run globally so its completion notifies (toast + badge)
+  // Register the active run globally so its completion notifies (a toast)
   // if the user navigates to another chat before it finishes — the durable
   // worker keeps generating regardless (#50). Label the toast with the first
   // user turn, so "Reply ready — <question>" is meaningful.
@@ -568,9 +565,4 @@ export function useChatPresenceEffects({
 
   useWorkspacePreparationRefresh(status, refreshChatBinding);
   useWorkspaceTransitionRefresh(messages, status, refreshChatBinding);
-
-  // Opening a chat clears its unseen-completion badge.
-  useEffect(() => {
-    markChatSeen(chatId);
-  }, [chatId, markChatSeen]);
 }

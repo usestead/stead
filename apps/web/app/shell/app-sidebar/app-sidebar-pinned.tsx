@@ -29,7 +29,7 @@ import {
 import { ArchivedBadge } from "@/components/archived-badge";
 import { SidebarRowTitle } from "@/components/sidebar-row-title";
 import { useOptionalActiveRuns } from "@/contexts/active-runs-context";
-import { useChatsQuery } from "@/lib/services/chat/queries";
+import { useChatsQuery, type ChatResponse } from "@/lib/services/chat/queries";
 import { useSetChatArchive } from "@/lib/services/chat/management";
 import { useReorderPins, useUnpinItem } from "@/lib/services/pins/mutations";
 import { usePins } from "@/lib/services/pins/queries";
@@ -223,7 +223,14 @@ function usePinnedChatActions(
   };
 }
 
-function usePinnedChatActivityState(pin: PinnedChat, runningJobs: number) {
+/** The Chat-list fields a pinned row shows; its pin card holds neither. */
+type PinnedChatSummary = Pick<ChatResponse, "runningJobs" | "unseenRun">;
+
+function usePinnedChatActivityState(
+  pin: PinnedChat,
+  summary: PinnedChatSummary | undefined,
+  isActive: boolean,
+) {
   const activeRuns = useOptionalActiveRuns();
   const live = activeRuns?.activeChatIds.has(pin.itemId) ?? false;
 
@@ -236,8 +243,9 @@ function usePinnedChatActivityState(pin: PinnedChat, runningJobs: number) {
     processing,
     status: resolveChatActivityStatus({
       processing,
-      background: waiting || (!live && runningJobs > 0),
-      outcome: activeRuns?.unseenRunOutcomes.get(pin.itemId),
+      background: waiting || (!live && (summary?.runningJobs ?? 0) > 0),
+      // The open Chat's page reports its own outcome as seen.
+      outcome: isActive ? undefined : summary?.unseenRun?.outcome,
     }),
     phase: processing
       ? activeRuns?.runPhaseByChatId.get(pin.itemId)
@@ -291,13 +299,13 @@ type PinnedRowProps<TPin> = {
 export function PinnedChatRow({
   pin,
   dragControls,
-  runningJobs,
-}: PinnedRowProps<PinnedChat> & { runningJobs: number }) {
+  summary,
+}: PinnedRowProps<PinnedChat> & { summary?: PinnedChatSummary }) {
   const pathname = usePathname();
-  const activity = usePinnedChatActivityState(pin, runningJobs);
   const label = pin.item.title ?? UNTITLED_CHAT_LABEL;
   const isArchived = pin.item.archivedAt !== null;
   const isActive = pathname === `/chat/${pin.itemId}`;
+  const activity = usePinnedChatActivityState(pin, summary, isActive);
   const actions = usePinnedChatActions(pin, isArchived);
 
   return (
@@ -325,12 +333,12 @@ export function PinnedChatRow({
 
 function SortablePinnedRow({
   pin,
-  runningJobsByChatId,
+  summaryByChatId,
   onDragStart,
   onReorderCommit,
 }: {
   pin: PinnedItem;
-  runningJobsByChatId: ReadonlyMap<string, number>;
+  summaryByChatId: ReadonlyMap<string, PinnedChatSummary>;
   onDragStart: () => void;
   onReorderCommit: () => void;
 }) {
@@ -352,7 +360,7 @@ function SortablePinnedRow({
           <PinnedChatRow
             pin={pin}
             dragControls={dragControls}
-            runningJobs={runningJobsByChatId.get(pin.itemId) ?? 0}
+            summary={summaryByChatId.get(pin.itemId)}
           />
         </PinRowSurface>
       ) : (
@@ -410,17 +418,10 @@ function usePinnedChatSummaries(pins: Array<PinnedItem> | undefined) {
 
   const { data } = useChatsQuery(pinnedChatsFilters(), hasChatPins);
 
-  return useMemo(() => {
-    const runningJobsByChatId = new Map<string, number>();
-
-    for (const page of data?.pages ?? []) {
-      for (const chat of page) {
-        runningJobsByChatId.set(chat.id, chat.runningJobs);
-      }
-    }
-
-    return runningJobsByChatId;
-  }, [data]);
+  return useMemo(
+    () => new Map((data?.pages.flat() ?? []).map((chat) => [chat.id, chat])),
+    [data],
+  );
 }
 
 /**
@@ -432,7 +433,7 @@ function usePinnedChatSummaries(pins: Array<PinnedItem> | undefined) {
  */
 export function AppSidebarPinned() {
   const { data: pins } = usePins();
-  const runningJobsByChatId = usePinnedChatSummaries(pins);
+  const summaryByChatId = usePinnedChatSummaries(pins);
 
   const { items, setItems, onDragStart, onReorderCommit } =
     useReorderablePins(pins);
@@ -463,7 +464,7 @@ export function AppSidebarPinned() {
               <SortablePinnedRow
                 key={pinKey(pin)}
                 pin={pin}
-                runningJobsByChatId={runningJobsByChatId}
+                summaryByChatId={summaryByChatId}
                 onDragStart={onDragStart}
                 onReorderCommit={onReorderCommit}
               />

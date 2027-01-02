@@ -121,18 +121,11 @@ function ConnectionProbe() {
 }
 
 function RunsProbe() {
-  const {
-    activeChatIds,
-    runPhaseByChatId,
-    runStatusByChatId,
-    unseenRunOutcomes,
-  } = useActiveRuns();
+  const { activeChatIds, runPhaseByChatId, runStatusByChatId } =
+    useActiveRuns();
 
   return (
     <div>
-      <span data-testid="completed">
-        {String(unseenRunOutcomes.has(chatId))}
-      </span>
       <span data-testid="processing">{String(activeChatIds.has(chatId))}</span>
       <span data-testid="phase">{runPhaseByChatId.get(chatId) ?? "none"}</span>
       <span data-testid="run-status">
@@ -1060,18 +1053,21 @@ describe("ActiveRunsProvider with live updates", () => {
     expect(screen.getByTestId("phase").textContent).toBe("none");
   });
 
-  it("notifies the completion of a run whose first message is already terminal", async () => {
-    renderLive(
+  it("handles the completion of a run whose first message is already terminal", async () => {
+    const { invalidate } = renderLive(
       <ActiveRunsProvider>
         <RunsProbe />
       </ActiveRunsProvider>,
     );
+
     latestSocket().serverOpen();
 
     latestSocket().serverSend(JSON.stringify(runUpdated("completed")));
 
     await waitFor(() =>
-      expect(screen.getByTestId("completed").textContent).toBe("true"),
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: chatQueryKeys.lists(),
+      }),
     );
     expect(screen.getByTestId("processing").textContent).toBe("false");
   });

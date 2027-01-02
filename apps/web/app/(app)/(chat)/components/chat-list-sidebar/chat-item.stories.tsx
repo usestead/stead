@@ -223,8 +223,7 @@ const meta = {
     isPinned: false,
     projects: [],
   },
-  // The mocked activity is ID-KEYED, not per-story state: only
-  // "chat-processing", "chat-unread" and "chat-failed" carry a dot. This is stable across every story, so on the
+  // The mocked activity is ID-KEYED, not per-story state. This is stable across every story, so on the
   // autodocs page (where all stories co-render and share the one module-level
   // useActiveRuns spy) each row shows the status matching ITS OWN chat.id —
   // Basic ("chat-1") stays clean instead of inheriting a status story's state.
@@ -239,10 +238,6 @@ const meta = {
       runStatusByChatId: new Map([
         ["chat-awaiting", "awaiting_jobs" as const],
         ["chat-quota", "awaiting_quota" as const],
-      ]),
-      unseenRunOutcomes: new Map([
-        ["chat-unread", "completed"],
-        ["chat-failed", "failed"],
       ]),
     });
     usePinItem.mockReturnValue({ mutate: pinMutate, isPending: false });
@@ -437,8 +432,13 @@ export const Background: Story = {
  * @summary chat with an unseen completed reply (unread dot)
  */
 export const Unread: Story = {
-  // "chat-unread" is the id the meta beforeEach marks completed-but-unseen.
-  args: { chat: { ...baseChat, id: "chat-unread" } },
+  args: {
+    chat: {
+      ...baseChat,
+      id: "chat-unread",
+      unseenRun: { id: "run-1", outcome: "completed" },
+    },
+  },
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -453,12 +453,41 @@ export const Unread: Story = {
  * @summary chat with an unseen failed run (failed dot)
  */
 export const Failed: Story = {
-  // "chat-failed" is the id the meta beforeEach marks failed-but-unseen.
-  args: { chat: { ...baseChat, id: "chat-failed" } },
+  args: {
+    chat: {
+      ...baseChat,
+      id: "chat-failed",
+      unseenRun: { id: "run-1", outcome: "failed" },
+    },
+  },
   tags: ["ai-generated"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByLabelText("Run failed")).toBeInTheDocument();
+    await expect(canvas.queryByLabelText("Unread reply")).toBeNull();
+  },
+};
+
+/**
+ * The open chat shows no outcome mark: its own page reports what it shows, and
+ * a mark must not flash on a reply the owner is watching.
+ *
+ * @summary open chat with an unseen outcome (no dot)
+ */
+export const OpenWithUnseenOutcome: Story = {
+  args: {
+    isActive: true,
+    chat: {
+      ...baseChat,
+      id: "chat-open-unseen",
+      unseenRun: { id: "run-1", outcome: "failed" },
+    },
+  },
+  parameters: contrastKnownIssue232,
+  tags: ["ai-generated"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByLabelText("Run failed")).toBeNull();
     await expect(canvas.queryByLabelText("Unread reply")).toBeNull();
   },
 };

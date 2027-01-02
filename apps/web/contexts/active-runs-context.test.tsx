@@ -119,14 +119,7 @@ const Probe = memo(function Probe({
   const context = useActiveRuns();
   onContext?.(context);
 
-  const {
-    activeChatIds,
-    unseenRunOutcomes,
-    runStatusByChatId,
-    trackRun,
-    untrackChat,
-    markChatSeen,
-  } = context;
+  const { activeChatIds, runStatusByChatId, trackRun, untrackChat } = context;
 
   return (
     <div>
@@ -134,10 +127,6 @@ const Probe = memo(function Probe({
       <span data-testid="processing">{String(activeChatIds.has(chatId))}</span>
       <span data-testid="run-status">
         {runStatusByChatId.get(chatId) ?? "none"}
-      </span>
-      <span data-testid="unread">{String(unseenRunOutcomes.has(chatId))}</span>
-      <span data-testid="outcome">
-        {unseenRunOutcomes.get(chatId) ?? "none"}
       </span>
       <button
         type="button"
@@ -147,9 +136,6 @@ const Probe = memo(function Probe({
       </button>
       <button type="button" onClick={() => untrackChat(chatId)}>
         untrack
-      </button>
-      <button type="button" onClick={() => markChatSeen(chatId)}>
-        mark seen
       </button>
     </div>
   );
@@ -251,7 +237,6 @@ describe("ActiveRunsProvider — mount re-hydration (GET /me/runs?status=active)
     await waitFor(() =>
       expect(screen.getByTestId("processing").textContent).toBe("true"),
     );
-    expect(screen.getByTestId("unread").textContent).toBe("false");
     await waitFor(() =>
       expect(screen.getByTestId("run-status").textContent).toBe(
         "running_model",
@@ -348,7 +333,7 @@ describe("ActiveRunsProvider — mount re-hydration (GET /me/runs?status=active)
 });
 
 describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
-  it("marks the chat processing while the run is non-terminal, then unread + notifies once it completes", async () => {
+  it("marks the chat processing while the run is non-terminal, then notifies once it completes", async () => {
     stubActiveRunsNetwork();
     runHandler = (runId) =>
       Promise.resolve(
@@ -364,7 +349,6 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("processing").textContent).toBe("true"),
     );
-    expect(screen.getByTestId("unread").textContent).toBe("false");
 
     // Simulate the run reaching a terminal status without waiting on the real
     // POLL_MS interval — write directly into the SAME QueryClient cache
@@ -377,9 +361,8 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
     });
 
     await waitFor(() =>
-      expect(screen.getByTestId("unread").textContent).toBe("true"),
+      expect(screen.getByTestId("processing").textContent).toBe("false"),
     );
-    expect(screen.getByTestId("processing").textContent).toBe("false");
     await waitFor(() =>
       expect(screen.getAllByText("Reply ready — Tracked chat")).toHaveLength(1),
     );
@@ -446,11 +429,10 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
           ?.isInvalidated,
       ).toBe(true);
     });
-    // Suppressed as already-visible: no toast, no unread badge — but the
+    // Suppressed as already-visible: no toast — but the
     // chat list, detail, and messages caches are invalidated so the visible
     // chat's content and binding state catch up to the server.
     expect(screen.queryByText(/Reply ready/)).toBeNull();
-    expect(screen.getByTestId("unread").textContent).toBe("false");
   });
 
   it("stops suppressing completion after the viewer moves to another chat", async () => {
@@ -504,7 +486,7 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
       status: "completed",
     });
     await waitFor(() =>
-      expect(screen.getByTestId("unread").textContent).toBe("true"),
+      expect(screen.getByText("Reply ready — Tracked chat")).toBeTruthy(),
     );
 
     // A redundant cache write for the same (already-dropped) run must not
@@ -518,7 +500,7 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
     expect(screen.getAllByText("Reply ready — Tracked chat")).toHaveLength(1);
   });
 
-  it("does not notify or mark unseen for a compaction Run in a hidden tab", async () => {
+  it("does not notify for a compaction Run in a hidden tab", async () => {
     stubActiveRunsNetwork();
     Object.defineProperty(document, "hidden", {
       configurable: true,
@@ -550,7 +532,6 @@ describe("ActiveRunsProvider — poll-to-completion (useQueries)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("processing").textContent).toBe("false"),
     );
-    expect(screen.getByTestId("unread").textContent).toBe("false");
     expect(screen.queryByText(/Reply ready/)).toBeNull();
     expect(screen.queryByText(/Run failed/)).toBeNull();
   });
@@ -690,7 +671,7 @@ describe("ActiveRunsProvider — polled quota wait history", () => {
 });
 
 describe("ActiveRunsProvider — failed/expired runs", () => {
-  it("surfaces a failure toast (not a completion toast) and still sets the badge", async () => {
+  it("surfaces a failure toast (not a completion toast)", async () => {
     stubActiveRunsNetwork();
     runHandler = (runId) =>
       Promise.resolve(
@@ -712,14 +693,13 @@ describe("ActiveRunsProvider — failed/expired runs", () => {
     });
 
     await waitFor(() =>
-      expect(screen.getByTestId("outcome").textContent).toBe("failed"),
+      expect(screen.getByText("Run failed — Tracked chat")).toBeTruthy(),
     );
-    expect(screen.getByText("Run failed — Tracked chat")).toBeTruthy();
     expect(screen.queryByText(/Reply ready/)).toBeNull();
   });
 });
 
-describe("ActiveRunsProvider — untrackChat / markChatSeen", () => {
+describe("ActiveRunsProvider — untrackChat", () => {
   it("untrackChat drops that chat's tracked run (removeChatRuns' matching branch)", async () => {
     stubActiveRunsNetwork();
     runHandler = (runId) =>
@@ -738,35 +718,6 @@ describe("ActiveRunsProvider — untrackChat / markChatSeen", () => {
     screen.getByText("untrack").click();
     await waitFor(() =>
       expect(screen.getByTestId("processing").textContent).toBe("false"),
-    );
-  });
-
-  it("markChatSeen clears the unread badge (clearSeenChat's matching branch)", async () => {
-    stubActiveRunsNetwork();
-    runHandler = (runId) =>
-      Promise.resolve(
-        jsonResponse(
-          runResponseFixture({ id: runId, status: "running_model" }),
-        ),
-      );
-
-    const { queryClient } = renderProbe("chat-seen");
-    screen.getByText("track").click();
-    await waitFor(() =>
-      expect(screen.getByTestId("processing").textContent).toBe("true"),
-    );
-    queryClient.setQueryData(activeRunsQueryKeys.run("run-track"), {
-      id: "run-track",
-      kind: "turn",
-      status: "completed",
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId("unread").textContent).toBe("true"),
-    );
-
-    screen.getByText("mark seen").click();
-    await waitFor(() =>
-      expect(screen.getByTestId("unread").textContent).toBe("false"),
     );
   });
 });

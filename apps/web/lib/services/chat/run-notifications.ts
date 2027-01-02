@@ -23,7 +23,7 @@ export function isTerminalRunStatus(status: RunStatus): boolean {
   return TERMINAL.has(status);
 }
 
-/** The outcome to surface as a toast and an unseen badge (null = stay silent). */
+/** The outcome to surface as a toast (null = stay silent). */
 export type TerminalResolution = "completed" | "failed" | null;
 
 /**
