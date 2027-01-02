@@ -506,6 +506,8 @@ export class FakeStreamingModelClient {
  */
 export class FakeModelsService implements ModelSelectionValidator {
   credential: string | null = 'sk-test';
+  /** The model of a send that names none and whose Chat stores none. */
+  defaultSelector: string | undefined;
   readonly client = new FakeStreamingModelClient();
   readonly createClientCalls: Array<unknown> = [];
 
@@ -570,7 +572,7 @@ export class FakeModelsService implements ModelSelectionValidator {
   ) {
     return resolveSelectionFromCatalog(
       {
-        defaultSelector: undefined,
+        defaultSelector: this.defaultSelector,
         roleCandidates: () => undefined,
         model: (modelId) =>
           this.isAvailable(modelId)

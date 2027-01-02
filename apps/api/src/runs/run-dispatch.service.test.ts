@@ -8,13 +8,16 @@ import { type Db, TenantDbService } from '../db/tenant-db.service';
 import * as writtenTurn from './chat-messages/written-turn';
 import {
   CHAT_MESSAGE_REPLIES_QUEUE,
+  TELEGRAM_REPLIES_QUEUE,
   runsQueueDefinition,
   type RunJob,
 } from './run-queues';
 import * as replyFinalizer from './run-reply-finalizer';
 import { RunDispatchService } from './run-dispatch.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
-import { type Run } from '../db/schema';
+import { ChatsRepository } from '../chats/chats-repository';
+import { type Chat, type Run } from '../db/schema';
+import { type SteadConfig } from '../instance-config/stead-config';
 import { asDouble } from '../testing/support';
 
 const job: RunJob = {
@@ -292,5 +295,81 @@ describe('RunDispatchService.enqueueMessageReply', () => {
     await expect(dispatch.enqueueMessageReply(tx, endedRun)).rejects.toThrow(
       'queue send failed',
     );
+  });
+
+  describe('the replies that a Run owes to Telegram', () => {
+    const telegram = { token: '1:a', botId: '1', apiOrigin: 'https://x' };
+    const tx: Db = drizzle.mock();
+
+    async function end(
+      run: Partial<Run>,
+      {
+        surface = 'telegram',
+        channels = { telegram },
+      }: {
+        surface?: Chat['ownerSurface'] | null;
+        channels?: SteadConfig['channels'];
+      } = {},
+    ) {
+      vi.spyOn(writtenTurn, 'writtenTurnOf').mockResolvedValue(undefined);
+
+      const find = vi
+        .spyOn(ChatsRepository.prototype, 'findById')
+        .mockResolvedValue(
+          surface === null
+            ? undefined
+            : asDouble<Chat>({ ownerSurface: surface }),
+        );
+
+      const q = queue();
+      const enqueue = vi.spyOn(q, 'enqueue');
+
+      await new RunDispatchService(
+        q,
+        {
+          config: { ...BUILT_IN_DEFAULTS, channels },
+          productUserAgent: 'stead/test',
+        },
+        tenantDb(),
+      ).enqueueMessageReply(
+        tx,
+        asDouble<Run>({
+          id: 'run-1',
+          chatId: 'chat-1',
+          userId: 'user-1',
+          kind: 'turn',
+          status: 'completed',
+          ...run,
+        }),
+      );
+
+      return { enqueue, find };
+    }
+
+    it.each(['completed', 'failed', 'expired'] as const)(
+      'are enqueued under the Run id in the transaction of its end: %s',
+      async (status) => {
+        const { enqueue, find } = await end({ status });
+
+        expect(find).toHaveBeenCalledWith('chat-1', 'user-1');
+        expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+          TELEGRAM_REPLIES_QUEUE,
+          { runId: 'run-1', userId: 'user-1', part: 0, rateLimits: 0 },
+          { tx, id: 'run-1' },
+        );
+      },
+    );
+
+    it.each([
+      ['a cancelled Run', { status: 'cancelled' as const }, {}],
+      ['a compaction Run', { kind: 'compaction' as const }, {}],
+      ['a Chat last used on the web', {}, { surface: 'web' as const }],
+      ['a Chat that is gone', {}, { surface: null }],
+      ['an installation without a bot', {}, { channels: {} }],
+    ])('are none for %s', async (_name, run, state) => {
+      const { enqueue } = await end(run, state);
+
+      expect(enqueue).not.toHaveBeenCalled();
+    });
   });
 });

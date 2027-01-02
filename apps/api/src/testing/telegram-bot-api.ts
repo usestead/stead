@@ -34,7 +34,7 @@ function createState() {
   const updates: Array<{ update_id: number; message?: ScriptedMessage }> = [];
   const sent: Array<{ chatId: string; text: string }> = [];
   const polls: Array<number | undefined> = [];
-  const refusals = new Map<string, Array<Refusal>>();
+  const refusals = new Map<string, Array<Refusal | 'accept'>>();
 
   const answer = (method: string, call: Call) => {
     if (method === 'getMe') return { id: 4242, username: 'stead_test_bot' };
@@ -67,7 +67,7 @@ function respond(state: State, url: string, body: string) {
 
   const refusal = state.refusals.get(method)?.shift();
 
-  return refusal
+  return refusal && refusal !== 'accept'
     ? { status: refusal.status, body: refusal.body ?? { ok: false } }
     : {
         status: 200,
@@ -84,7 +84,8 @@ function respond(state: State, url: string, body: string) {
  */
 export async function startTelegramBotApi() {
   const state = createState();
-  let nextUpdateId = 100;
+  // Above the ids of an earlier server, whose offset the database can hold.
+  let nextUpdateId = Math.floor(Date.now() / 1000);
 
   const server = createServer((request, response) => {
     void text(request).then((received) => {
@@ -119,8 +120,8 @@ export async function startTelegramBotApi() {
       return update_id;
     },
     receiveUpdate,
-    /** Refuse the next request of a method. */
-    refuse(method: string, refusal: Refusal) {
+    /** Refuse the next request of a method, after `accept` lets one through. */
+    refuse(method: string, refusal: Refusal | 'accept') {
       state.refusals.set(method, [
         ...(state.refusals.get(method) ?? []),
         refusal,

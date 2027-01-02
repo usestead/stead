@@ -108,6 +108,31 @@ export const telegramPollSchema = z.object({
 });
 export type TelegramPoll = z.infer<typeof telegramPollSchema>;
 
+export const telegramReplyJobSchema = z.object({
+  runId: z.string().uuid().describe('The Run that ended.'),
+  userId: z
+    .string()
+    .min(1)
+    .describe('The chat owner; the consumer acts under this identity.'),
+  part: z
+    .number()
+    .int()
+    .gte(0)
+    .describe('Which message of the replies this job sends, from 0.'),
+  rateLimits: z
+    .number()
+    .int()
+    .gte(0)
+    .describe('How many times Telegram limited this part.'),
+  named: z
+    .boolean()
+    .describe(
+      'Whether the messages start with the title of their Chat. The first\npart decides it, so its job has no value.\n',
+    )
+    .optional(),
+});
+export type TelegramReplyJob = z.infer<typeof telegramReplyJobSchema>;
+
 export const runsChannel = {
   address: 'runs',
   payload: runJobSchema,
@@ -175,4 +200,10 @@ export const telegramPollsChannel = {
     expireInSeconds: 60,
   },
   payload: telegramPollSchema,
+} as const;
+
+export const telegramRepliesChannel = {
+  address: 'telegram-replies',
+  options: { retryLimit: 5, retryDelay: 30, retryBackoff: true },
+  payload: telegramReplyJobSchema,
 } as const;

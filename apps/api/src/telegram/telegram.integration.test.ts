@@ -3,26 +3,15 @@
  * Stead, presses Start in a scripted Telegram, and removes the link again.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-
-import { Logger, type INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { z } from 'zod';
 
-import { AppModule } from '../app.module';
-import { configureApp } from '../app.setup';
-import type { RawChannelsConfig } from '../instance-config/stead-config';
-import { CanonicalSearchCoverageService } from '../search/canonical-search-activation.service';
-import { cookieOf } from '../testing/support';
+import { registerOwner, startTelegramApp } from '../testing/telegram-app';
 import {
   startTelegramBotApi,
-  TELEGRAM_TOKEN,
   type TelegramBotApi,
 } from '../testing/telegram-bot-api';
-import { TEST_PASSWORD } from '../testing/test-password';
 
 /** A poll starts within a second of the last one. */
 const WAIT = { timeout: 15_000, interval: 100 };
@@ -38,50 +27,8 @@ const channelSchema = z.object({
 
 const linkCodeSchema = z.object({ url: z.url(), expiresAt: z.iso.datetime() });
 
-/** Starts the API with one configuration, and restores the last one on close. */
-async function startApp(channels: RawChannelsConfig) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'telegram-config-'));
-  const file = path.join(directory, 'stead.config.json');
-
-  writeFileSync(
-    file,
-    JSON.stringify({
-      channels,
-      tools: { permissions: { read: { allow: true } } },
-    }),
-  );
-  const previous = process.env.STEAD_CONFIG_PATH;
-  process.env.STEAD_CONFIG_PATH = file;
-
-  const testing = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(CanonicalSearchCoverageService)
-    .useValue({ assertReady: () => Promise.resolve() })
-    .compile();
-
-  const app: INestApplication<import('http').Server> =
-    testing.createNestApplication();
-
-  configureApp(app);
-  await app.listen(0);
-
-  return {
-    http: app.getHttpServer(),
-    close: async () => {
-      await app.close();
-      process.env.STEAD_CONFIG_PATH = previous;
-      rmSync(directory, { recursive: true, force: true });
-    },
-  };
-}
-
 async function register(http: import('http').Server) {
-  const email = `telegram-${crypto.randomUUID()}@test.com`;
-
-  const cookie = cookieOf(
-    await request(http)
-      .post('/auth/v1/register')
-      .send({ email, password: TEST_PASSWORD, name: 'Owner' }),
-  );
+  const { email, cookie } = await registerOwner(http);
 
   return {
     email,
@@ -98,18 +45,16 @@ async function register(http: import('http').Server) {
 
 describe('the Telegram channel', () => {
   let api: TelegramBotApi;
-  let app: Awaited<ReturnType<typeof startApp>>;
+  let app: Awaited<ReturnType<typeof startTelegramApp>>;
   const account = Date.now();
   const logged = vi.fn();
 
   beforeAll(async () => {
-    process.env.TEST_TELEGRAM_BOT_TOKEN = TELEGRAM_TOKEN;
-
     for (const level of ['log', 'warn', 'error'] as const)
       vi.spyOn(Logger.prototype, level).mockImplementation(logged);
 
     api = await startTelegramBotApi();
-    app = await startApp({
+    app = await startTelegramApp({
       telegram: {
         token: '{env:TEST_TELEGRAM_BOT_TOKEN}',
         apiOrigin: api.origin,
@@ -120,7 +65,6 @@ describe('the Telegram channel', () => {
   afterAll(async () => {
     await app?.close();
     api?.close();
-    delete process.env.TEST_TELEGRAM_BOT_TOKEN;
     vi.restoreAllMocks();
   });
 
@@ -180,9 +124,59 @@ describe('the Telegram channel', () => {
   });
 });
 
+describe('two API processes with one bot', () => {
+  it('handle each update one time, and one goes on when the other stops', async () => {
+    const api = await startTelegramBotApi();
+
+    const telegram = {
+      token: '{env:TEST_TELEGRAM_BOT_TOKEN}',
+      apiOrigin: api.origin,
+    };
+
+    const first = await startTelegramApp({ telegram });
+    const second = await startTelegramApp({ telegram });
+
+    const link = async (
+      owner: Awaited<ReturnType<typeof register>>,
+      wait = WAIT,
+    ) => {
+      const { url } = linkCodeSchema.parse((await owner.openLink()).body);
+      const code = new URL(url).searchParams.get('start');
+      api.receive(Date.now() * 10, { text: `/start ${code}` });
+      await vi.waitFor(async () => {
+        expect((await owner.read()).link).not.toBeNull();
+      }, wait);
+    };
+
+    // The bot answers after the commit that the link shows.
+    const sent = (count: number) =>
+      vi.waitFor(() => {
+        expect(api.sent.length).toBeGreaterThanOrEqual(count);
+      }, WAIT);
+
+    try {
+      const owner = await register(second.http);
+      await vi.waitFor(async () => {
+        expect((await owner.read()).botUsername).not.toBeNull();
+      }, WAIT);
+      await link(owner);
+      await sent(1);
+
+      await first.close();
+      // A poll that stopped with its process waits for the minute of the cron.
+      await link(await register(second.http), { ...WAIT, timeout: 130_000 });
+      await sent(2);
+      expect(api.sent).toHaveLength(2);
+    } finally {
+      await second.close();
+      api.close();
+    }
+  }, 180_000);
+});
+
 describe('an installation without a bot', () => {
   it('reports that the channel is not available', async () => {
-    const app = await startApp({});
+    const app = await startTelegramApp({});
 
     try {
       const owner = await register(app.http);

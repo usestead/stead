@@ -14,6 +14,11 @@ import {
 import { advance } from './bot-state';
 import { BOT_TEXTS } from './bot-texts';
 import { inChannelLane } from './channel-lane';
+import {
+  acceptOwnerMessage,
+  LinkRemovedError,
+  type OwnerSend,
+} from './owner-message';
 
 /** What the bot says back. It is sent after the commit and never awaited. */
 export type BotAnswer = { readonly chatId: string; readonly text: string };
@@ -31,6 +36,7 @@ type Sender = {
 };
 
 const START_CODE = /^\/start\s+(\S+)\s*$/u;
+const START = /^\/start(?:\s|$)/u;
 const UNLINK = /^\/unlink\s*$/u;
 
 /**
@@ -40,11 +46,28 @@ const UNLINK = /^\/unlink\s*$/u;
 export class TelegramUpdateHandler {
   private readonly tenantDb: TenantDbService;
 
-  constructor(private readonly database: TenantTransactionExecutor) {
+  constructor(
+    private readonly database: TenantTransactionExecutor,
+    private readonly send: OwnerSend,
+  ) {
     this.tenantDb = new TenantDbService(database);
   }
 
   async handle(
+    update: TelegramUpdate,
+    position: Position,
+  ): Promise<BotAnswer | undefined> {
+    try {
+      return await this.handleOnce(update, position);
+    } catch (error) {
+      if (!(error instanceof LinkRemovedError)) throw error;
+
+      // The sender is a stranger now.
+      return this.handleOnce(update, position);
+    }
+  }
+
+  private async handleOnce(
     update: TelegramUpdate,
     position: Position,
   ): Promise<BotAnswer | undefined> {
@@ -130,12 +153,37 @@ export class TelegramUpdateHandler {
       const text =
         linkedOwner === undefined
           ? await acceptLink(links, sender)
-          : await answerLinked(links, sender);
+          : await this.answerLinked(tx, links, linkedOwner, sender);
 
       await move(tx);
 
       return text;
     });
+  }
+
+  private async answerLinked(
+    tx: Db,
+    links: TelegramLinksRepository,
+    ownerUserId: string,
+    { text, code, codeOwner }: Sender,
+  ): Promise<string | undefined> {
+    if (UNLINK.test(text ?? '')) {
+      await links.unlink();
+
+      return BOT_TEXTS.unlinked;
+    }
+
+    if (START.test(text ?? '')) {
+      if (codeOwner !== undefined && codeOwner !== ownerUserId)
+        return BOT_TEXTS.accountTaken;
+
+      // The code did its work, so nobody else can use it to replace this link.
+      if (code !== undefined) await links.takeCode(code, new Date());
+
+      return BOT_TEXTS.linked(await links.accountName());
+    }
+
+    return acceptOwnerMessage(tx, { ownerUserId, links, text }, this.send);
   }
 }
 
@@ -147,27 +195,6 @@ async function acceptLink(
     return BOT_TEXTS.codeNotOpen;
 
   await links.link(account);
-
-  return BOT_TEXTS.linked(await links.accountName());
-}
-
-async function answerLinked(
-  links: TelegramLinksRepository,
-  { text = '', code, codeOwner, linkedOwner }: Sender,
-): Promise<string | undefined> {
-  if (UNLINK.test(text)) {
-    await links.unlink();
-
-    return BOT_TEXTS.unlinked;
-  }
-
-  if (!/^\/start(?:\s|$)/u.test(text)) return undefined;
-
-  if (codeOwner !== undefined && codeOwner !== linkedOwner)
-    return BOT_TEXTS.accountTaken;
-
-  // The code did its work, so nobody else can use it to replace this link.
-  if (code !== undefined) await links.takeCode(code, new Date());
 
   return BOT_TEXTS.linked(await links.accountName());
 }

@@ -17,6 +17,7 @@ import {
   type Chat,
   type ChatDelivery,
   type Message,
+  type OwnerSurface,
   type Run,
 } from '../../db/schema';
 import {
@@ -50,7 +51,11 @@ import {
 import { MediaService, type MediaDescriber } from '../../media/media.service';
 import { type MessagePart } from '../context-builder';
 import { resolveOwnerFileParts, toRunUserMessage } from '../chat-message-parts';
-import { claimActiveRunSlot, clearActiveRunSlot } from './chat-admission';
+import {
+  claimActiveRunSlot,
+  clearActiveRunSlot,
+  hasMoreAuthority,
+} from './chat-admission';
 import { RunWaitService } from '../../runs/run-wait.service';
 import { retryRunTransaction } from '../../runs/run-transaction';
 import { type SendableDeliveryMode } from '../dto/chat-deliveries.dto';
@@ -121,6 +126,8 @@ export type PersistUserMessageAndRunInput = {
    * stores the message as an item, an idle Chat starts a Run as usual.
    */
   delivery?: SendableDeliveryMode | undefined;
+  /** Where the owner sends from. The Chat keeps the newest one. */
+  surface: OwnerSurface;
   targetRunId: string;
   /**
    * Whether this transaction must win the Chat's creation lock: true on the
@@ -242,6 +249,7 @@ export class ChatLoopService {
       message: turn.message,
       parts: turn.parts,
       delivery,
+      surface: 'web',
       targetRunId: randomUUID(),
       takeCreationLock: true,
     });
@@ -307,6 +315,7 @@ export class ChatLoopService {
       chatId: input.chatId,
       userId: input.userId,
       ...input.turn,
+      surface: 'web',
       targetRunId: randomUUID(),
       takeCreationLock: false,
     });
@@ -396,8 +405,11 @@ export class ChatLoopService {
     );
   }
 
-  /** The admission transaction itself: every step below runs in `tx`. */
-  private async admitUserMessageAndRun(
+  /**
+   * The admission transaction itself: every step below runs in `tx`. A caller
+   * with a transaction of its own enqueues the Run and retries a deadlock.
+   */
+  async admitUserMessageAndRun(
     tx: Db,
     input: PersistUserMessageAndRunInput,
   ): Promise<PersistUserMessageAndRunResult | PendingDeliveryAnswer> {
@@ -585,10 +597,15 @@ export class ChatLoopService {
 
     return {
       state: 'blocked',
-      kind: slotState.kind,
+      kind: slotState.run.kind,
       // A compaction in flight queues the item instead of steering a Run that
-      // is not serving it (run-steering D2).
-      mode: slotState.kind === 'compaction' ? 'queue' : input.delivery,
+      // is not serving it (run-steering D2). So does a Run with more authority
+      // than a send from Telegram: a steer would act with it.
+      mode:
+        slotState.run.kind === 'compaction' ||
+        (input.surface === 'telegram' && hasMoreAuthority(slotState.run, input))
+          ? 'queue'
+          : input.delivery,
     };
   }
 
@@ -692,7 +709,11 @@ export class ChatLoopService {
 
     if (createdByUs) return { chat, userMessage: turn.userMessage };
 
-    const locked = await chatsRepo.touch(input.chatId, input.userId);
+    const locked = await chatsRepo.touch(
+      input.chatId,
+      input.userId,
+      input.surface,
+    );
 
     return { chat: locked ?? chat, userMessage: turn.userMessage };
   }
