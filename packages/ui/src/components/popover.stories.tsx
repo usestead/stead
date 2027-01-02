@@ -1,3 +1,5 @@
+import { useRef, useState } from "react";
+
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, screen, waitFor } from "storybook/test";
 
@@ -22,8 +24,8 @@ import {
   PopoverTrigger,
 } from "./popover.js";
 
-// Every story in this file except `InDialog` is `shadcn-example` (the meta
-// default below), transcribed from the shadcn Popover docs examples
+// Every story in this file except `InDialog` and `AnchoredToElement` is
+// `shadcn-example` (the meta default below), transcribed from the shadcn Popover docs examples
 // (https://ui.shadcn.com/docs/components/base/popover): `Basic` from the
 // default demo at the top of the page (`popover-demo`), `WithHeader` from
 // the "Basic" section (`popover-basic`), `Alignments` from "Align"
@@ -36,7 +38,8 @@ import {
 // as `ai-generated` on a mistaken belief that `radix-nova`-only preview
 // availability made them incompatible (see packages/ui/AGENTS.md's
 // "Compatibility is about USAGE" note). `InDialog` (its tag overrides the
-// meta default) is our own composition test with no upstream doc coverage.
+// meta default) is our own composition test with no upstream doc coverage, and
+// `AnchoredToElement` covers the `anchor` that we pass through.
 // Upstream example we intentionally skip: RTL (excluded by convention, and
 // nova-only regardless).
 const meta = {
@@ -361,5 +364,64 @@ export const InDialog: Story = {
         "This popover appears inside a dialog. Click the button to open it.",
       ),
     ).toBeInTheDocument();
+  },
+};
+
+function AnchoredPopover() {
+  const anchor = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div
+      ref={anchor}
+      data-testid="anchor"
+      className="m-40 flex w-96 justify-end rounded-lg border p-4"
+    >
+      <Input
+        aria-label="Search"
+        className="w-40"
+        onChange={(event) => setOpen(event.target.value !== "")}
+      />
+      <Popover open={open}>
+        <PopoverContent
+          anchor={anchor}
+          side="top"
+          align="start"
+          aria-label="Results"
+          initialFocus={false}
+        >
+          Opened by the field, above its card
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * Use `anchor` for a popover that code opens, without a trigger, against an
+ * element of the page. The play function measures its place.
+ *
+ * @summary for a popover placed against another element
+ */
+export const AnchoredToElement: Story = {
+  tags: ["ai-generated"],
+  // Axe misreads the focus guards that Base UI puts around an open popup.
+  parameters: {
+    a11y: {
+      config: { rules: [{ id: "aria-hidden-focus", enabled: false }] },
+    },
+  },
+  render: () => <AnchoredPopover />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByLabelText("Search"), "a");
+    const popup = await screen.findByRole("dialog", { name: "Results" });
+    const anchor = canvas.getByTestId("anchor");
+
+    await waitFor(() => {
+      const above = popup.getBoundingClientRect();
+      const card = anchor.getBoundingClientRect();
+      expect(above.bottom).toBeLessThanOrEqual(card.top);
+      expect(Math.abs(above.left - card.left)).toBeLessThan(2);
+    });
   },
 };

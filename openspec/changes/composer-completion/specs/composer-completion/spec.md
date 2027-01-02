@@ -149,7 +149,8 @@ origin. The parser of the message route MUST recognize exactly these names.
 ### Requirement: A dollar sign offers the skills of the Chat
 
 The list MUST open when the caret is after a `$` that the API reads as the start of a mention. The rules for
-code, `\$`, and the character before the `$` MUST be those of the API. It MUST hold the skills of the mention
+code, `\$`, and the character before the `$` MUST be those of the API. It MUST NOT open in a text that a send runs as
+a command. It MUST hold the skills of the mention
 list, each with its description. It MUST mark a skill of the Workspace.
 
 #### Scenario: A skill in a sentence

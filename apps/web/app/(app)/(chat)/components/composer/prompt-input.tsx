@@ -33,7 +33,7 @@ export const PromptInput = ({ className, ...props }: PromptInputProps) => (
 
 /** No fine pointer and no hover: a phone or a tablet without a trackpad.
  *  Read per keypress, so attaching a keyboard and trackpad takes effect. */
-function touchOnly(): boolean {
+export function touchOnly(): boolean {
   return window.matchMedia("(pointer: coarse) and (hover: none)").matches;
 }
 
@@ -58,6 +58,8 @@ export type PromptInputTextareaProps = ComponentProps<
   /** Replaces the submit of Mod+Enter: while a Run is active, Enter steers and
    *  Mod+Enter queues (run-steering D11). */
   onModEnter?: () => void;
+  /** Runs before the composer's own keys; `preventDefault` takes the key. */
+  onKeyDown?: KeyboardEventHandler<HTMLTextAreaElement>;
 };
 
 function useDesktopFocus(
@@ -71,13 +73,23 @@ function useDesktopFocus(
   }, [autoFocus, textareaRef]);
 }
 
-function promptKeyDown(
-  submitBehavior: NonNullable<PromptInputTextareaProps["submitBehavior"]>,
-  onModEnter: PromptInputTextareaProps["onModEnter"],
-): KeyboardEventHandler<HTMLTextAreaElement> {
+function promptKeyDown({
+  submitBehavior,
+  onModEnter,
+  onKeyDown,
+}: Pick<PromptInputTextareaProps, "onModEnter" | "onKeyDown"> & {
+  submitBehavior: NonNullable<PromptInputTextareaProps["submitBehavior"]>;
+}): KeyboardEventHandler<HTMLTextAreaElement> {
   return (e) => {
+    onKeyDown?.(e);
+
+    if (e.defaultPrevented) return;
+
     // Alt+Enter chords are never the composer's: a recorded shortcut may own one.
-    if (e.key !== "Enter" || e.altKey || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || e.altKey) return;
+
+    // Safari reports the Enter that confirms a composition only by its code.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
 
     // Exactly Mod+Enter, the fixed chord it is declared as: with Shift or
     // Alt added the keys may be a recorded shortcut, which the dispatcher
@@ -106,6 +118,7 @@ export const PromptInputTextarea = ({
   maxHeight = 164,
   submitBehavior = "enter",
   onModEnter,
+  onKeyDown,
   autoFocus,
   ...props
 }: PromptInputTextareaProps) => {
@@ -130,7 +143,7 @@ export const PromptInputTextarea = ({
       ref={textareaRef}
       className={className}
       onChange={onChange}
-      onKeyDown={promptKeyDown(submitBehavior, onModEnter)}
+      onKeyDown={promptKeyDown({ submitBehavior, onModEnter, onKeyDown })}
       {...props}
     />
   );

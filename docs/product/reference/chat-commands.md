@@ -2,6 +2,7 @@
 summary: "Chat composer commands rename or compact the current Chat without adding a user message"
 read_when:
   - you want to rename or compact a Chat from its composer
+  - you want to know how the list of commands or skills in the composer works
   - you need to know whether slash-prefixed text is a command or a message
 spec: chat-commands
 ---
@@ -11,6 +12,32 @@ spec: chat-commands
 Commands run when you send them to an existing Chat. A command does not add its
 text to message history. Names are exact and case-sensitive. Unknown names,
 including paths such as `/etc/hosts`, are ordinary messages.
+
+## The list in the composer
+
+In the web client, `/` at the start of a message opens a list of the commands
+above the composer. Each entry shows the argument of the command and what the
+command does. The list opens only when a send would run a command. A new Chat,
+an archived Chat, and a draft with an attachment have no list.
+
+`$` opens the same list with the [skills](context-documents.md#skill-files) that
+your message can activate.
+
+The list filters by the text between the `/` or `$` and the caret. A complete
+name comes first, then names that start with the text, then names with a part
+after a hyphen that starts with it. Only typing opens the list. A click into a
+name does not.
+
+| Key                    | Effect while an entry is highlighted                            |
+| ---------------------- | --------------------------------------------------------------- |
+| Up, Down               | Move the highlight                                              |
+| Tab, or a click or tap | Insert the entry and a space                                    |
+| Enter                  | Insert the entry and a space, or send when the name is complete |
+| Escape                 | Close the list for this word. A live Run continues              |
+
+Inserting an entry changes the draft and sends nothing. One undo restores the
+draft. On a touch keyboard Enter adds a line. A key with a modifier keeps its
+meaning in the composer, so Ctrl+Enter or ⌘+Enter still queues during a Run.
 
 ## `/rename <title>`
 

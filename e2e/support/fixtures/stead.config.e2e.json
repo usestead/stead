@@ -142,6 +142,11 @@
       "mcp__fixture_local__lookup": { "allow": true }
     }
   },
+  // One package for composer-completion.spec.ts. It is manual-only, so no other
+  // test's system prompt names it.
+  "skills": {
+    "directories": ["./skills"]
+  },
   "knowledge": {
     "root": "{env:E2E_KNOWLEDGE_ROOT:-/tmp/stead-e2e-knowledge}"
   },
