@@ -8,8 +8,10 @@ import {
   E2E_API_PORT,
   E2E_API_URL,
   E2E_MODEL_PORT,
+  E2E_TELEGRAM_PORT,
   MODEL_URL,
   readPort,
+  TELEGRAM_URL,
 } from "./e2e/support/model-server-client";
 import { daemonBinary } from "@workspace/machine-protocol";
 
@@ -159,6 +161,17 @@ export default defineConfig({
       stderr: "pipe",
     },
     {
+      // A scripted Telegram, which the API polls with its production client.
+      name: "telegram",
+      command: "node --import tsx e2e/support/telegram-server.ts",
+      env: webServerEnv({ E2E_TELEGRAM_PORT }),
+      url: `${TELEGRAM_URL}/ready`,
+      timeout: 30_000,
+      reuseExistingServer: false,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+    {
       name: "api",
       command: startDatabase
         ? `node --import tsx e2e/support/run-after-ready.ts ${dbReadyUrl} pnpm --filter api ${profile ? "start:prod" : "dev"}`
@@ -185,6 +198,7 @@ export default defineConfig({
         // overrides a variable the process already has).
         SENTRY_DSN: "",
         E2E_MCP_URL: `http://localhost:${mcpPort}/mcp`,
+        E2E_TELEGRAM_URL: TELEGRAM_URL,
         // Operator settings (model ids) come from the instance config file —
         // bare env vars are not a config source (instance-config, #166).
         STEAD_CONFIG_PATH: path.resolve(

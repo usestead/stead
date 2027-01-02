@@ -156,9 +156,9 @@ All of it comes from the harness in `e2e/support/`:
 - Each run boots every server and does a production `next build`, so a run
   takes minutes even for one test. Write all of a change's tests in one spec
   file and run them together.
-- Ports 4300–4304 (web, API, DB-ready, model, MCP) and 55433 (Docker
+- Ports 4300–4305 (web, API, DB-ready, model, MCP, Telegram) and 55433 (Docker
   Postgres) must be free; remap with `E2E_WEB_PORT`, `E2E_API_PORT`,
-  `E2E_DB_READY_PORT`, `E2E_MODEL_PORT`, `E2E_MCP_PORT`, `E2E_DB_PORT`.
+  `E2E_DB_READY_PORT`, `E2E_MODEL_PORT`, `E2E_MCP_PORT`, `E2E_TELEGRAM_PORT`, `E2E_DB_PORT`.
 - An uncaught browser exception fails the test (`e2e/support/fixtures.ts`).
   A `RangeError: Incorrect locale information` means `LANG`/`LC_ALL` are not
   set.

@@ -12,6 +12,10 @@
   // docs/product/operator/mcp-tools.md
   "mcpServers": {},
 
+  // Optional. Owners can then send to Stead from a linked Telegram account.
+  // Telegram reads each message.
+  // "channels": { "telegram": { "token": "{env:TELEGRAM_BOT_TOKEN}" } },
+
   // Optional. The token is sent only to api.github.com and grants instance-wide read access.
   // "github": { "token": "{env:GITHUB_READ_TOKEN}" },
 

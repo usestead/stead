@@ -45,9 +45,9 @@ it.
 
 ## 3. `telegram-channel/settings`
 
-- [ ] 3.1 Add the Telegram section to Settings, which reads the state again while a code is open. Verify with stories for not ready, not linked, waiting for Start, linked, and a failed read.
-- [ ] 3.2 Correct `docs/product/operator/scaling.md`, whose `web` profile has no consumers now. Write the operator page: the bot, the disclosure, no webhook, the address rejects, and a change to another bot. Verify `pnpm lint:markdown`.
-- [ ] 3.3 Add a product E2E against a scripted Bot API server: link an account, send a message, get the reply, and remove the link. Amend the changeset.
+- [x] 3.1 Add the Telegram section to Settings, which reads the state again while a code is open. Verify with stories for not ready, not linked, waiting for Start, linked, and a failed read.
+- [x] 3.2 Correct `docs/product/operator/scaling.md`, whose `web` profile has no consumers now. Write the operator page: the bot, the disclosure, no webhook, the address rejects, and a change to another bot. Verify `pnpm lint:markdown`.
+- [x] 3.3 Add a product E2E against a scripted Bot API server: link an account, send a message, get the reply, and remove the link. Amend the changeset.
 
 ## 4. `telegram-channel/finalize`
 

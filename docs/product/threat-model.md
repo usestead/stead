@@ -232,6 +232,8 @@ for the owner.
   bits, is stored as a hash, works one time, and expires after 10 minutes.
 - An account without a link starts nothing and stores nothing. Only private
   chats count.
+- A message from Telegram acts with the mode `default`. Behind a live `bypass`
+  Run it waits, and only the signed-in owner can steer that Run with it.
 - The lookup of the owner runs under the transaction-local marker
   `app.channel_ingress`. Its policies admit a read of Telegram identities, of
   link codes, and of the bot row. The effect of a message then runs under the

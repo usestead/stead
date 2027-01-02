@@ -105,6 +105,13 @@
       }
     }
   },
+  // A scripted Telegram, for `telegram.spec.ts`. The token is no secret.
+  "channels": {
+    "telegram": {
+      "token": "{env:E2E_TELEGRAM_TOKEN:-1:e2e}",
+      "apiOrigin": "{env:E2E_TELEGRAM_URL:-http://localhost:4305}"
+    }
+  },
   // Tool-calling loop and conversation recall acceptance tests both drive
   // search_conversations through the mock model server; every tool is offered.
   // One declared Machine that never answers: chat-start-location.spec.ts proves

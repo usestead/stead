@@ -11,6 +11,7 @@ import {
   listReports,
 } from "../api/generated/reports/reports";
 import { listRepositories } from "../api/generated/repositories/repositories";
+import { getTelegramChannel } from "../api/generated/telegram/telegram";
 import type { Prefetch } from "../api/server-prefetch";
 import { type ChatListFilters, chatQueryKeys } from "./chat/queries";
 import { checkoutQueryKeys } from "./checkouts/queries";
@@ -23,6 +24,7 @@ import { orgUnitsQueryKeys } from "./org-units/queries";
 import { projectQueryKeys } from "./project/queries";
 import { reportQueryKeys } from "./reports/queries";
 import { repositoryQueryKeys } from "./repositories/queries";
+import { telegramQueryKeys } from "./telegram/queries";
 
 /*
  * Server-side reads for single pages, beside the shell's
@@ -51,6 +53,17 @@ export const prefetchMemory: Prefetch = (client, { options, serverFetch }) => [
   client.prefetchQuery({
     queryKey: memoryQueryKeys.mine(),
     queryFn: () => getMemory(options, serverFetch),
+  }),
+];
+
+/** Telegram settings: the channel and the owner's link. */
+export const prefetchTelegram: Prefetch = (
+  client,
+  { options, serverFetch },
+) => [
+  client.prefetchQuery({
+    queryKey: telegramQueryKeys.mine(),
+    queryFn: () => getTelegramChannel(options, serverFetch),
   }),
 ];
 

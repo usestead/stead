@@ -1,5 +1,6 @@
 ---
 "api": minor
+"web": minor
 ---
 
 - **Operators:** `channels.telegram` turns on a Telegram bot, with its token and
@@ -14,3 +15,6 @@
 - What a Run replies in that Chat returns to Telegram as plain text, also when a
   background job, a monitor, or a subagent starts the Run later. It stops once
   the owner sends in the web client.
+- Settings has a Telegram page, which says what Telegram can read before an owner
+  links. Operators set up the bot as
+  [Telegram](../docs/product/operator/telegram.md) describes.

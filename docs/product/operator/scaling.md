@@ -52,7 +52,10 @@ groups:
 Built-ins:
 
 - `all`: every group at concurrency 1; default co-located topology.
-- `web`: no consumers; pair with dedicated workers.
+- `web`: none of these groups; pair with dedicated workers.
+
+With a [Telegram bot](telegram.md), each API process also polls the bot and
+sends its replies, in every profile. A dedicated worker does neither.
 
 Unknown group/profile names fail boot. Code cannot prove fleet coverage;
 operators must deploy at least one consumer for every required group. A

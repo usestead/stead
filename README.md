@@ -34,6 +34,8 @@ Stead was called llame until December 2026.
 - **Recall**: search and read the owner's own earlier Chats, and an opt-in
   recency digest. See
   [conversation recall](docs/product/operator/conversation-recall.md).
+- **Telegram**: an owner sends to their Chats from a linked Telegram account and
+  gets the replies there. See [Telegram](docs/product/operator/telegram.md).
 - **MCP tools** from operator-configured remote and stdio servers. See
   [MCP tools](docs/product/operator/mcp-tools.md).
 
