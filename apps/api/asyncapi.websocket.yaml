@@ -179,6 +179,7 @@ components:
                 pin: null
               workspaceGeneration: 0
               modelSelection: null
+              spawnedByChatId: null
               lastMessage: How does postgres.js re-LISTEN after a dropped connection?
               runningJobs: 0
     chatDeleted:
@@ -354,6 +355,7 @@ components:
               selector: gpt-5.5
               modelId: gpt-5.5
               permissionMode: default
+              delegated: false
               status: running_model
               error: null
               quotaWait: null
@@ -373,6 +375,7 @@ components:
               selector: gpt-5.5
               modelId: gpt-5.5
               permissionMode: default
+              delegated: false
               status: awaiting_quota
               error: null
               quotaWait:

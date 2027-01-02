@@ -131,6 +131,7 @@ function createdChat(
   return {
     chat: {
       workspaceGeneration: 0,
+      spawnedByChatId: null,
       id,
       ownerUserId: "u1",
       title: null,

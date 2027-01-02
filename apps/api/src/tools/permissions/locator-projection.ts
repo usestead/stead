@@ -5,6 +5,7 @@ import {
 } from '@workspace/native-file-tools';
 
 import { type ToolAdmission } from '../types';
+import { CHAT_SCHEME } from '../../chats/chat-locator';
 import { JOB_SCHEME } from '../../jobs/job-locator';
 import {
   type LocatorContext,
@@ -194,12 +195,15 @@ export function nativeFileProjection(
   const project = (field: string, value: string): NativePathProjection => {
     if (kind === 'stop') {
       // Each `jobs` entry matches with its scheme in lower case.
-      const job =
-        field === 'jobs'
-          ? locatorIdentityOf(JOB_SCHEME)?.parse(value)
+      const scheme =
+        field === 'jobs' ? parsePathScheme(value)?.scheme : undefined;
+
+      const target =
+        scheme === JOB_SCHEME || scheme === CHAT_SCHEME
+          ? locatorIdentityOf(scheme)?.parse(value)
           : undefined;
 
-      return { canonical: job?.literal ?? value };
+      return { canonical: target?.literal ?? value };
     }
 
     if (kind === undefined || field !== 'path') return { canonical: value };

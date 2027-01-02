@@ -40,6 +40,7 @@ function chatRow(
 ): ChatListItemResponse {
   return {
     workspaceGeneration: 0,
+    spawnedByChatId: null,
     ownerUserId: "u1",
     title: null,
     visibility: "private",

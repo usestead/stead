@@ -40,7 +40,9 @@ import { NextCandidateService } from './control/next-candidate.service';
 import { NextCandidateUnavailableError } from '../models/models.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
 import { SystemPromptReceiptsRepository } from './system-prompt-receipts.repository';
-import { isTerminalRunStatus, isWaitingRunStatus } from './run-status';
+import { requestRunCancel } from './run-cancellation';
+import { isDelegatedRun } from './started-by-owner';
+import { isTerminalRunStatus } from './run-status';
 import {
   ContextReceiptResponse,
   ListRunEventsQuery,
@@ -103,7 +105,7 @@ export class RunsController {
   ): Promise<RunResponse> {
     const run = await this.findOwnedRun(id, userId);
 
-    return toRunResponse(run);
+    return this.respond(run);
   }
 
   @Get(':id/context-receipt')
@@ -169,36 +171,13 @@ export class RunsController {
     @Body() input: UpdateRunDto,
   ): Promise<RunResponse> {
     const { requested, current } = await retryRunTransaction(() =>
-      this.tenantDb.runAs(userId, async (tx) => {
-        const runs = new RunsRepository(tx);
-        let responseRun = await runs.requestCancel(id, userId);
-        let current = responseRun ?? (await runs.findById(id, userId));
-
-        if (
-          current !== undefined &&
-          isWaitingRunStatus(current.status) &&
-          current.cancelRequestedAt !== null
-        ) {
-          const woke = await this.runWait.wakeInTransaction(tx, {
-            runId: current.id,
-            userId,
-            generation: current.wakeGeneration,
-            cause: 'cancelled',
-          });
-
-          if (woke) {
-            current = (await runs.findById(id, userId)) ?? current;
-
-            if (responseRun) responseRun = current;
-          }
-        }
-
-        return { requested: responseRun, current };
-      }),
+      this.tenantDb.runAs(userId, (tx) =>
+        requestRunCancel(tx, this.runWait, { runId: id, userId }),
+      ),
     );
 
     if (requested) {
-      return toRunResponse(requested);
+      return this.respond(requested);
     }
 
     // The atomic guard missed: missing/cross-tenant (404), already terminal
@@ -209,7 +188,7 @@ export class RunsController {
       throw new ConflictException('Run already finished');
     }
 
-    return toRunResponse(run);
+    return this.respond(run);
   }
 
   /**
@@ -247,7 +226,7 @@ export class RunsController {
       throw new NextCandidateUnavailableError();
     }
 
-    return toRunResponse(outcome.run);
+    return this.respond(outcome.run);
   }
 
   /**
@@ -416,6 +395,14 @@ export class RunsController {
     if (sendDone) {
       response.write('data: [DONE]\n\n');
     }
+  }
+
+  private async respond(run: Run): Promise<RunResponse> {
+    const delegated = await this.tenantDb.runAs(run.userId, (tx) =>
+      isDelegatedRun(tx, run),
+    );
+
+    return toRunResponse(run, delegated);
   }
 
   private async findOwnedRun(runId: string, userId: string): Promise<Run> {

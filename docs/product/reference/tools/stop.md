@@ -1,10 +1,12 @@
 ---
-summary: "The stop tool: asks the host to end listed background jobs of the current Chat and reports their states"
+summary: "The stop tool: asks for the end of listed background jobs or subagents of the current Chat and reports their states"
 read_when:
   - you need to know what a model's stop call changes and returns
   - you need to know how a late or refused stop is reported
 spec: tool-calling
-configured_by: ../../operator/background-jobs.md
+configured_by:
+  - ../../operator/background-jobs.md
+  - ../../operator/subagents.md
 ---
 
 # stop
@@ -12,15 +14,17 @@ configured_by: ../../operator/background-jobs.md
 ## Purpose
 
 `stop({ jobs })` ends running [background jobs](../locators/job.md) of the
-current Chat. A job that already settled keeps its state.
+current Chat. A job that already settled keeps its state. It also ends the Run
+of a [subagent](task.md) of the current Chat.
 
 ## Arguments
 
-| Field  | Meaning                                                                            |
-| ------ | ---------------------------------------------------------------------------------- |
-| `jobs` | 1 to 16 record locators such as `job://bash-4`; no output locator, no other scheme |
+| Field  | Meaning                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------ |
+| `jobs` | 1 to 16 locators: job records such as `job://bash-4`, or subagents such as `chat://<uuid>` |
 
-The scheme matches without case.
+The scheme matches without case. A job output locator, a message locator, a
+selector, and any other scheme are refused.
 
 ## Result
 
@@ -28,9 +32,13 @@ A success holds `jobs`, one entry per locator in input order: `job`, `state`,
 and `stopped_by` when a stop ended the job (`assistant` for this tool). A
 job that settled before the call keeps its state and stopper.
 
-Every job is resolved in the owner's scope before any request is recorded. An
-unknown job, or a job of another Chat or owner, makes the whole call
-`not_found`, and no request is recorded for any listed job. A malformed or
+`subagents` is present when the call named one. Each entry holds `subagent` and
+`state`: `running`, `completed`, `failed`, `cancelled`, or `expired`.
+`owner_at_work` marks a subagent whose live Run the owner started.
+
+Every target is resolved in the owner's scope before any request is recorded. An
+unknown job, a job of another Chat or owner, or a Chat that this Chat did not create, makes the whole call
+`not_found`, and no request is recorded for any of them. A malformed or
 output locator is `invalid_input`.
 
 ## Behavior
@@ -58,9 +66,18 @@ context behavior.
 
 A repeated call requests the stop again. `stop` records no native attempt.
 
+### Subagents
+
+The call requests the cancellation of the live Run of a subagent, as the owner's
+Stop does, and waits for it in the same 5 seconds. A Run that the owner started
+in the subagent continues, and so do the background jobs of the subagent: only the
+owner can stop those, on its page. A stopped subagent sends no final reply and no failure
+notice, and a `write` to it can start other work. A call that names only
+subagents needs no host Machine.
+
 The `execute_code` classification and the host-capability gate apply: the tool
-needs a configured host Machine, to be offered, and its own
-`tools.permissions` group, and a `read-only` Run refuses it.
+is offered with `bash` or `task`, a job needs a configured host Machine, the call
+needs its own `tools.permissions` group, and a `read-only` Run refuses it.
 
 ## Errors
 

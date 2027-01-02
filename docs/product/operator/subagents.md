@@ -32,6 +32,9 @@ has one:
 `chat://` there does not refuse `task`, and it does not stop the answer of a
 subagent.
 
+[`stop`](../reference/tools/stop.md) ends the Run of a subagent. It is offered
+when `bash` or `task` is, and it needs its own group.
+
 ## Choose a model
 
 `defaults.subagentSelector` names one model id or one `@role` for each new

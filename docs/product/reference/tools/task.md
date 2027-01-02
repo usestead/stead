@@ -48,7 +48,7 @@ tells it to wait for its jobs.
 
 [`read`](../locators/chat.md) on the locator shows the work before the reply.
 `write` on it sends a correction or more work, with the context of the subagent
-intact.
+intact. [`stop`](stop.md) on it ends its Run.
 
 The Chat list, `chat://`, a date listing, the recency digest, and a search of
 all Chats leave a subagent out. An exact locator reads and searches it. When the

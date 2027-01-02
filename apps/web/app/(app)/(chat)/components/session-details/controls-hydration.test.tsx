@@ -53,6 +53,7 @@ function chatAt(root: string): ChatResponse {
     projectId: null,
     workspace: { root, pin: null },
     workspaceGeneration: 1,
+    spawnedByChatId: null,
     archivedAt: null,
   };
 }

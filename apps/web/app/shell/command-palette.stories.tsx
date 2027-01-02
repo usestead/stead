@@ -18,6 +18,7 @@ function recentChat(
 ): ChatListItemResponse {
   return {
     workspaceGeneration: 0,
+    spawnedByChatId: null,
     ownerUserId: "user-1",
     visibility: "private",
     createdAt: "2026-01-01T00:00:00.000Z",

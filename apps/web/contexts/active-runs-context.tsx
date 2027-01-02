@@ -306,6 +306,21 @@ type TerminalRunHandlerDeps = {
   routerRef: MutableRefObject<ReturnType<typeof useRouter>>;
 };
 
+/** Unconditional at the end of a Run: one can reach terminal without the client
+ *  ever seeing it live (#132 review), so this keeps the chat's list, detail,
+ *  and messages caches correct even when nobody's watching (cheap: React Query
+ *  only marks them stale here). */
+function invalidateEndedChat(queryClient: QueryClient, chatId: string): void {
+  void queryClient.invalidateQueries({ queryKey: chatQueryKeys.lists() });
+  void queryClient.invalidateQueries({
+    queryKey: chatQueryKeys.detail(chatId),
+    exact: true,
+  });
+  void queryClient.invalidateQueries({
+    queryKey: chatQueryKeys.messages(chatId),
+  });
+}
+
 function handleTerminalRun(
   runId: string,
   meta: TrackedRun,
@@ -341,20 +356,10 @@ function handleTerminalRun(
   });
 
   drop(runId);
-  // Unconditional: a run can reach terminal without the client ever seeing
-  // it live (#132 review), so this keeps the chat's list, detail, and
-  // messages caches correct even when nobody's watching (cheap — React Query
-  // only marks them stale here).
-  void queryClient.invalidateQueries({ queryKey: chatQueryKeys.lists() });
-  void queryClient.invalidateQueries({
-    queryKey: chatQueryKeys.detail(meta.chatId),
-    exact: true,
-  });
-  void queryClient.invalidateQueries({
-    queryKey: chatQueryKeys.messages(meta.chatId),
-  });
+  invalidateEndedChat(queryClient, meta.chatId);
 
-  if (run.kind === "turn") {
+  // The result of delegated work goes to the Chat that delegated it.
+  if (run.kind === "turn" && !run.delegated) {
     notifyTerminalRun(outcome, meta, setOutcomes, routerRef);
   }
 }

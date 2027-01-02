@@ -27,7 +27,7 @@ export const activeRunsQueryKeys = {
 
 export type Run = Pick<
   RunResponse,
-  "id" | "status" | "kind" | "quotaWait" | "error"
+  "id" | "status" | "kind" | "delegated" | "quotaWait" | "error"
 >;
 
 /**

@@ -112,10 +112,24 @@ describe('ChatsRepository — owner-scoped queries (defense-in-depth)', () => {
         '"id", "owner_user_id", "title", "visibility", "created_at", ' +
           '"updated_at", "archived_at", "project_id", "workspace_root", ' +
           '"workspace_executor_id", "workspace_generation", ' +
-          '"workspace_pin", "model_selection"',
+          '"workspace_pin", "model_selection", "spawned_by_chat_id"',
       );
     },
   );
+
+  it.each([
+    [{}, false],
+    [{ subagents: 'with' as const }, true],
+  ])('findByOwner lists subagents only when asked: %j', async (filter, all) => {
+    const { db, queries } = makeMockDb();
+    await new ChatsRepository(db)
+      .findByOwner(ownerUserId, filter)
+      .catch(() => null);
+
+    expect(querySqlContains(queries, '"spawned_by_chat_id" is null')).toBe(
+      !all,
+    );
+  });
 
   it('findByOwner applies the caller cap and filters polymorphic pins to chats', async () => {
     const { db, queries } = makeMockDb();

@@ -163,7 +163,7 @@ mode. The prompt MUST have the boundary of a written message body.
 `stop` MUST accept the locator of a subagent of the current Chat and MUST request the cancellation of
 its live Run. It MUST NOT stop a Run that the owner started there, and MUST say so. A locator of any
 other Chat MUST return `not_found`, and the call MUST stop nothing. The stop of a subagent MUST NOT
-need a Machine. Its result MUST say that a stopped subagent sends no reply.
+need a Machine. Its description MUST say that a stopped subagent sends no reply.
 
 #### Scenario: A Run stops its subagent
 
@@ -179,6 +179,11 @@ need a Machine. Its result MUST say that a stopped subagent sends no reply.
 
 - **WHEN** the owner sent a message in a subagent, and a Run of the source Chat calls `stop` with its locator
 - **THEN** the Run that the owner started continues, and the result says that the owner is at work there
+
+#### Scenario: A monitor started the Run
+
+- **WHEN** a monitor of a subagent started its live Run, and a Run of the source Chat calls `stop` with its locator
+- **THEN** that Run ends `cancelled`
 
 ### Requirement: Subagents stay out of the lists of Chats
 
@@ -201,7 +206,8 @@ appear in those lists.
 
 The live record of a subagent MUST reach the clients of its owner and MUST name the source Chat. A
 client MUST NOT add such a record to a Chat list. When the source Chat is deleted, the live record MUST
-no longer name it. The end of a Run of a subagent MUST raise no "Reply ready" notice, because the
+no longer name it. The end of a Run that the owner did not start there MUST raise no "Reply ready"
+notice, because the
 source Chat gets the result.
 
 #### Scenario: A subagent changes while two devices are open
@@ -213,6 +219,11 @@ source Chat gets the result.
 
 - **WHEN** eight subagents of a Chat complete while the owner looks at another Chat
 - **THEN** the owner gets no notice for a subagent
+
+#### Scenario: The owner sent a message in a subagent
+
+- **WHEN** the owner sends a message in a subagent, opens another Chat, and the Run completes
+- **THEN** the owner gets the notice of that Run
 
 ### Requirement: The owner lists the subagents of a Chat
 

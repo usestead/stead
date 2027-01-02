@@ -10,6 +10,7 @@ import { type Db, type TenantRunner } from '../db/tenant-db.service';
 import { NextCandidateUnavailableError } from '../models/models.service';
 import { type NextCandidateService } from './control/next-candidate.service';
 import { RunEventsRepository, RunsRepository } from './runs-repository';
+import * as startedByOwner from './started-by-owner';
 import { RunsController } from './runs.controller';
 import { SystemPromptReceiptsRepository } from './system-prompt-receipts.repository';
 
@@ -76,6 +77,7 @@ describe('RunsController', () => {
     vi.spyOn(RunEventsRepository.prototype, 'listByRunId').mockResolvedValue(
       [],
     );
+    vi.spyOn(startedByOwner, 'isDelegatedRun').mockResolvedValue(false);
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -174,14 +176,17 @@ describe('RunsController', () => {
     ).rejects.toThrow(`Run ${run.id} not found`);
   });
 
-  it('returns an owned run', async () => {
-    vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue(run);
+  it.each([true, false])(
+    'returns an owned run, delegated: %s',
+    async (delegated) => {
+      vi.spyOn(RunsRepository.prototype, 'findById').mockResolvedValue(run);
+      vi.mocked(startedByOwner.isDelegatedRun).mockResolvedValue(delegated);
 
-    await expect(controller().getRun('owner', run.id)).resolves.toMatchObject({
-      id: run.id,
-      status: 'completed',
-    });
-  });
+      await expect(controller().getRun('owner', run.id)).resolves.toMatchObject(
+        { id: run.id, status: 'completed', delegated },
+      );
+    },
+  );
 
   it('returns not-found when an owned run lookup misses', async () => {
     const findById = vi

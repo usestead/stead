@@ -150,6 +150,7 @@ test("validates nullable quota references without discarding their fields", asyn
     modelId: "configured-model",
     selector: "configured-model",
     permissionMode: "default",
+    delegated: false,
     status: "awaiting_quota",
     error: null,
     createdAt: "2026-11-19T03:00:00.000Z",

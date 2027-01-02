@@ -117,6 +117,7 @@ describe('ChangeHubService', () => {
         workspace: { root: null, pin: null },
         workspaceGeneration: 0,
         modelSelection: null,
+        spawnedByChatId: null,
         lastMessage: 'hello',
         runningJobs: 0,
       },

@@ -15,6 +15,7 @@ describe("parseLiveMessage", () => {
       selector: "m",
       modelId: "m",
       permissionMode: "default",
+      delegated: false,
       status: "failed",
       error: { code: "stream_broken" },
       quotaWait: null,

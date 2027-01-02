@@ -87,6 +87,7 @@ describe('TenantLiveRecordLoader.chat', () => {
     updatedAt: new Date('2026-01-01T00:00:00Z'),
     archivedAt: null,
     modelSelection: null,
+    spawnedByChatId: null,
     projectId: null,
     workspaceRoot: null,
     workspaceExecutorId: null,
@@ -128,6 +129,7 @@ describe('TenantLiveRecordLoader.chat', () => {
     expect(findByOwner).toHaveBeenCalledWith(owner, {
       ids: [chatId],
       archived: 'with',
+      subagents: 'with',
     });
     expect(findLatest).toHaveBeenCalledWith(owner, [chatId]);
   });

@@ -220,6 +220,21 @@ function writeLiveData<T>(
   }
 }
 
+function chatMembership(
+  chat: ChatListItemResponse,
+  filters: NonNullable<ReturnType<typeof chatListFiltersFromKey>>,
+  pinnedIds: ReadonlySet<string> | undefined,
+): Membership {
+  // A subagent is reached through the Chat that created it, so no list holds
+  // it until the deletion of that Chat releases it.
+  if (chat.spawnedByChatId !== null) return false;
+
+  if (filters.projectId !== undefined && filters.projectId !== chat.projectId)
+    return false;
+
+  return matchesListFilters(chat, filters, pinnedIds);
+}
+
 function applyChat(queryClient: QueryClient, chat: ChatListItemResponse): void {
   const { lastMessage: _lastMessage, ...detail } = chat;
   writeLiveData(queryClient, chatQueryKeys.detail(chat.id), detail);
@@ -231,10 +246,7 @@ function applyChat(queryClient: QueryClient, chat: ChatListItemResponse): void {
     const filters = chatListFiltersFromKey(queryKey);
 
     if (!filters || !data) continue;
-    const member = matchesListFilters(chat, filters, pinnedIds);
-
-    const inProject =
-      filters.projectId === undefined || filters.projectId === chat.projectId;
+    const member = chatMembership(chat, filters, pinnedIds);
 
     if (member === "unknown") {
       void queryClient.invalidateQueries({ queryKey, exact: true });
@@ -246,7 +258,7 @@ function applyChat(queryClient: QueryClient, chat: ChatListItemResponse): void {
       ...data,
       pages: data.pages.map((page, index) =>
         index === 0
-          ? placeRecord(page, chat, member && inProject, sorted)
+          ? placeRecord(page, chat, member, sorted)
           : page.filter((item) => item.id !== chat.id),
       ),
     });

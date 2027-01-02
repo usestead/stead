@@ -44,6 +44,7 @@ const chatPin: PinnedItem = {
 
 const backgroundChat: ChatListItemResponse = {
   workspaceGeneration: 0,
+  spawnedByChatId: null,
   id: "c1",
   ownerUserId: "u1",
   title: "Trip to Lisbon",

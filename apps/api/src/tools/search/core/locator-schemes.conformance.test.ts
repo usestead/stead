@@ -412,7 +412,7 @@ const PROJECTION_ROWS: ReadonlyArray<ProjectionRow> = [
     [`chat://${UUID}/1`, undefined],
     [`chat://${UUID}/1`, undefined],
     `chat://${UUID}/1`,
-    `CHAT://${UUID.toUpperCase()}/1`,
+    `chat://${UUID}/1`,
   ],
   [
     `chat://${UUID}/1:m5+2`,
@@ -420,7 +420,7 @@ const PROJECTION_ROWS: ReadonlyArray<ProjectionRow> = [
     [`chat://${UUID}/1`, undefined],
     [`chat://${UUID}/1`, undefined],
     `chat://${UUID}/1`,
-    `chat://${UUID}/1:m5+2`,
+    `chat://${UUID}/1`,
   ],
   [
     `projects://${UUID}`,

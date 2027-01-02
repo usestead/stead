@@ -62,6 +62,13 @@ export class RunResponse {
 
   @ApiProperty({
     description:
+      'Whether the Run is work of a subagent that the owner did not start. ' +
+      'Its result goes to the Chat that created the subagent.',
+  })
+  delegated!: boolean;
+
+  @ApiProperty({
+    description:
       'The `@role` or model id the Run recorded when it was admitted.',
   })
   selector!: string;
@@ -198,12 +205,13 @@ export class ContextReceiptResponse {
 }
 
 /** Explicit egress allowlist (mirror toPublicUser) — never return the raw row. */
-export function toRunResponse(run: Run): RunResponse {
+export function toRunResponse(run: Run, delegated: boolean): RunResponse {
   return {
     id: run.id,
     chatId: run.chatId,
     messageId: run.messageId,
     kind: run.kind,
+    delegated,
     selector: run.selector,
     modelId: run.modelId,
     permissionMode: run.permissionMode,

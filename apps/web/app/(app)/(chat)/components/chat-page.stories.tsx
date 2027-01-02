@@ -2839,6 +2839,7 @@ function chatCard(workspaceRoot: string): ChatListItemResponse {
     projectId: null,
     workspace: { root: workspaceRoot, pin: null },
     workspaceGeneration: 0,
+    spawnedByChatId: null,
     modelSelection: null,
     lastMessage: null,
     runningJobs: 0,
