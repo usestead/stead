@@ -109,6 +109,20 @@ impl Machine {
         panic!("{binary} stayed busy for two seconds");
     }
 
+    /// The same program with another build id.
+    pub fn rebuilt_binary(&self) -> String {
+        use std::io::Write as _;
+
+        let rebuilt = self.home.path().join("stead-machine-rebuilt");
+        std::fs::copy(env!("CARGO_BIN_EXE_stead-machine"), &rebuilt).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&rebuilt)
+            .unwrap();
+        file.write_all(b"rebuilt").unwrap();
+        rebuilt.to_str().unwrap().to_owned()
+    }
+
     pub async fn attach_with_binary(&self, binary: &str) -> (Child, Channel) {
         self.attach_with_binary_and_path(binary, None).await
     }

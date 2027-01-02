@@ -12,3 +12,5 @@
   the environment before the command runs again.
 - Start `bash` jobs without the `setsid` program, and refuse a start on a
   Machine without `bash`.
+- Replace an outdated Machine daemon at the next connection also while jobs run.
+  Before, a Machine that always had a job never got its upgrade.

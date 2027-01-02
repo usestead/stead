@@ -261,6 +261,14 @@ the binary. Run `stead-machine info` on each box to read the release, build,
 protocol version, and instance id. The Node daemon predates the gRPC handshake
 and shows as offline.
 
+A running daemon is replaced at the next connection after its binary changed. Its
+jobs go on, and a foreground `bash` call becomes a background job. Open file
+calls and MCP sessions end. The old daemon keeps serving only while a job runs
+that would end with it: one from a release without job supervisors.
+
+Give each hub that uses one OS account on a box the same build. Two builds
+replace each other's daemon at every connection.
+
 The Machines list and the `machine://` listing show each Machine's OS and
 architecture once a handshake reports them.
 

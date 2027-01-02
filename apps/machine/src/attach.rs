@@ -14,7 +14,7 @@ use hyper_util::rt::TokioIo;
 use machine_core::paths;
 use machine_protocol::{
     bootstrap::v1::{GetInfoRequest, bootstrap_service_client::BootstrapServiceClient},
-    v1::{ListJobsRequest, job_service_client::JobServiceClient},
+    v1::{JobState, ListJobsRequest, job_service_client::JobServiceClient},
 };
 use rustix::fs::{FlockOperation, flock};
 use tokio::{io::AsyncWriteExt, net::UnixStream, time::sleep};
@@ -116,8 +116,9 @@ async fn channel(socket: &Path) -> anyhow::Result<Channel> {
         .await?)
 }
 
-/// A daemon built from another binary is replaced when it runs no job, so a
-/// rebuilt or upgraded binary applies on the next attach. A different
+/// A daemon built from another binary is replaced, so a rebuilt or upgraded
+/// binary applies on the next attach. Its jobs go on under their supervisors. A
+/// job that would end with the daemon keeps it serving. A different
 /// configured instance is refused rather than attaching to another machine.
 async fn replace_outdated_daemon(state_dir: &Path) -> anyhow::Result<bool> {
     let replacement = OpenOptions::new()
@@ -141,17 +142,19 @@ async fn replace_outdated_daemon(state_dir: &Path) -> anyhow::Result<bool> {
     if info.build_id == build_id || build_id == "unknown" {
         return Ok(true);
     }
-    let running = match JobServiceClient::new(channel)
+    let jobs = JobServiceClient::new(channel)
         .list_jobs(ListJobsRequest {})
-        .await
-    {
-        Ok(response) => response.into_inner().running,
-        Err(status) if status.code() == tonic::Code::Unimplemented => 0,
-        Err(status) => return Err(status.into()),
-    };
-    if running > 0 {
+        .await?
+        .into_inner()
+        .jobs;
+    let bound = jobs
+        .iter()
+        .filter(|job| job.state == JobState::Running as i32)
+        .filter(|job| !machine_jobs::outlives_daemon(state_dir, &job.id))
+        .count();
+    if bound > 0 {
         tracing_warn(&format!(
-            "the running Machine daemon is build {}, this binary is {build_id}; it keeps serving while {running} jobs run",
+            "the running Machine daemon is build {}, this binary is {build_id}; it keeps serving because {bound} running jobs would end with it",
             info.build_id
         ));
         return Ok(true);

@@ -25,8 +25,8 @@ The scenarios of the two deltas are the acceptance of #1946.
 
 ## 2. `durable-machine-jobs/replacement`
 
-- [ ] 2.1 Replace a busy daemon in `attach` (D6). Verify each scenario of "An outdated daemon is replaced when it runs no job" with two builds of the binary.
-- [ ] 2.2 Update the upgrade section of the operator page and the changeset. Verify `pnpm lint:markdown`.
+- [x] 2.1 Replace a busy daemon in `attach` (D6). Verify each scenario of "An outdated daemon is replaced when it runs no job" with two builds of the binary.
+- [x] 2.2 Update the upgrade section of the operator page and the changeset. Verify `pnpm lint:markdown`.
 
 ## 3. `durable-machine-jobs/finalize`
 

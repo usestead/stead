@@ -28,6 +28,9 @@ const OUTPUT_CHUNK: usize = 512 * 1024;
 /// The Machine sets these for each command, and a request cannot.
 const MANAGED_ENV: [&str; 7] = ["PATH", "LANG", "HOME", "TMPDIR", "USER", "LOGNAME", "TERM"];
 
+/// Where the state directory of the daemon holds its jobs.
+pub const JOBS_DIRECTORY: &str = "jobs";
+
 pub struct Jobs {
     context: Context,
     root: PathBuf,
@@ -41,7 +44,7 @@ type ReplyStream<T> = tokio_stream::wrappers::ReceiverStream<Result<T, Status>>;
 /// Opens the job store and takes over the jobs of an earlier daemon.
 #[allow(clippy::unused_async)]
 pub async fn service(context: Context) -> anyhow::Result<JobServiceServer<Jobs>> {
-    let root = context.state_dir.join("jobs");
+    let root = context.state_dir.join(JOBS_DIRECTORY);
     fs::create_dir_all(&root)?;
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
     Ok(JobServiceServer::new(Jobs {

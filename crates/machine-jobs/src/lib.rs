@@ -11,10 +11,15 @@ mod store;
 mod supervisor;
 mod table;
 
-pub use service::{Jobs, service};
+pub use service::{JOBS_DIRECTORY, Jobs, service};
 pub use supervisor::supervise;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use store::{JobDirectory, Supervisor};
 
 /// How long a stop waits for each proof: an empty process group, closed pipes.
 const STOP_BUDGET: Duration = Duration::from_millis(250);
@@ -23,4 +28,11 @@ fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis() as u64)
+}
+
+/// Whether the job goes on when the daemon ends. It does not while its supervisor
+/// is still starting, and never for a job from before the supervisors.
+pub fn outlives_daemon(state_dir: &Path, job_id: &str) -> bool {
+    let directory = JobDirectory::at(state_dir.join(JOBS_DIRECTORY).join(job_id));
+    matches!(directory.supervisor(), Ok(Supervisor::Alive))
 }

@@ -1,10 +1,15 @@
 mod common;
 
+use common::jobs::{Client, cancel, create, find, stdout, wait_settled};
 use machine_protocol::{
     bootstrap::v1::{GetInfoRequest, bootstrap_service_client::BootstrapServiceClient},
-    v1::{GetLimitsRequest, ListPathsRequest, machine_service_client::MachineServiceClient},
+    v1::{
+        GetLimitsRequest, JobState, ListPathsRequest, machine_service_client::MachineServiceClient,
+    },
 };
-use std::{io::Write, os::unix::fs::MetadataExt};
+use std::os::unix::fs::MetadataExt;
+
+const JOB_ID: &str = "0123456789abcdef0123456789abcdef";
 
 #[test]
 fn instruction_file_fixture_resolves_a_symlinked_config_directory() {
@@ -169,21 +174,63 @@ async fn a_rebuilt_binary_applies_on_the_next_attach() {
         .into_inner();
     let old_pid = machine.daemon_pid().unwrap();
 
-    let rebuilt = machine.home.path().join("stead-machine-rebuilt");
-    std::fs::copy(env!("CARGO_BIN_EXE_stead-machine"), &rebuilt).unwrap();
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(&rebuilt)
-        .unwrap()
-        .write_all(b"rebuilt")
-        .unwrap();
-
-    let (_new_child, new_channel) = machine.attach_with_binary(rebuilt.to_str().unwrap()).await;
+    let (_new_child, new_channel) = machine.attach_with_binary(&machine.rebuilt_binary()).await;
     let new_info = BootstrapServiceClient::new(new_channel)
         .get_info(GetInfoRequest {})
         .await
         .unwrap()
         .into_inner();
     assert_ne!(new_info.build_id, old_info.build_id);
+    assert_ne!(machine.daemon_pid(), Some(old_pid));
+}
+
+#[tokio::test]
+async fn a_rebuilt_binary_applies_while_a_job_runs() {
+    let machine = common::Machine::new();
+    let (_old_child, old_channel) = machine.attach().await;
+    let mut client = Client::new(old_channel);
+    let gate = machine.home.path().join("gate");
+    let command = format!(
+        "until [ -e {} ]; do sleep 0.01; done; echo done; exit 3",
+        gate.display()
+    );
+    create(&mut client, JOB_ID, &command).await;
+    let old_pid = machine.daemon_pid().unwrap();
+
+    let (_new_child, new_channel) = machine.attach_with_binary(&machine.rebuilt_binary()).await;
+    let mut client = Client::new(new_channel);
+    let job = find(&mut client, JOB_ID).await.unwrap();
+    assert_eq!(job.state, JobState::Running as i32);
+    assert_ne!(machine.daemon_pid(), Some(old_pid));
+
+    std::fs::write(gate, "").unwrap();
+    let job = wait_settled(&mut client, JOB_ID).await;
+    assert_eq!(
+        (job.state, job.exit_code),
+        (JobState::Failed as i32, Some(3))
+    );
+    assert_eq!(stdout(&mut client, JOB_ID).await, "done\n");
+}
+
+#[tokio::test]
+async fn a_job_without_a_supervisor_keeps_its_daemon() {
+    let machine = common::Machine::new();
+    let (_old_child, old_channel) = machine.attach().await;
+    let mut client = Client::new(old_channel);
+    create(&mut client, JOB_ID, "sleep 30").await;
+    let old_pid = machine.daemon_pid().unwrap();
+    // The job then looks like one of a daemon from before the supervisors.
+    std::fs::remove_file(machine.job_dir(JOB_ID).join("supervisor.lock")).unwrap();
+
+    let rebuilt = machine.rebuilt_binary();
+    let (_new_child, new_channel) = machine.attach_with_binary(&rebuilt).await;
+    let mut client = Client::new(new_channel);
+    assert!(find(&mut client, JOB_ID).await.is_some());
+    assert_eq!(machine.daemon_pid(), Some(old_pid));
+
+    // Its end lets the next attach replace the daemon.
+    cancel(&mut client, JOB_ID).await;
+    let (_last_child, last_channel) = machine.attach_with_binary(&rebuilt).await;
+    assert!(find(&mut Client::new(last_channel), JOB_ID).await.is_some());
     assert_ne!(machine.daemon_pid(), Some(old_pid));
 }
