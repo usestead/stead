@@ -107,6 +107,9 @@ export const chatVisibility = pgEnum('chat_visibility', ['private', 'public']);
 // NOTE: ownerUserId uses `text` (not `uuid`) because it references `users.id`
 // which is a `text` column (NextAuth adapter convention). chats.id itself uses
 // `uuid` since it is a new table with no legacy constraint.
+/** The surfaces from which an owner can send. */
+export type OwnerSurface = 'web' | 'telegram';
+
 export const chats = pgTable(
   'chats',
   {
@@ -192,6 +195,12 @@ export const chats = pgTable(
     // items are pending and none of them starts a Run, NULL after the owner
     // acts. While set, no pending `owner` item starts a Run.
     queuePausedAt: timestamptz('queue_paused_at'),
+    // Where the newest owner send came from (telegram-channel D6). A Run that
+    // ends in a Chat of the surface `telegram` sends its replies there.
+    ownerSurface: text('owner_surface')
+      .$type<OwnerSurface>()
+      .notNull()
+      .default('web'),
   },
   (t) => [
     // Matches findByOwner's ORDER BY (recency); pin state now lives in the
@@ -200,6 +209,10 @@ export const chats = pgTable(
     index('chats_owner_updated_idx').on(t.ownerUserId, t.updatedAt),
     uniqueIndex('chats_id_owner_user_id_unique_idx').on(t.id, t.ownerUserId),
     index('chats_project_idx').on(t.projectId),
+    check(
+      'chats_owner_surface_check',
+      sql`${t.ownerSurface} IN ('web', 'telegram')`,
+    ),
     check(
       'chats_workspace_detach_reason_check',
       sql`${t.workspaceDetachReason} IS NULL OR ${t.workspaceDetachReason} IN ('executor_mismatch', 'executor_absent', 'root_missing', 'root_moved', 'permission_rejected', 'tool_not_allowed')`,

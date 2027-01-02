@@ -527,6 +527,11 @@ export type McpPrivateHost = {
   readonly port?: number;
 };
 
+/** The `channels` entry: each messaging service an owner can use Stead from. */
+export type RawChannelsConfig = {
+  telegram?: { token: string; apiOrigin?: string };
+};
+
 /** The top-level `github` entry: the one token the web adapter and the
  *  monitor source share. */
 export type RawGithubConfig = {
@@ -584,6 +589,7 @@ export interface RawInstanceConfig extends Record<string, unknown> {
   skills?: RawSkillsConfig;
   machines?: RawMachinesConfig;
   ssh?: RawSshConfig;
+  channels?: RawChannelsConfig;
   github?: RawGithubConfig;
   mcpOAuth?: RawMcpOAuthConfig;
   mcpOwnerServers?: RawMcpOwnerServersConfig;
@@ -796,6 +802,15 @@ export type SteadConfig = {
     promptFiles?: Readonly<Record<string, string | null>>;
     /** Enabled web adapters in match order: declared rewrites, then built-ins. Empty only when the file sets `false`. */
     webAdapters: ReadonlyArray<WebAdapterConfig>;
+  };
+  /** Absent means that the channel is off. */
+  channels: {
+    readonly telegram?: {
+      readonly token: string;
+      /** The number before the colon of the token. */
+      readonly botId: string;
+      readonly apiOrigin: string;
+    };
   };
   /** The GitHub installation token, sent only to api.github.com. */
   github: { readonly token?: string };

@@ -45,6 +45,7 @@ const entry = (
 const chat = (overrides: Partial<Chat> = {}): Chat => ({
   mcpLoginNotices: {},
   queuePausedAt: null,
+  ownerSurface: 'web',
   workspacePin: null,
   id: CHAT_ID,
   ownerUserId: USER_ID,

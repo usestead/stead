@@ -1619,6 +1619,66 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
     });
   });
 
+  describe('the channels entry', () => {
+    const telegram = (entry: Record<string, string>) =>
+      writeConfig(JSON.stringify({ channels: { telegram: entry } }));
+
+    it('leaves the channel off without an entry', () => {
+      expect(loadInstanceConfig().channels).toStrictEqual({});
+    });
+
+    it('reads the bot id from the token and defaults the origin', () => {
+      process.env.TELEGRAM_BOT_TOKEN = ' 4242:abc-DEF_1 ';
+      telegram({ token: '{env:TELEGRAM_BOT_TOKEN}' });
+
+      expect(loadInstanceConfig().channels).toStrictEqual({
+        telegram: {
+          token: '4242:abc-DEF_1',
+          botId: '4242',
+          apiOrigin: 'https://api.telegram.org',
+        },
+      });
+    });
+
+    it.each([
+      'http://127.0.0.1:8081/',
+      '{env:TELEGRAM_API:-http://127.0.0.1:8081}',
+    ])('takes the origin of another Bot API server: %s', (apiOrigin) => {
+      process.env.TELEGRAM_BOT_TOKEN = '4242:abc';
+      telegram({ token: '{env:TELEGRAM_BOT_TOKEN}', apiOrigin });
+
+      expect(loadInstanceConfig().channels.telegram?.apiOrigin).toBe(
+        'http://127.0.0.1:8081',
+      );
+    });
+
+    it.each([
+      'not a url',
+      'ftp://bots.example',
+      'https://bots.example/path',
+      'https://user@bots.example',
+      'https://bots.example/?a=1',
+    ])('rejects the origin %s', (apiOrigin) => {
+      process.env.TELEGRAM_BOT_TOKEN = '4242:abc';
+      telegram({ token: '{env:TELEGRAM_BOT_TOKEN}', apiOrigin });
+
+      expect(loadError()).toContain('channels.telegram.apiOrigin');
+    });
+
+    it('rejects a literal token and a value that is no bot token, without echoing either', () => {
+      telegram({ token: '4242:literal' });
+      const literal = loadError();
+      expect(literal).toContain('channels.telegram.token');
+      expect(literal).not.toContain('4242');
+
+      process.env.TELEGRAM_BOT_TOKEN = 'plain-secret';
+      telegram({ token: '{env:TELEGRAM_BOT_TOKEN}' });
+      const otherSecret = loadError();
+      expect(otherSecret).toContain('channels.telegram.token');
+      expect(otherSecret).not.toContain('plain-secret');
+    });
+  });
+
   describe('the top-level github entry', () => {
     function configureGithub(
       github: Record<string, string | Array<string>>,

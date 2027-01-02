@@ -4,8 +4,13 @@ import { promisify } from 'node:util';
 
 import { isRecord, isString } from '@workspace/runtime-safety';
 import type { NodeOptions } from '@sentry/nestjs';
+import { fetch } from 'undici';
 
+import { telegramPollsChannel } from './queue/generated/queue-protocol';
 import { sentryOptions, setUpSentry } from './sentry-setup';
+import { createTelegramClient } from './telegram/bot-api/client';
+import { requestsUnderSentry } from './testing/sentry-requests';
+import { createApiFetch } from './web/api-fetch';
 
 const DSN = 'https://public@o0.ingest.sentry.io/1';
 
@@ -80,7 +85,6 @@ describe('sentryOptions', () => {
   it('sends no trace headers on outgoing requests and keeps owner data out', () => {
     const options = sentryOptions({ SENTRY_DSN: DSN }, 'dist/main');
 
-    expect(options).toMatchObject({ tracesSampleRate: 1 });
     expect(options?.tracePropagationTargets).toEqual([]);
     expect(options?.dataCollection).toEqual({
       userInfo: false,
@@ -95,13 +99,72 @@ describe('sentryOptions', () => {
     });
   });
 
-  it('drops only the pg integration from the defaults', () => {
+  it('drops the pg integration and replaces the outgoing-request one', () => {
     const filter = integrationsOf(sentryOptions({ SENTRY_DSN: DSN }, 'main'));
-    const postgres = { name: 'Postgres' };
-    const postgresJs = { name: 'PostgresJs' };
-    const http = { name: 'Http' };
+    const fetchDefault = { name: 'NodeFetch' };
 
-    expect(filter([postgres, postgresJs, http])).toEqual([postgresJs, http]);
+    const kept = filter([
+      { name: 'Postgres' },
+      { name: 'PostgresJs' },
+      fetchDefault,
+      { name: 'Http' },
+    ]);
+
+    expect(kept.map(({ name }) => name)).toEqual([
+      'PostgresJs',
+      'Http',
+      'NodeFetch',
+    ]);
+    expect(kept).not.toContain(fetchDefault);
+  });
+
+  it('keeps each trace but those of the Telegram polls', () => {
+    const sample = (name: string) =>
+      sentryOptions({ SENTRY_DSN: DSN }, 'main')?.tracesSampler?.({
+        name,
+        attributes: {},
+        normalizedRequest: undefined,
+        location: undefined,
+        parentSampled: undefined,
+        parentSampleRate: undefined,
+        inheritOrSampleWith: (rate) => rate,
+      });
+
+    expect(sample(`process ${telegramPollsChannel.address}`)).toBe(0);
+    expect(sample('process telegram-replies')).toBe(1);
+    expect(sample('process runs')).toBe(1);
+    expect(sample('GET /api/v1/chats')).toBe(1);
+  });
+
+  it('reports no request whose path holds a bot token', async () => {
+    // Built here, because an event also carries the source lines of its stack.
+    const secret = ['s3', 'cret'].join('');
+
+    const reported = await requestsUnderSentry(async (origin) => {
+      await fetch(`${origin}/bot4242%3A${secret}/getUpdates`);
+      await fetch(`${origin}/another-path`);
+
+      // The client of the channel, with an answer and with a refused connection.
+      for (const apiOrigin of [origin, 'http://127.0.0.1:1']) {
+        const session = createApiFetch({
+          origin: apiOrigin,
+          userAgent: 'stead/test',
+          admitAddress: () => true,
+        });
+
+        const answer = await createTelegramClient(
+          { token: `4242:${secret}`, apiOrigin },
+          session.fetch,
+        ).getUpdates(null);
+
+        session.dispose();
+
+        expect(answer.ok).toBe(false);
+      }
+    });
+
+    expect(reported).toContain('/another-path');
+    expect(reported).not.toContain(secret);
   });
 });
 

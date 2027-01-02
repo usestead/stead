@@ -676,11 +676,11 @@ See [`knowledge-spaces`](openspec/specs/knowledge-spaces/spec.md),
 
 ## 19. Channels
 
-No external messaging channel ships.
+One channel exists: a Telegram bot that the operator configures. It is a Surface for the owner's own Chats, with no agent identity of its own. An API process reads the updates of the bot by long poll, so an installation needs no public address. One transaction stores the effect of an update and moves past it. See [`telegram-channel`](openspec/changes/telegram-channel/specs/telegram-channel/spec.md).
 
 ### 19.2 External identity mapping
 
-The §7.1 mapping is reusable by future channels, but it does not authorize delivery or resource access.
+A channel resolves its sender through the §7.1 mapping, in a service context that reads the rows of its own provider and nothing else. Each later read and write runs under that owner's identity. The owner makes the mapping with a one-time link, and it authorizes sends only as that owner.
 
 ## 20. Memory and search
 

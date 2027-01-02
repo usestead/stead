@@ -65,6 +65,7 @@ const unitTest = {
     'src/runs/persistence/native-receipts-repository.test.ts',
     'src/runs/chat-messages/chat-message-reply.query.unit.test.ts',
     'src/runs/run-enqueue.query.unit.test.ts',
+    'src/telegram/ingress/poller.query.unit.test.ts',
     // The upgrade regressions also run in the integration project for coverage.
     'src/db/migration-ledger-upgrade.query.unit.test.ts',
     'src/db/drizzle-data.query.unit.test.ts',
@@ -171,6 +172,7 @@ export default defineConfig({
                 'src/github/pull-request/store.query.unit.test.ts',
                 'src/reports/reports.query.unit.test.ts',
                 'src/runs/chat-messages/chat-message-reply.query.unit.test.ts',
+                'src/telegram/ingress/poller.query.unit.test.ts',
                 'evals/**/*.test.ts',
               ],
               exclude: ['evals/mcp-web-search-eval.test.ts'],

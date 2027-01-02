@@ -1,0 +1,675 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "253b1109-b034-4de7-89cb-3302dfb67555",
+  "prevIds": ["6e2e85b1-b6bc-46f9-8926-aa06e2a938a0"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "telegram_bots"],
+      "writes": [
+        "s|tbl|public.telegram_bots",
+        "n|tbl|public.telegram_bots",
+        "e|tbl|public.telegram_bots",
+        "n|rel|public.telegram_bots",
+        "n|type|public.telegram_bots",
+        "n|rel|public.telegram_bots_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "telegram_link_codes"],
+      "writes": [
+        "s|tbl|public.telegram_link_codes",
+        "n|tbl|public.telegram_link_codes",
+        "e|tbl|public.telegram_link_codes",
+        "n|rel|public.telegram_link_codes",
+        "n|type|public.telegram_link_codes",
+        "n|rel|public.telegram_link_codes_pkey",
+        "n|rel|public.telegram_link_codes_code_hash_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "telegram_links"],
+      "writes": [
+        "s|tbl|public.telegram_links",
+        "n|tbl|public.telegram_links",
+        "e|tbl|public.telegram_links",
+        "n|rel|public.telegram_links",
+        "n|type|public.telegram_links",
+        "n|rel|public.telegram_links_pkey",
+        "n|rel|public.telegram_links_identity_id_key"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "chats", "owner_surface"],
+      "writes": [
+        "s|col|public.chats.owner_surface",
+        "n|col|public.chats.owner_surface",
+        "e|col|public.chats.owner_surface"
+      ],
+      "reads": ["n|tbl|public.chats", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "external_identities",
+        "external_identities_id_user_unique"
+      ],
+      "writes": [
+        "s|idx|public.external_identities_id_user_unique",
+        "n|idx|public.external_identities_id_user_unique",
+        "e|idx|public.external_identities_id_user_unique",
+        "n|rel|public.external_identities_id_user_unique"
+      ],
+      "reads": [
+        "n|tbl|public.external_identities",
+        "n|sch|public",
+        "n|col|public.external_identities.id",
+        "n|col|public.external_identities.user_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "telegram_link_codes"],
+      "writes": [
+        "s|fk|public.telegram_link_codes.telegram_link_codes_owner_user_id_users_id_fkey",
+        "n|fk|public.telegram_link_codes.telegram_link_codes_owner_user_id_users_id_fkey",
+        "e|fk|public.telegram_link_codes.telegram_link_codes_owner_user_id_users_id_fkey",
+        "n|con|public.telegram_link_codes.telegram_link_codes_owner_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_codes",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.telegram_link_codes.owner_user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "telegram_links"],
+      "writes": [
+        "s|fk|public.telegram_links.telegram_links_identity_owner_fk",
+        "n|fk|public.telegram_links.telegram_links_identity_owner_fk",
+        "e|fk|public.telegram_links.telegram_links_identity_owner_fk",
+        "n|con|public.telegram_links.telegram_links_identity_owner_fk"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_links",
+        "n|sch|public",
+        "n|tbl|public.external_identities",
+        "n|sch|public",
+        "n|col|public.telegram_links.identity_id",
+        "n|col|public.telegram_links.owner_user_id",
+        "n|col|public.external_identities.id",
+        "n|col|public.external_identities.user_id",
+        "e|uniqueness|public.external_identities.id.user_id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "chats"],
+      "writes": [
+        "s|ck|public.chats.chats_owner_surface_check",
+        "n|ck|public.chats.chats_owner_surface_check",
+        "e|ck|public.chats.chats_owner_surface_check",
+        "n|con|public.chats.chats_owner_surface_check"
+      ],
+      "reads": [
+        "n|tbl|public.chats",
+        "n|sch|public",
+        "n|col|public.chats.owner_surface"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "external_identities"],
+      "writes": [
+        "s|pol|public.external_identities.external_identities_channel",
+        "n|pol|public.external_identities.external_identities_channel",
+        "e|pol|public.external_identities.external_identities_channel"
+      ],
+      "reads": [
+        "n|tbl|public.external_identities",
+        "n|sch|public",
+        "e|rls|public.external_identities"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "telegram_bots"],
+      "writes": [
+        "s|pol|public.telegram_bots.telegram_bots_channel",
+        "n|pol|public.telegram_bots.telegram_bots_channel",
+        "e|pol|public.telegram_bots.telegram_bots_channel"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_bots",
+        "n|sch|public",
+        "e|rls|public.telegram_bots"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "telegram_link_codes"],
+      "writes": [
+        "s|pol|public.telegram_link_codes.telegram_link_codes_owner",
+        "n|pol|public.telegram_link_codes.telegram_link_codes_owner",
+        "e|pol|public.telegram_link_codes.telegram_link_codes_owner"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_codes",
+        "n|sch|public",
+        "e|rls|public.telegram_link_codes"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "telegram_link_codes"],
+      "writes": [
+        "s|pol|public.telegram_link_codes.telegram_link_codes_channel",
+        "n|pol|public.telegram_link_codes.telegram_link_codes_channel",
+        "e|pol|public.telegram_link_codes.telegram_link_codes_channel"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_link_codes",
+        "n|sch|public",
+        "e|rls|public.telegram_link_codes"
+      ]
+    },
+    {
+      "statementType": "create_policy",
+      "statementTarget": ["table", "public", "telegram_links"],
+      "writes": [
+        "s|pol|public.telegram_links.telegram_links_owner",
+        "n|pol|public.telegram_links.telegram_links_owner",
+        "e|pol|public.telegram_links.telegram_links_owner"
+      ],
+      "reads": [
+        "n|tbl|public.telegram_links",
+        "n|sch|public",
+        "e|rls|public.telegram_links"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "telegram_bots",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "telegram_link_codes",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "telegram_links",
+        "isRlsEnabled": true,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chats",
+        "name": "owner_surface",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'web'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "username",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "next_offset",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "offset_stored_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "failures",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "code_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "owner_user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "identity_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "display_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "current_chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "external_identities",
+        "name": "external_identities_id_user_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "telegram_link_codes_owner_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "telegram_links_identity_owner_fk",
+        "nameExplicit": true,
+        "columns": ["identity_id", "owner_user_id"],
+        "schemaTo": "public",
+        "tableTo": "external_identities",
+        "columnsTo": ["id", "user_id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "telegram_bots_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "telegram_link_codes_pkey",
+        "columns": ["owner_user_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "telegram_links_pkey",
+        "columns": ["owner_user_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "telegram_link_codes_code_hash_key",
+        "nameExplicit": false,
+        "columns": ["code_hash"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "telegram_links_identity_id_key",
+        "nameExplicit": false,
+        "columns": ["identity_id"],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chats",
+        "name": "chats_owner_surface_check",
+        "value": "\"owner_surface\" IN ('web', 'telegram')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "external_identities",
+        "name": "external_identities_channel",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": ["public"],
+        "using": "provider = current_setting('app.channel_ingress', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_bots",
+        "name": "telegram_bots_channel",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "current_setting('app.channel_ingress', true) = 'telegram'",
+        "withCheck": "current_setting('app.channel_ingress', true) = 'telegram'",
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "telegram_link_codes_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_link_codes",
+        "name": "telegram_link_codes_channel",
+        "as": "PERMISSIVE",
+        "for": "SELECT",
+        "roles": ["public"],
+        "using": "current_setting('app.channel_ingress', true) = 'telegram'",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "telegram_links",
+        "name": "telegram_links_owner",
+        "as": "PERMISSIVE",
+        "for": "ALL",
+        "roles": ["public"],
+        "using": "owner_user_id = current_setting('app.current_user_id', true)",
+        "withCheck": null,
+        "entityType": "policies"
+      }
+    }
+  ]
+}

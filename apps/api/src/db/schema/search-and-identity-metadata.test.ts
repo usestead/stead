@@ -41,7 +41,7 @@ function policyContracts(table: PgTable): Array<string> {
     for (const clause of [policy.using, policy.withCheck]) {
       if (clause !== undefined) {
         expect(dialect.sqlToQuery(clause).sql).toMatch(
-          /current_setting\('app\.current_user_id'|llame_role_on_unit_path|pg_trigger_depth|visibility/u,
+          /current_setting\('app\.(?:current_user_id|channel_ingress)'|llame_role_on_unit_path|pg_trigger_depth|visibility/u,
         );
       }
     }
@@ -118,12 +118,15 @@ describe('identity schema metadata', () => {
     expect(indexNames(externalIdentities)).toEqual([
       'external_identities_provider_subject_unique',
       'external_identities_user_idx',
+      'external_identities_id_user_unique',
     ]);
     expect(policyNames(externalIdentities)).toEqual([
       'external_identities_owner',
+      'external_identities_channel',
     ]);
     expect(policyContracts(externalIdentities)).toEqual([
       'external_identities_owner:all:using:-',
+      'external_identities_channel:select:using:-',
     ]);
   });
 });

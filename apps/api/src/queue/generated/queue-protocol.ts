@@ -100,6 +100,14 @@ export type GithubPullRequestMonitorJob = z.infer<
   typeof githubPullRequestMonitorJobSchema
 >;
 
+export const telegramPollSchema = z.object({
+  botId: z
+    .string()
+    .min(1)
+    .describe('The id of the bot, the number before the colon of its token.'),
+});
+export type TelegramPoll = z.infer<typeof telegramPollSchema>;
+
 export const runsChannel = {
   address: 'runs',
   payload: runJobSchema,
@@ -156,4 +164,15 @@ export const githubPullRequestMonitorsChannel = {
   address: 'github-pull-request-monitors',
   options: { policy: 'stately', retryLimit: 5, retryBackoff: true },
   payload: githubPullRequestMonitorJobSchema,
+} as const;
+
+export const telegramPollsChannel = {
+  address: 'telegram-polls',
+  options: {
+    policy: 'stately',
+    retryLimit: 0,
+    deadLetter: false,
+    expireInSeconds: 60,
+  },
+  payload: telegramPollSchema,
 } as const;

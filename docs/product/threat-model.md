@@ -133,9 +133,11 @@ Tenant isolation is enforced in the datastore, and it fails closed.
 
 - Every tenant table has row-level security with `ENABLE` and `FORCE`.
 - Queries run with a transaction-local trusted user id. A query with no
-  identity sees no tenant rows, with one exception: Administration reads
+  identity sees no tenant rows, with two exceptions. Administration reads
   `reports` of every owner under a transaction-local marker,
-  `app.reports_administration`, through a policy for `SELECT` only.
+  `app.reports_administration`, through a policy for `SELECT` only. The
+  Telegram channel resolves a sender the same way
+  ([below](#telegram-to-api)).
 - The public-share read runs with an empty identity, so only select-only
   public-read policies match.
 - Cross-tenant discovery functions are `SECURITY DEFINER` and run as
@@ -220,6 +222,29 @@ capture. The worker reads raw bytes into memory, then redacts and bounds the
 excerpts before storing model context.
 Stead withholds excerpts when capture gaps prevent safe redaction. Source
 revocation suppresses undelivered progress but does not erase authored history.
+
+### Telegram to API
+
+A Telegram bot is an ingress without a session, so the Telegram account stands
+for the owner.
+
+- The owner starts the link in a signed-in client. The code has 128 random
+  bits, is stored as a hash, works one time, and expires after 10 minutes.
+- An account without a link starts nothing and stores nothing. Only private
+  chats count.
+- The lookup of the owner runs under the transaction-local marker
+  `app.channel_ingress`. Its policies admit a read of Telegram identities, of
+  link codes, and of the bot row. The effect of a message then runs under the
+  identity of that owner, and the marker is set again only to move past the
+  update.
+- The bot names the Stead account when it confirms a link and offers
+  `/unlink`, so a person who opened the link of someone else can tell.
+- The bot token is part of each request URL. The client reports only the kind
+  of a failure, and Sentry records no such request.
+
+Owned by the
+[`telegram-channel`](../../openspec/changes/telegram-channel/specs/telegram-channel/spec.md)
+capability.
 
 ### Hub to SSH host
 
@@ -583,6 +608,11 @@ the detail.
   knows. With N API processes the bound is N times that, and many open
   Chats add up, so status reads draw on the budget that every owner's
   monitors share.
+- **Telegram reads each message of a bot chat.** Bot chats have no end-to-end
+  encryption. The operator page and Settings say so before an owner links.
+- **A leaked Telegram link gives the access of its owner.** The person who
+  opens it within its 10 minutes can link their own account. Settings then
+  shows their name, and the owner can remove the link.
 - **A repository at a bound root inherits its binding.** A grant binding names
   the Machine, the root path, and the entry digest, not the repository. A
   different repository checked out at a bound root with an identical entry

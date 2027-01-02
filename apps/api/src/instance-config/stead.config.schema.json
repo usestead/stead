@@ -913,6 +913,29 @@
       "$ref": "#/$defs/failoverMatrix",
       "description": "Automatic failover policy, keyed by Run origin and failure group. Unset cells are off."
     },
+    "channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Messaging services from which an owner can send to Stead.",
+      "properties": {
+        "telegram": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["token"],
+          "description": "One Telegram bot. Owners link their own Telegram account in Settings. Telegram can read each message of a bot chat.",
+          "properties": {
+            "token": {
+              "type": "string",
+              "description": "The token from BotFather. Boot accepts only a whole-value {env:}/{path:} interpolation token."
+            },
+            "apiOrigin": {
+              "type": "string",
+              "description": "The origin of another Bot API server. Defaults to https://api.telegram.org."
+            }
+          }
+        }
+      }
+    },
     "github": {
       "type": "object",
       "additionalProperties": false,

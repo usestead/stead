@@ -6568,6 +6568,104 @@
         "summary": "",
         "tags": ["mcp-oauth"]
       }
+    },
+    "/api/v1/me/telegram": {
+      "get": {
+        "operationId": "getTelegramChannel",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramChannelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["telegram"]
+      }
+    },
+    "/api/v1/me/telegram/link-codes": {
+      "post": {
+        "operationId": "createTelegramLinkCode",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkCodeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          },
+          "409": {
+            "description": "No bot is configured, or Stead has not reached Telegram yet."
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["telegram"]
+      }
+    },
+    "/api/v1/me/telegram/link": {
+      "delete": {
+        "operationId": "deleteTelegramLink",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The request failed validation."
+          },
+          "401": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "",
+        "tags": ["telegram"]
+      }
     }
   },
   "info": {
@@ -11940,6 +12038,59 @@
           }
         },
         "required": ["reason"]
+      },
+      "TelegramLinkResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "The name of the Telegram account when it was linked."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": ["displayName", "createdAt"]
+      },
+      "TelegramChannelResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the operator configured a bot."
+          },
+          "botUsername": {
+            "type": "string",
+            "nullable": true,
+            "description": "The username of the bot. Null until Stead reached Telegram, and without a bot."
+          },
+          "link": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TelegramLinkResponse"
+              }
+            ]
+          }
+        },
+        "required": ["available", "botUsername", "link"]
+      },
+      "TelegramLinkCodeResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Opens the bot with a one-time code. The person who presses Start there links their account."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": ["url", "expiresAt"]
       }
     }
   }
