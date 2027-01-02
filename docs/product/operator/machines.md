@@ -249,7 +249,10 @@ to answer for the name gets `machine_identity_mismatch`. Set
 Deploy the installation and Machine daemon from the same release when the
 Machine protocol changes. Replace any separately installed remote daemon as
 part of that rollout. If you roll back, restore the matching installation and
-daemon together.
+daemon together. Before you go back to a release without
+[job supervisors](#what-ends-a-job), let the jobs end or stop them in Stead. The
+older daemon does not know them, and their commands go on until their lifetime
+ends.
 
 The Machine daemon must report the protocol version in
 `packages/machine-protocol/proto/protocol.json` for the hub release you run.
@@ -421,9 +424,42 @@ job_output_bytes = 67108864
 `max_running_jobs` refuses a new job with `limit_reached` while that many jobs
 run. It protects against a Run that starts commands in a loop; it does not
 control load. `job_output_bytes` is the most each output stream of a job writes
-to disk. Past the cap, the daemon stops recording that stream and the command
+to disk. Past the cap, Stead stops recording that stream and the command
 keeps running. **Breaking:** `tools.bash.maxProcesses` is removed from
 installation configuration, and an existing config with that key fails startup.
+
+## What ends a job
+
+Each job runs under a [job supervisor](../glossary.md), a second process of the
+`stead-machine` binary. The supervisor starts the command, records its output,
+enforces its lifetime, and writes its result. A daemon that stops, crashes, or
+is replaced leaves its jobs running, and the next daemon takes them over. Jobs
+from before a restart count toward `max_running_jobs`.
+
+To end a job, stop it in Stead. Stopping the daemon does not.
+
+A manager that ends every process around the daemon ends the supervisors too.
+The jobs are then `lost`. Check these settings on each box:
+
+- **A container.** Its stop ends every process in it. Let jobs finish before you
+  stop or replace the container.
+- **A `systemd` service.** The default `KillMode=control-group` ends every process
+  of the unit at a stop or a restart. Set `KillMode=process`. The default
+  `OOMPolicy=stop` stops the whole unit when the kernel kills one command for
+  its memory. Set `OOMPolicy=continue`.
+- **A login session.** `KillUserProcesses=yes` in `logind.conf` ends the daemon
+  and its jobs when the user logs out. Some distributions change its default, so
+  set it to `no`, or run the daemon as a service.
+
+A restart of the box ends every job.
+
+When only the supervisor is killed, the daemon ends the command, and the job is `lost` for an unknown reason. When
+the daemon cannot tell whether the process is still that of the job, it kills nothing. The job is then `lost`
+because the stop was not proved, and its Chat cannot be deleted. Look for its processes before you start the command
+again.
+
+`stead-machine supervise-job <job directory>` in the process list is one
+supervisor. The path ends with the job id that the daemon uses.
 
 ## Permissions
 

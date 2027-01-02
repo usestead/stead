@@ -160,9 +160,9 @@ excluded from title, preview, recency, public projection, and shared forks.
 The Machine daemon owns host jobs. It accepts at most 32 running jobs by
 default. Each job's stdout and stderr stream is capped at 64 MiB on the daemon.
 These limits are configured in the Machine's `config.toml`; see
-[Machines](machines.md#machine-limits). At startup, the daemon marks unfinished
-jobs `lost` without replaying their commands. Captured output stays on the
-Machine.
+[Machines](machines.md#machine-limits). A restart of the daemon does not end its
+jobs. [What ends a job](machines.md#what-ends-a-job) lists what does. The daemon
+never replays a command. Captured output stays on the Machine.
 
 The daemon stores job output on the Machine. At settlement, the hub stores
 available output as an artifact capped by `tools.artifacts.maxBytes`. Output

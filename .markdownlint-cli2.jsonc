@@ -35,6 +35,7 @@
     "apps/api/src/ranking/prompts/**",
     "apps/api/src/git-state/prompts/**",
     "apps/api/src/github/pull-request/prompts/**",
+    "apps/api/src/jobs/prompts/**",
   ],
   "config": {
     // Prettier owns wrapping; specification tables and code often exceed 80 columns.

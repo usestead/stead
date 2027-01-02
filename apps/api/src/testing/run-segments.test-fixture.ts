@@ -290,6 +290,13 @@ export function useSegmentsFixture(
     get directory() {
       return state().directory;
     },
+    get daemon() {
+      const { daemon } = state();
+
+      if (!daemon) throw new Error(`The ${label} fixture has no daemon.`);
+
+      return daemon;
+    },
     db,
     storeItems,
     items,

@@ -11,6 +11,8 @@
     reason = "Fixture setup errors fail the calling test"
 )]
 
+pub mod jobs;
+
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -200,5 +202,6 @@ impl Drop for Machine {
                 .status();
             std::thread::sleep(Duration::from_millis(100));
         }
+        self.stop_jobs();
     }
 }
