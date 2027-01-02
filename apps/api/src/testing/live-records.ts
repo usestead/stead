@@ -39,6 +39,7 @@ export function liveChatRecord(
     workspaceGeneration: 0,
     lastMessage: 'hello',
     runningJobs: 0,
+    unseenRun: null,
     ...overrides,
   };
 }

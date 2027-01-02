@@ -25,6 +25,7 @@ import {
 import { AppModule } from '../../app.module';
 import { configureApp } from '../../app.setup';
 import { ChatDeliveriesRepository } from '../../chats/chat-deliveries.repository';
+import { ChatSeenMarkersRepository } from '../../chats/chat-seen-markers.repository';
 import { QueuePauseRepository } from '../../chats/queue-pause-repository';
 import {
   ChatsRepository,
@@ -322,6 +323,133 @@ describe('LiveGatewayService', () => {
     expect(seenByB).not.toContain(runId);
     expect(seenByB).not.toContain('Renamed live');
     expect(JSON.stringify(a.messages)).not.toContain(marker);
+  });
+
+  it('sends an unseen outcome, and its acknowledgement, to each device of the owner only', async () => {
+    const chatId = await newChat(users.a.id);
+
+    const devices = [
+      await connect(users.a.cookie),
+      await connect(users.a.cookie),
+    ];
+
+    const other = await connect(users.b.cookie);
+
+    const runId = await tenantDb.runAs(users.a.id, async (tx) => {
+      const run = await new RunsRepository(tx).create({
+        chatId,
+        messageId: null,
+        userId: users.a.id,
+        modelId: 'system:openai:gpt-5.4-mini',
+      });
+
+      return run.id;
+    });
+
+    // Every terminal writer appends the event in the transaction of the end.
+    await tenantDb.runAs(users.a.id, async (tx) => {
+      await new RunsRepository(tx).markFinished(runId, users.a.id, 'failed');
+      await new RunEventsRepository(tx).append(runId, 'run.failed', {});
+    });
+
+    const recordsWith =
+      (unseenRun: UnknownRecord | null) => (m: UnknownRecord) =>
+        m['type'] === 'chat.upserted' &&
+        isRecord(m['chat']) &&
+        m['chat']['id'] === chatId &&
+        JSON.stringify(m['chat']['unseenRun']) === JSON.stringify(unseenRun);
+
+    for (const device of devices) {
+      await waitForMessage(
+        device,
+        recordsWith({ id: runId, outcome: 'failed' }),
+      );
+      device.messages.length = 0;
+    }
+
+    const markSeen = () =>
+      tenantDb.runAs(users.a.id, (tx) =>
+        new ChatSeenMarkersRepository(tx).markSeen(users.a.id, chatId, runId),
+      );
+
+    await markSeen();
+
+    for (const device of devices) {
+      await waitForMessage(device, recordsWith(null));
+    }
+
+    // A repeated acknowledgement sends nothing. Each owner's marker arrives
+    // after everything sent before it (one ordered NOTIFY stream).
+    await markSeen();
+
+    const [markerA, markerB] = [
+      await newChat(users.a.id),
+      await newChat(users.b.id),
+    ];
+
+    for (const [client, marker] of [
+      [devices[0], markerA],
+      [other, markerB],
+    ] as const) {
+      await waitForMessage(
+        client,
+        (m) => isRecord(m['chat']) && m['chat']['id'] === marker,
+      );
+    }
+
+    expect(devices[0].messages.filter(recordsWith(null))).toHaveLength(1);
+    expect(JSON.stringify(other.messages)).not.toContain(chatId);
+  });
+
+  it('clears an unseen outcome on each device when a Run starts without a send', async () => {
+    const chatId = await newChat(users.a.id);
+
+    const devices = [
+      await connect(users.a.cookie),
+      await connect(users.a.cookie),
+    ];
+
+    // A job notice or a monitor starts a Run this way: no `chats` row changes,
+    // so only `run.created` can tell the devices.
+    const startRun = () =>
+      tenantDb.runAs(users.a.id, async (tx) => {
+        const run = await new RunsRepository(tx).create({
+          chatId,
+          messageId: null,
+          userId: users.a.id,
+          modelId: 'system:openai:gpt-5.4-mini',
+        });
+
+        await new RunEventsRepository(tx).append(run.id, 'run.created', {});
+
+        return run.id;
+      });
+
+    const unseenRunIs = (id: string | undefined) => (m: UnknownRecord) =>
+      m['type'] === 'chat.upserted' &&
+      isRecord(m['chat']) &&
+      m['chat']['id'] === chatId &&
+      (isRecord(m['chat']['unseenRun'])
+        ? m['chat']['unseenRun']['id']
+        : undefined) === id;
+
+    const first = await startRun();
+
+    await tenantDb.runAs(users.a.id, async (tx) => {
+      await new RunsRepository(tx).markFinished(first, users.a.id, 'completed');
+      await new RunEventsRepository(tx).append(first, 'run.completed', {});
+    });
+
+    for (const device of devices) {
+      await waitForMessage(device, unseenRunIs(first));
+      device.messages.length = 0;
+    }
+
+    await startRun();
+
+    for (const device of devices) {
+      await waitForMessage(device, unseenRunIs(undefined));
+    }
   });
 
   it('A second tab sees a new item', async () => {

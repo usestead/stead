@@ -263,6 +263,17 @@ _Avoid_: queued message
 **Follow-up Run**:
 A Continue or a Regenerate.
 
+**Unseen outcome**:
+How a Chat's latest turn Run ended, `completed` or `failed`, while the owner has
+not seen it. A client that acknowledges the ended Run makes it seen on every
+device.
+_Avoid_: notification, unread message
+
+**Seen marker**:
+The stored record of the last ended turn Run whose outcome a user has seen in
+one Chat. An unseen outcome is computed from it.
+_Avoid_: read receipt
+
 **Continue**:
 A follow-up Run that resumes the latest turn's unfinished reply from its
 completed parts.

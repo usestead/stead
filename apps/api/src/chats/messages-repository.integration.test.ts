@@ -391,7 +391,7 @@ describeIfDb('MessagesRepository running replies', () => {
       const [chat] = await new ChatsRepository(tx).findByOwner(owner, { ids });
       const [preview] = await messages.findLatestPerOwnedChat(owner, ids);
 
-      return toChatListItemResponse(chat, preview, 0);
+      return toChatListItemResponse(chat, preview, 0, undefined);
     });
 
     expect(item.lastMessage).toBe(excerpt);

@@ -40,6 +40,14 @@ export type ChatModelSelectionResponse = z.infer<
   typeof chatModelSelectionResponseSchema
 >;
 
+export const chatUnseenRunResponseSchema = z.object({
+  id: z.string().uuid(),
+  outcome: z
+    .enum(["completed", "failed"])
+    .describe("How the Run ended; an expired Run reads as `failed`."),
+});
+export type ChatUnseenRunResponse = z.infer<typeof chatUnseenRunResponseSchema>;
+
 export const chatListItemResponseSchema = z.object({
   id: z.string().uuid(),
   ownerUserId: z.string(),
@@ -54,6 +62,7 @@ export const chatListItemResponseSchema = z.object({
   modelSelection: chatModelSelectionResponseSchema.nullable(),
   lastMessage: z.string().max(160).nullable(),
   runningJobs: z.number().gte(0),
+  unseenRun: chatUnseenRunResponseSchema.nullable(),
 });
 export type ChatListItemResponse = z.infer<typeof chatListItemResponseSchema>;
 

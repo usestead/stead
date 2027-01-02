@@ -6,6 +6,7 @@
 
 import { drizzle } from 'drizzle-orm/postgres-js';
 
+import { ChatSeenMarkersRepository } from '../../chats/chat-seen-markers.repository';
 import { ChatsRepository, type ListedChat } from '../../chats/chats-repository';
 import {
   type MessagePreview,
@@ -119,10 +120,17 @@ describe('TenantLiveRecordLoader.chat', () => {
       new Map(),
     );
 
+    const unseenRun = { id: 'run-1', outcome: 'failed' } as const;
+    vi.spyOn(
+      ChatSeenMarkersRepository.prototype,
+      'findUnseenRuns',
+    ).mockResolvedValue(new Map([[chatId, unseenRun]]));
+
     await expect(loader.chat(owner, chatId)).resolves.toMatchObject({
       id: chatId,
       lastMessage: 'preview',
       runningJobs: 0,
+      unseenRun,
     });
     // An archived Chat still publishes its own live changes.
     expect(findByOwner).toHaveBeenCalledWith(owner, {

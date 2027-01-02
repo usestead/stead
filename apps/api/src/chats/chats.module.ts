@@ -27,6 +27,7 @@ import { ChatCreationService } from './creation/chat-creation.service';
 import { ChatCreationWorkspace } from './creation/chat-creation-workspace';
 import { ChatLoopService } from './admission/chat-loop.service';
 import { FollowUpAdmissionService } from './follow-up/follow-up-admission.service';
+import { ChatSeenController } from './chat-seen.controller';
 import { ChatsController } from './chats.controller';
 import { ChatsService } from './management/chats.service';
 import { MeRunsController } from './me-runs.controller';
@@ -61,6 +62,7 @@ import { SharedChatsController } from './shared-chats.controller';
     ChatMonitorsController,
     ChatCreationController,
     ChatGitStateController,
+    ChatSeenController,
     MeRunsController,
     SharedChatsController,
   ],

@@ -157,7 +157,7 @@ components:
     chatUpserted:
       name: chat.upserted
       title: Chat created or updated
-      summary: The chat as `GET /api/v1/chats` lists it, after any change (rename, filing, archive, new message, or runningJobs count, including worker-lease expiry and revival).
+      summary: The chat as `GET /api/v1/chats` lists it, after any change (rename, filing, archive, new message, unseen Run outcome, or runningJobs count, including worker-lease expiry and revival).
       payload:
         $ref: '#/components/schemas/ChatUpsertedMessage'
       examples:
@@ -181,6 +181,7 @@ components:
               modelSelection: null
               lastMessage: How does postgres.js re-LISTEN after a dropped connection?
               runningJobs: 0
+              unseenRun: null
     chatDeleted:
       name: chat.deleted
       title: Chat deleted

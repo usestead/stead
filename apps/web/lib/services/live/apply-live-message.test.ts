@@ -52,6 +52,7 @@ function chat(
     modelSelection: null,
     lastMessage: "hi",
     runningJobs: 0,
+    unseenRun: null,
     ...overrides,
   };
 }

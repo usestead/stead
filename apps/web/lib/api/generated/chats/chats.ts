@@ -33,6 +33,7 @@ import type {
   GitStateUnavailableResponse,
   GitStateUnboundResponse,
   ListChatsParams,
+  MarkChatSeenDto,
   MessageContextItemsResponse,
   ModelDomainErrorResponse,
   ReadToolCallBodyParams,
@@ -902,6 +903,48 @@ export const getChatGitState = async (
     | GitStateOkResponse
     | GitStateUnboundResponse
     | GitStateUnavailableResponse = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export type markChatSeenError = void | void | void | void;
+
+export const getMarkChatSeenUrl = (id: string) => {
+  return `/api/v1/chats/${id}/seen`;
+};
+
+export const markChatSeen = async (
+  id: string,
+  markChatSeenDto: MarkChatSeenDto,
+  options: RequestInit | undefined,
+  fetchFn: typeof globalThis.fetch,
+): Promise<void> => {
+  const res = await fetchFn(getMarkChatSeenUrl(id), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(markChatSeenDto),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & {
+      info?: markChatSeenError;
+      status?: number;
+    } = new globalThis.Error(
+      `PUT ${getMarkChatSeenUrl(id)} failed (${res.status})`,
+    );
+    const data: markChatSeenError = (() => {
+      try {
+        return body ? JSON.parse(body) : {};
+      } catch {
+        return body;
+      }
+    })();
+    err.info = data;
+    err.status = res.status;
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
   return data;
 };
 

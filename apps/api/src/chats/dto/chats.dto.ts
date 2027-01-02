@@ -26,6 +26,8 @@ import {
 } from '../../db/schema';
 import { isRecord, type UnknownRecord } from '@workspace/runtime-safety';
 import { type ListedChat } from '../chats-repository';
+import { type UnseenRun } from '../chat-seen-markers.repository';
+import { ChatUnseenRunResponse } from './chat-seen.dto';
 import { checkpointPayload } from '../context-item-producers';
 import {
   CheckpointStatsResponse,
@@ -361,6 +363,16 @@ export class ChatListItemResponse extends ChatResponse {
   // (background-jobs). Counted at read time; the count settles nothing.
   @ApiProperty({ type: Number, minimum: 0 })
   runningJobs!: number;
+
+  // Computed from stored Runs and the caller's seen marker on each read
+  // (unseen-chat-outcomes), so it is the same on every device.
+  @ApiProperty({
+    type: () => ChatUnseenRunResponse,
+    nullable: true,
+    description:
+      "The Chat's latest turn Run when it ended and the owner has not seen it; null otherwise.",
+  })
+  unseenRun!: ChatUnseenRunResponse | null;
 }
 
 /** Text parts only — non-text parts (tool calls, files, reasoning) are omitted. */
@@ -380,10 +392,12 @@ export function toChatListItemResponse(
   chat: ListedChat,
   lastMessage: Pick<Message, 'parts'> | undefined,
   runningJobs: number,
+  unseenRun: UnseenRun | undefined,
 ): ChatListItemResponse {
   return Object.assign(toChatResponse(chat), {
     lastMessage: lastMessage ? partsToExcerpt(lastMessage.parts) : null,
     runningJobs,
+    unseenRun: unseenRun ?? null,
   });
 }
 

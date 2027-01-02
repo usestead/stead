@@ -281,6 +281,21 @@ describe('recordJobFor', () => {
     });
   });
 
+  it.each(['run.created', 'run.completed', 'run.expired'])(
+    'reads the Chat again on %s',
+    async (type) => {
+      expect(await load(runEvent(type))).toEqual({
+        type: 'chat.upserted',
+        chat: chatRecord,
+      });
+    },
+  );
+
+  it('reads no record for an event inside a Run', () => {
+    expect(recordJobFor(runEvent('run.started'))).toBeUndefined();
+    expect(recordJobFor(runEvent('model.delta'))).toBeUndefined();
+  });
+
   it("replaces a Chat's whole pending list, with its pause, on any change to it", async () => {
     expect(await load({ k: 'chat_deliveries', owner, chat })).toEqual({
       type: 'chat.deliveries',
