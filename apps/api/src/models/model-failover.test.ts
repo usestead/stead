@@ -89,12 +89,13 @@ const switched = (
   overrides: Parameters<typeof config>[0] = {},
   error = failure('overloaded'),
   quotaRequest?: { resumeAt: 'request'; waitCount: number; generation: number },
+  origin: 'agent' | 'owner' | 'schedule' = 'agent',
 ) =>
   failoverTarget({
     config: config(overrides),
     selector: '@chat',
     currentModelId: 'primary',
-    origin: 'agent',
+    origin,
     failure: error,
     quotaRequest,
     now: at,
@@ -108,6 +109,17 @@ describe('model failover policy', () => {
         failure('context_overflow'),
       ),
     ).toBeUndefined();
+  });
+
+  it('switches only a scheduled Run when only its cell is on', () => {
+    const failover = { schedule: { availability: 'on' } } as const;
+
+    const target = (origin: 'agent' | 'owner' | 'schedule') =>
+      switched({ failover }, failure('overloaded'), undefined, origin);
+
+    expect(target('owner')).toBeUndefined();
+    expect(target('agent')).toBeUndefined();
+    expect(target('schedule')).toBeDefined();
   });
 
   it('never switches under the default policy', () => {

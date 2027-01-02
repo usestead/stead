@@ -300,6 +300,7 @@ describe('ChatLoopService accept/worker context binding', () => {
       workspaceExecutorId: null,
       workspaceGeneration: 0,
       artifactSeq: 0,
+      scheduleSeq: 0,
       mcpLoginNotices: {},
       queuePausedAt: null,
       workspaceTold: null,

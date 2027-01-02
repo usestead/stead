@@ -384,6 +384,7 @@ const chat: Chat = {
   workspaceGeneration: 0,
   workspacePin: null,
   artifactSeq: 0,
+  scheduleSeq: 0,
   mcpLoginNotices: {},
   queuePausedAt: null,
   workspaceTold: null,
@@ -1576,6 +1577,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
     const capturing = makeCapturingClient();
 
@@ -1716,6 +1718,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
     vi.spyOn(
       WorkspaceBindingRepository.prototype,
@@ -1814,6 +1817,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
     const capturing = makeCapturingClient();
 
@@ -1924,6 +1928,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceGeneration: 4,
       workspacePin: activePin,
       artifactSeq: 0,
+      scheduleSeq: 0,
     };
 
     const readChat = vi
@@ -2081,6 +2086,7 @@ describe('RunExecutionService executeRun', () => {
       workspacePin: unavailablePin,
       workspaceDetachReason: 'root_missing',
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
     repositories.findById.mockResolvedValue({
       ...run,
@@ -2221,6 +2227,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
 
     const searchBounds = {
@@ -2440,6 +2447,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
     const operator = new McpRuntimeService({});
 
@@ -3075,6 +3083,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
 
     const execution = makeExecutionService(
@@ -3111,6 +3120,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceDetachReason: null,
@@ -3198,6 +3208,7 @@ describe('RunExecutionService executeRun', () => {
         workspaceExecutorId: 'host-a',
         workspaceGeneration: 4,
         artifactSeq: 0,
+        scheduleSeq: 0,
         workspaceTold: null,
         workspaceToldFrom: null,
         workspaceDetachReason: 'root_missing',
@@ -3253,6 +3264,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: null,
       workspaceGeneration: 5,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceDetachReason: 'root_missing',
@@ -3309,6 +3321,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: '/workspace/project',
       workspaceToldFrom: null,
       workspaceDetachReason: null,
@@ -4993,6 +5006,7 @@ describe('RunExecutionService executeRun', () => {
         workspaceExecutorId: 'host-a',
         workspaceGeneration: 4,
         artifactSeq: 0,
+        scheduleSeq: 0,
         workspaceTold: root,
         workspaceToldFrom: null,
         workspaceDetachReason: null,
@@ -5313,6 +5327,7 @@ describe('RunExecutionService executeRun', () => {
         workspaceExecutorId: 'host-a',
         workspaceGeneration: 4,
         artifactSeq: 0,
+        scheduleSeq: 0,
         workspaceTold: onHostA(root),
         workspaceToldFrom: null,
         workspaceDetachReason: null,
@@ -6471,6 +6486,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'devl',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: `devl\n${machineRoot}`,
       workspaceToldFrom: null,
       workspaceToldAvailable: false,
@@ -6540,6 +6556,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'devl',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       // The loss was told for another Machine: `devl` was never lost.
       workspaceTold: `gpu\n${machineRoot}`,
       workspaceToldFrom: null,
@@ -6600,6 +6617,7 @@ describe('RunExecutionService executeRun', () => {
       workspaceExecutorId: 'devl',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceToldAvailable: true,
@@ -6889,6 +6907,7 @@ async function executeWorkspaceDetachCase(input: WorkspaceDetachCase) {
     workspaceExecutorId: input.boundExecutorId,
     workspaceGeneration: 4,
     artifactSeq: 0,
+    scheduleSeq: 0,
     workspaceTold: input.toldRoot ?? null,
     workspaceToldFrom: null,
     workspaceDetachReason: null,
@@ -20073,6 +20092,7 @@ describe('RunExecutionService instruction files', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
   }
 
@@ -21357,6 +21377,7 @@ describe('RunExecutionService instruction files', () => {
         workspaceExecutorId: 'host-a',
         workspaceGeneration: 4,
         artifactSeq: 0,
+        scheduleSeq: 0,
         skillCatalogBaseline: {
           entries: [{ name: 'pdf', description: 'Extract text' }],
           omitted: 0,
@@ -21465,6 +21486,7 @@ describe('RunExecutionService instruction files', () => {
         workspaceExecutorId: 'gone-host',
         workspaceGeneration: 2,
         artifactSeq: 0,
+        scheduleSeq: 0,
       });
       const append = vi.spyOn(RunEventsRepository.prototype, 'append');
 
@@ -21503,6 +21525,7 @@ describe('RunExecutionService instruction files', () => {
         workspaceExecutorId: 'host-a',
         workspaceGeneration: 4,
         artifactSeq: 0,
+        scheduleSeq: 0,
         workspaceTold: root,
         workspaceToldFrom: null,
       });
@@ -21621,6 +21644,7 @@ describe('RunExecutionService instruction files', () => {
         workspaceExecutorId: 'host-a',
         workspaceGeneration: 4,
         artifactSeq: 0,
+        scheduleSeq: 0,
         workspaceTold: root,
         workspaceToldFrom: null,
       });
@@ -21962,6 +21986,7 @@ describe('RunExecutionService instruction files', () => {
             workspaceExecutorId: 'gone-host',
             workspaceGeneration: 2,
             artifactSeq: 0,
+            scheduleSeq: 0,
           });
         },
       );
@@ -22088,6 +22113,7 @@ describe('RunExecutionService prompt imports', () => {
       workspaceExecutorId: executorId,
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
   }
 
@@ -23597,6 +23623,7 @@ describe('RunExecutionService retained read media', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
   }
 
@@ -24443,6 +24470,7 @@ describe('RunExecutionService git state', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 4,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: told === null ? null : `host-a\nmachine://host-a${told}`,
       workspaceToldFrom: null,
     });

@@ -221,6 +221,12 @@ excerpts before storing model context.
 Stead withholds excerpts when capture gaps prevent safe redaction. Source
 revocation suppresses undelivered progress but does not erase authored history.
 
+A [schedule](reference/tools/schedule.md) starts a Run with nobody present.
+Only a Run that the owner started, or that a message of the owner reached, can
+make one. The function that finds due schedules reads the rows of every owner
+as `app_rls` and returns ids only. The worker then acts as the owner of each
+row, under row security.
+
 ### Hub to SSH host
 
 Stead's own SSH options win over the included configuration: a pinned host
@@ -548,6 +554,15 @@ the detail.
   owner armed earlier in that Chat has the same result. Its next Run has the
   message in its history, and no message-started Run armed it
   ([#2496](https://github.com/usestead/stead/issues/2496)).
+- **Injected text can make a schedule.** A Run of the owner that reads hostile
+  text can call `schedule`, and the schedule outlives that Run. In `default` the
+  operator's permission group must allow the call, and in `bypass` nothing stops
+  it. The Runs it starts have the mode `default` at most, use no owner
+  Credential, and cannot start a monitor or write to another Chat. The Chat
+  shows the call, and a removal ends the schedule.
+- **A scheduled turn stays in the history of its Chat.** A later Run that a
+  monitor, a message of another Chat, or an owner's job notice starts reads what
+  the scheduled Run read, with the access of its own origin.
 - **Entering a writable Workspace equals code execution.** Any tool that can
   write a repository's `.mcp.json` can start a server on the next entry.
 - **The host daemon runs as the worker's OS user** unless the operator runs it

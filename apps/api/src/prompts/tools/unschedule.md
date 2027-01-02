@@ -1,0 +1,1 @@
+Remove a schedule of this Chat. Give its number as `id`. It starts no Run after that. The result names each schedule that remains. When you do not know the number, call it with `id` 0: the call fails, and the result lists each schedule of this Chat.

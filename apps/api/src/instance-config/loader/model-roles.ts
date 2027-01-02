@@ -1,14 +1,15 @@
 import { type RawInstanceConfig } from '../stead-config';
-import type {
-  ModelRoleCandidate,
-  ModelRoleConfig,
-  RawModelRoleCandidate,
-  RawFailoverMatrix,
-  RawFailoverCell,
-  FailoverMatrix,
-  FailoverCell,
-  FailoverOrigin,
-  FailureGroup,
+import {
+  FAILOVER_ORIGINS,
+  type ModelRoleCandidate,
+  type ModelRoleConfig,
+  type RawModelRoleCandidate,
+  type RawFailoverMatrix,
+  type RawFailoverCell,
+  type FailoverMatrix,
+  type FailoverCell,
+  type FailoverOrigin,
+  type FailureGroup,
 } from '../model-roles-config';
 import { InstanceConfigError } from '@workspace/config-interpolation';
 import { type SystemModelCatalogEntry } from '../../models/model-catalog';
@@ -55,7 +56,7 @@ export function resolveFailoverMatrix(
     Record<FailoverOrigin, Partial<Record<FailureGroup, FailoverCell>>>
   > = {};
 
-  for (const origin of ['owner', 'agent'] as const) {
+  for (const origin of FAILOVER_ORIGINS) {
     const groups = raw?.[origin];
 
     if (groups === undefined) continue;

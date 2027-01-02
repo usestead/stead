@@ -108,5 +108,7 @@ export const PORTABLE_TOOL_PERMISSIONS: ToolPermissionMap = {
   monitor: { allow: true },
   link: { allow: true },
   unlink: { allow: true },
+  schedule: { allow: true },
+  unschedule: { allow: true },
   report: { allow: true },
 };

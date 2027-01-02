@@ -25,6 +25,7 @@
     "apps/api/src/runs/prompts/**",
     "apps/api/src/titles/prompts/**",
     "apps/api/src/knowledge/prompts/**",
+    "apps/api/src/schedules/prompts/**",
     "apps/api/src/skills/prompts/**",
     "apps/api/src/tools/prompts/**",
     "apps/api/src/tools/chat-read/prompts/**",

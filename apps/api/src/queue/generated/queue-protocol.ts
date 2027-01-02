@@ -128,6 +128,12 @@ export const sessionsCleanupChannel = {
   payload: cronTickSchema,
 } as const;
 
+export const schedulesLookChannel = {
+  address: 'schedules.look',
+  options: { retryLimit: 0, deadLetter: false },
+  payload: cronTickSchema,
+} as const;
+
 export const machinesProbeChannel = {
   address: 'machines.probe',
   options: { policy: 'stately' },

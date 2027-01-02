@@ -308,7 +308,16 @@ describe('loadInstanceConfig — file presence', () => {
       ...BUILT_IN_DEFAULTS,
       tools: {
         ...BUILT_IN_DEFAULTS.tools,
-        allowed: ['search', 'wait', 'monitor', 'link', 'unlink', 'report'],
+        allowed: [
+          'search',
+          'wait',
+          'monitor',
+          'link',
+          'unlink',
+          'report',
+          'schedule',
+          'unschedule',
+        ],
         // The built-in defaults hold no adapters: the loader resolves them
         // from the installed point.
         webAdapters: resolveBuiltInWebAdapters(),
@@ -3660,8 +3669,8 @@ describe('loadInstanceConfig — modelRoles / defaults selectors (model-roles)',
     },
   );
   it('rejects an unknown failover origin with its config path', () => {
-    writeConfig('{ "failover": { "schedule": { "availability": "on" } } }');
-    expect(() => loadInstanceConfig()).toThrow(/failover.*schedule/u);
+    writeConfig('{ "failover": { "event": { "availability": "on" } } }');
+    expect(() => loadInstanceConfig()).toThrow(/failover.*event/u);
   });
 
   it('rejects a non-positive quota threshold naming its cell', () => {
@@ -3685,13 +3694,15 @@ describe('loadInstanceConfig — modelRoles / defaults selectors (model-roles)',
       ${SINGLE_PROVIDER_JSON},
       "failover": {
         "owner": { "availability": "on", "access": "off" },
-        "agent": { "quota": { "switchAfterSeconds": 42 } }
+        "agent": { "quota": { "switchAfterSeconds": 42 } },
+        "schedule": { "availability": "on" }
       }
     }`);
 
     expect(loadInstanceConfig().failover).toEqual({
       owner: { availability: 'on', access: 'off' },
       agent: { quota: { switchAfterSeconds: 42 } },
+      schedule: { availability: 'on' },
     });
   });
 

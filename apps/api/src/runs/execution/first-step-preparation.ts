@@ -341,6 +341,7 @@ const NOTICE_PRODUCERS: ReadonlySet<string> = new Set([
   'job',
   'monitor',
   'chat-message',
+  'schedule',
 ]);
 
 export function hasAuthoredNotice(context: PreparedAttemptContext): boolean {

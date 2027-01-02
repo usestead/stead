@@ -4,6 +4,7 @@ import { workerDeadAfterSeconds } from '../../jobs/worker-liveness';
 import { MediaService } from '../../media/media.service';
 import { createToolMediaStore } from '../../media/tool-media-store';
 import type { ToolContext } from '../../tools/types';
+import { chatWriteRefusal } from '../chat-messages/chat-write-refusal';
 import { machineAttemptKey } from '../machine-attempt';
 import type {
   ExecuteAttemptInput,
@@ -104,6 +105,21 @@ function contentFields(services: ToolContextServices, scope: ToolContextScope) {
   };
 }
 
+function openPorts({ attachMonitor, writeChatMessage }: ToolContextServices) {
+  return { attachMonitor, writeChatMessage };
+}
+
+/**
+ * A monitor starts a Run of the origin `owner`, and a message to a Chat one of
+ * the origin `agent`. Both have access that a scheduled Run must not reach
+ * (scheduled-runs D7).
+ */
+const SCHEDULED_RUN_PORTS: ReturnType<typeof openPorts> = {
+  attachMonitor: () =>
+    Promise.resolve({ status: 'error', type: 'not_allowed' }),
+  writeChatMessage: () => Promise.resolve(chatWriteRefusal('not_allowed')),
+};
+
 function jobFields(services: ToolContextServices, scope: ToolContextScope) {
   const { instanceConfig } = services;
   const { selector, selectedEffort, origin } = scope.attempt;
@@ -111,8 +127,7 @@ function jobFields(services: ToolContextServices, scope: ToolContextScope) {
 
   return {
     bashJobs: services.bashJobs,
-    attachMonitor: services.attachMonitor,
-    writeChatMessage: services.writeChatMessage,
+    ...(origin === 'schedule' ? SCHEDULED_RUN_PORTS : openPorts(services)),
     jobSettings: {
       selector,
       effort: selectedEffort,

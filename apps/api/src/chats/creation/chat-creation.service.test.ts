@@ -110,6 +110,7 @@ const chat: Chat = {
   workspaceExecutorId: null,
   workspaceGeneration: 0,
   artifactSeq: 0,
+  scheduleSeq: 0,
   mcpLoginNotices: {},
   queuePausedAt: null,
   workspaceTold: null,
@@ -1042,6 +1043,7 @@ describe('ChatCreationService resend rules', () => {
       workspaceExecutorId: 'host-a',
       workspaceGeneration: 1,
       artifactSeq: 0,
+      scheduleSeq: 0,
     });
     const service = makeService({ stubs });
     service.validateTurn.mockResolvedValue(turn());

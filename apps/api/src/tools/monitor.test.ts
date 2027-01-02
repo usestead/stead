@@ -121,6 +121,25 @@ describe('monitor tool admission', () => {
     });
   });
 
+  it('tells a Run that a schedule started what to do instead', async () => {
+    const { value } = context(true);
+    await expect(
+      monitorTool.execute(
+        {
+          ...value,
+          attachMonitor: () =>
+            Promise.resolve({ status: 'error', type: 'not_allowed' }),
+        },
+        input,
+      ),
+    ).resolves.toEqual({
+      status: 'error',
+      type: 'not_allowed',
+      message:
+        'A Run that a schedule started cannot watch anything. State in your reply what the owner can watch.',
+    });
+  });
+
   it('lets a read-only Run pass the monitor permission gate', async () => {
     const { value, monitor } = context(true);
     await expect(runTool(monitorTool, input, value, 5)).resolves.toMatchObject({

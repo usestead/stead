@@ -4,6 +4,8 @@ export * from './monitors';
 
 export * from './chat-links';
 
+export * from './chat-schedules';
+
 export * from './chat-creation-records';
 
 export * from './chat-deliveries';

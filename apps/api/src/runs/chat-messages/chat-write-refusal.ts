@@ -15,6 +15,7 @@ const REFUSAL_TYPES = {
   replace: 'invalid_input',
   empty_content: 'invalid_input',
   no_run: 'executor_unavailable',
+  not_allowed: 'not_allowed',
   own_chat: 'unsupported_operation',
   archived: 'conflict',
   no_owner_message: 'unavailable',

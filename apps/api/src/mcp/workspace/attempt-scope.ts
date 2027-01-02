@@ -18,6 +18,8 @@ import {
 const OWNER_CREDENTIAL_ORIGINS = {
   owner: true,
   agent: true,
+  // Nobody is present, and the Run can read hostile text (scheduled-runs D7).
+  schedule: false,
 } as const satisfies Record<RunOrigin, boolean>;
 
 export function usesOwnerCredentials(origin: RunOrigin): boolean {
@@ -103,7 +105,7 @@ export async function reconnectHolding(
 }
 
 /** Whether a set with these entries would get an owner connector under `scope`. */
-export function allowsOwnerConnector(
+function allowsOwnerConnector(
   scope: WorkspaceAttemptScope | undefined,
   configs: ReadonlyArray<WorkspaceServerConfig>,
 ): boolean {
@@ -114,4 +116,15 @@ export function allowsOwnerConnector(
       isOAuthEntry,
     )
   );
+}
+
+/** Whether a set holds an owner connector and must not, or the reverse. */
+export function needsRestart(
+  scope: WorkspaceAttemptScope | undefined,
+  set: {
+    readonly gate?: AttemptGate;
+    readonly configs: ReadonlyArray<WorkspaceServerConfig>;
+  },
+): boolean {
+  return (set.gate === undefined) === allowsOwnerConnector(scope, set.configs);
 }

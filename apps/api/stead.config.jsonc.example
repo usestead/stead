@@ -491,6 +491,13 @@
       "unlink": {
         "allow": true,
       },
+      // A scheduled Run starts with nobody present, in mode `default` at most.
+      "schedule": {
+        "allow": true,
+      },
+      "unschedule": {
+        "allow": true,
+      },
       // Administrators can read the reports of all owners. False turns it off.
       "report": {
         "allow": true,

@@ -190,6 +190,7 @@ describe('toChatResponse', () => {
       workspaceGeneration: 0,
       workspacePin: null,
       artifactSeq: 0,
+      scheduleSeq: 0,
       workspaceTold: null,
       workspaceToldFrom: null,
       workspaceToldAvailable: null,

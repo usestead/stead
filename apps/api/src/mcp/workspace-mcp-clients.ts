@@ -40,7 +40,7 @@ import { type WorkspaceConnectorDeps } from './workspace/workspace-oauth-connect
 import { type McpLoginCard } from './mcp-login-card';
 import { workspaceLoginCards } from './workspace/workspace-login-card';
 import {
-  allowsOwnerConnector,
+  needsRestart,
   ownerConnector,
   reconnectHolding,
   type AttemptGate,
@@ -184,13 +184,9 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     const id = keyString(key);
     const existing = this.records.get(id);
 
-    // A set started with no owner connector gets one once a scope allows it.
-    if (
-      existing !== undefined &&
-      existing.gate === undefined &&
-      this.oauth !== undefined &&
-      allowsOwnerConnector(this.scopes.get(key.chatId), existing.configs)
-    ) {
+    // A set started with no owner connector gets one once a scope allows it,
+    // and a set that holds one stops before a Run that may not use it.
+    if (existing !== undefined && this.isOutOfScope(existing)) {
       await this.stopRecord(existing);
     } else if (existing !== undefined) {
       existing.lastUsed = this.now();
@@ -204,13 +200,21 @@ export class WorkspaceMcpClients implements OnModuleDestroy {
     if (pending !== undefined) {
       const record = await pending;
 
-      return this.describe(record);
+      // An attempt of another origin can have started it, and then ended.
+      if (!this.isOutOfScope(record)) return this.describe(record);
+      await this.stopRecord(record);
     }
 
     const record = await this.startKey(key, await this.stopStale(key));
     record.lastUsed = this.now();
 
     return this.describe(record);
+  }
+
+  private isOutOfScope(set: ClientSet): boolean {
+    const scope = this.scopes.get(set.key.chatId);
+
+    return this.oauth !== undefined && needsRestart(scope, set);
   }
 
   /**

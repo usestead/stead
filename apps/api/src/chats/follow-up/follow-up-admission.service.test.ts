@@ -76,6 +76,7 @@ const chat: Chat = {
   workspaceExecutorId: null,
   workspaceGeneration: 0,
   artifactSeq: 0,
+  scheduleSeq: 0,
   mcpLoginNotices: {},
   queuePausedAt: null,
   workspaceTold: null,
