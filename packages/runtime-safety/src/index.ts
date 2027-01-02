@@ -14,4 +14,8 @@ export * from "./result-truncation";
 
 export * from "./artifact-notice";
 
+export * from "./skill-name";
+
+export * from "./skill-mention";
+
 export type { ToolResult } from "./types";

@@ -31,6 +31,8 @@ import { ChatsController } from './chats.controller';
 import { ChatsService } from './management/chats.service';
 import { MeRunsController } from './me-runs.controller';
 import { SharedChatsController } from './shared-chats.controller';
+import { SkillMentionsController } from './skill-mentions.controller';
+import { SkillMentionsService } from './inspection/skill-mentions.service';
 
 // HTTP endpoints are safe to expose only because SessionAuthGuard derives the tenant
 // identity from a verified session. Controllers must never accept ownerUserId from
@@ -63,10 +65,12 @@ import { SharedChatsController } from './shared-chats.controller';
     ChatGitStateController,
     MeRunsController,
     SharedChatsController,
+    SkillMentionsController,
   ],
   providers: [
     ChatsService,
     ChatGitStateService,
+    SkillMentionsService,
     ChatDeliveriesService,
     PendingChatDeliveries,
     ChatJobsService,

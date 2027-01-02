@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { activateSkills } from '../skill-activation';
 import { expandSkillImports } from './skill-imports';
-import { parseSkillMentions } from '../skill-mention';
+import { parseSkillMentions } from '@workspace/runtime-safety';
 import { SkillCatalog } from '../skill-catalog';
 import { compileTestPermissionPolicy } from '../../testing/tool-permission-policy';
 import { compileToolPermissionMap } from '../../tools/permissions';

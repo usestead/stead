@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { activateSkills, MAX_SKILL_ACTIVATIONS } from './skill-activation';
-import { parseSkillMentions } from './skill-mention';
+import { parseSkillMentions } from '@workspace/runtime-safety';
 import {
   NODE_SKILL_FILE_SYSTEM,
   SkillCatalog,

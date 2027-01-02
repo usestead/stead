@@ -2065,6 +2065,57 @@
         "tags": ["chats"]
       }
     },
+    "/api/v1/skills/mentions": {
+      "get": {
+        "operationId": "listSkillMentions",
+        "parameters": [
+          {
+            "name": "chatId",
+            "required": false,
+            "in": "query",
+            "description": "The Chat the mention is for. Omit it for a Chat that does not exist yet: the list then holds the operator skills.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillMentionCollectionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed chatId (not a UUID)"
+          },
+          "401": {
+            "description": ""
+          },
+          "404": {
+            "description": "Chat not found or not owned"
+          },
+          "429": {
+            "description": "Too many skill mention reads"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the skills that a mention can load",
+        "tags": ["skills"]
+      }
+    },
     "/api/v1/machines": {
       "get": {
         "operationId": "listMachines",
@@ -8844,6 +8895,38 @@
           }
         },
         "required": ["id", "title", "messages"]
+      },
+      "SkillMentionResponse": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": ["operator", "workspace"]
+          }
+        },
+        "required": ["name", "description", "origin"]
+      },
+      "SkillMentionCollectionResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillMentionResponse"
+            }
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "False when a skill source was not read completely, so a skill can be missing from items."
+          }
+        },
+        "required": ["items", "complete"]
       },
       "MachineDirectoryFilesystemResponse": {
         "type": "object",

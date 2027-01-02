@@ -4,9 +4,9 @@ import {
   isBoolean,
   isRecord,
   isString,
+  isValidSkillName,
   type UnknownRecord,
 } from '@workspace/runtime-safety';
-import { isValidSkillName } from './skill-name';
 
 /** The largest `description` the Agent Skills specification allows. */
 export const SKILL_DESCRIPTION_MAX_LENGTH = 1024;

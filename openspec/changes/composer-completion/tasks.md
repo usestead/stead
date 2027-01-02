@@ -19,9 +19,9 @@ The scenarios of `composer-completion` are the acceptance of #1671 and #1672, an
 
 ## 1. `composer-completion/skills`
 
-- [ ] 1.1 Move the mention parser to `@workspace/runtime-safety` with its tests, and add the mention at the caret (D2). Verify that the API tests of the mentions pass without a change of their cases. Add a property test: with the caret at the end of a mention that the parser finds, the new function gives its name.
-- [ ] 1.2 Add the route with its checks, deadline, and rate limit (D3). Report each source that was not read completely. Verify each scenario of the `agent-skills` delta over HTTP, with another owner and an offline Machine. Regenerate the clients, and verify a clean second generation.
-- [ ] 1.3 Update the operator page of the skills and the threat model, and add the changeset. Verify `pnpm lint:markdown`.
+- [x] 1.1 Move the mention parser to `@workspace/runtime-safety` with its tests, and add the mention at the caret (D2). Verify that the API tests of the mentions pass without a change of their cases. Add a property test: with the caret at the end of a mention that the parser finds, the new function gives its name.
+- [x] 1.2 Add the route with its checks, deadline, and rate limit (D3). Report each source that was not read completely. Verify each scenario of the `agent-skills` delta over HTTP, with another owner and an offline Machine. Regenerate the clients, and verify a clean second generation.
+- [x] 1.3 Update the operator page of the skills and the threat model, and add the changeset. Verify `pnpm lint:markdown`.
 
 ## 2. `composer-completion/composer`
 

@@ -1,9 +1,9 @@
 import { systemReadTool } from '../../tools/registry';
 import { Inject, Injectable } from '@nestjs/common';
+import { parseSkillMentions } from '@workspace/runtime-safety';
 import { type WorkspaceRootCell } from '../../machines/workspace-path';
 import { type PermissionMode } from '../../db/schema/permission-mode';
 import { partsToText } from '../../chats/context-builder';
-import { parseSkillMentions } from '../../skills/skill-mention';
 import { ActivationPartsRepository } from '../../chats/activation-parts.repository';
 import { activateSkills } from '../../skills/skill-activation';
 import { ORIGIN_SKILL_ACTIVATION } from '../run-events/tool-activity-origin';

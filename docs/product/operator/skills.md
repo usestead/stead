@@ -3,6 +3,7 @@ summary: "The skill catalog: skills.directories, package format, and invocation 
 read_when:
   - you are configuring skills.directories or a package's invocation controls
   - you are inspecting, paging, or advertising the catalog
+  - you need to know why a Workspace skill is not in the mention list
 behavior:
   - ../reference/locators/skill.md
   - ../reference/context-documents.md
@@ -80,7 +81,8 @@ can then be read in that same Run with `skill://<name>`.
 
 Workspace sources are Chat-local. Another Chat, and the operator-only
 `GET /api/v1/skills` catalog, continue to see only configured operator
-sources. A Workspace package with the same name as an operator package is
+sources. The owner sees them in the
+[mention list](#list-the-skills-of-a-chat) of the Chat. A Workspace package with the same name as an operator package is
 selected for the entered Chat only; it does not alter the process-wide
 operator catalog.
 
@@ -178,6 +180,36 @@ files happens through the native `read` tool's `skill://` locator; see
 [skill locators](../reference/locators/skill.md) for the locator forms, the
 published `skillDirectory`/`resolvedPath` envelope, and how a manual-only
 package is selected explicitly.
+
+## List the skills of a Chat
+
+`GET /api/v1/skills/mentions?chatId=<id>` lists the skills that a `$skill`
+mention can load in one Chat of the owner: the operator skills and the skills of
+its Workspace, with the precedence of a Run. Without `chatId` it lists the
+operator skills. Each entry holds a name, a description, and the origin
+`operator` or `workspace`. The list includes manual-only packages. It leaves out
+unavailable packages, also when one hides an operator package of the same name,
+and packages with no letter in their name, because `$5` is a quantity.
+
+Stead reads the Workspace only when a Run in the `default` mode would keep it:
+`read` and `enter_workspace` are offered, the `enter_workspace` rules accept the
+root, and the directory is still at the same real path. Otherwise the list holds
+the operator skills. A Run in the `bypass` mode keeps a root that the rules
+reject, and the list then lacks its skills. When `read` is not offered, the list
+is empty.
+
+`complete` is `false` when Stead did not read every source to its end:
+
+- an operator source is unavailable, and the list is then empty
+- the API process cannot reach the Machine, or the Machine is offline
+- the read took more than 10 seconds, with the connection included
+- a Workspace source cannot be listed or is over a limit
+
+Such a source contributes nothing. A source directory that does not exist is
+normal. The route admits 30 requests per minute for each client address.
+
+A listed skill can still fail to load, because the `read` rules decide when a
+message mentions it.
 
 ## Model advertisement
 
