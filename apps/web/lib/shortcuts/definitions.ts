@@ -14,6 +14,7 @@ export type ShortcutDefinition = {
 export const SHORTCUT_IDS = [
   "palette.toggle",
   "chat.new",
+  "chat.nextUnseen",
   "rail.toggle",
   "run.stop",
   "composer.attach",
@@ -38,6 +39,13 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     label: "New chat",
     group: "General",
     defaultChord: { key: "o", mod: true, shift: true },
+    rebindable: true,
+  },
+  {
+    id: "chat.nextUnseen",
+    label: "Go to the next unseen chat",
+    group: "General",
+    defaultChord: { key: "l", mod: true, shift: true },
     rebindable: true,
   },
   {

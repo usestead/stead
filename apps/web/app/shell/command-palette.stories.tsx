@@ -249,6 +249,38 @@ export const Idle: Story = {
 };
 
 /**
+ * "Next unseen chat" shows its keys and opens the first chat whose outcome no
+ * page has shown, without the owner looking for it in the list.
+ *
+ * @summary the palette opens the next unseen chat
+ */
+export const NextUnseenChat: Story = {
+  tags: ["ai-generated"],
+  beforeEach: routeFetch({
+    chats: [
+      recentChat({ id: "chat-read", title: "Read already" }),
+      recentChat({
+        id: "chat-unseen",
+        title: "Failed overnight",
+        unseenRun: { id: "run-1", outcome: "failed" },
+      }),
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    await openPalette(canvasElement);
+
+    const action = screen.getByRole("option", { name: /^Next unseen chat/ });
+    await expect(action).toHaveTextContent(/Shift\+L$/);
+
+    await userEvent.click(action);
+    await paletteClosed();
+    await waitFor(() =>
+      expect(routerPush).toHaveBeenCalledWith("/chat/chat-unseen"),
+    );
+  },
+};
+
+/**
  * Before anything is typed the palette lists recent chats, each with the same
  * last-message excerpt as the chat list and a Chat badge. Choosing one opens
  * that chat.
@@ -454,7 +486,9 @@ export const ReopenHighlightsFirstRow: Story = {
     await openPalette(canvasElement);
     await waitFor(() => expect(highlighted()).toHaveTextContent("New chat"));
     await userEvent.keyboard("{ArrowDown}");
-    await waitFor(() => expect(highlighted()).toHaveTextContent("Settings"));
+    await waitFor(() =>
+      expect(highlighted()).toHaveTextContent("Next unseen chat"),
+    );
     await userEvent.keyboard("{Escape}");
     await paletteClosed();
 
@@ -491,8 +525,9 @@ export const SearchFails: Story = {
     await expect(failure).toBeVisible();
     await expect(screen.getByText("Settings")).toBeVisible();
 
-    // Settings is selected first here, so the retry is one arrow key away.
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    // Settings is selected first here, and cmdk's fuzzy filter also keeps "Next
+    // unseen chat", so the retry is two arrow keys away.
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await screen.findByText("Searching…");
     await screen.findByRole(
       "option",

@@ -42,6 +42,7 @@ import { HoverReveal, SidebarRowAction } from "@/components/hover-reveal";
 import { SidebarRowTitle } from "@/components/sidebar-row-title";
 import type { ProjectResponse } from "@/lib/services/project/types";
 import {
+  LIST_SHOWS,
   type ListShow,
   ListViewChip,
   ListViewMenu,
@@ -273,7 +274,7 @@ function HeaderActions({
         searching ? "ml-0 w-0 overflow-hidden opacity-0" : "ml-2 w-18",
       )}
     >
-      <ListViewMenu {...view} />
+      <ListViewMenu {...view} shows={LIST_SHOWS} />
       <HeaderAction label="New project" onClick={onNewProject}>
         <FolderPlusIcon />
       </HeaderAction>

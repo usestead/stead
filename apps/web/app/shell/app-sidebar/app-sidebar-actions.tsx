@@ -16,6 +16,7 @@ import {
 } from "@/lib/shortcuts/shortcuts-context";
 import { useCommandPalette } from "../command-palette";
 import { requestNewChat } from "@/lib/new-chat";
+import { useNextUnseenChat } from "../use-next-unseen-chat";
 
 /** Opens a new chat from anywhere the shell is mounted. */
 function useNewChatShortcut() {
@@ -24,6 +25,15 @@ function useNewChatShortcut() {
   useShortcut("chat.new", () => {
     requestNewChat();
     router.push("/");
+  });
+}
+
+/** Works from every area, like New chat; the command palette offers it too. */
+function useNextUnseenChatShortcut() {
+  const openNextUnseenChat = useNextUnseenChat();
+
+  useShortcut("chat.nextUnseen", () => {
+    void openNextUnseenChat();
   });
 }
 
@@ -55,6 +65,7 @@ export function AppSidebarActions() {
   const pathname = usePathname();
   const palette = useCommandPalette();
   useNewChatShortcut();
+  useNextUnseenChatShortcut();
 
   const newChatShortcut = useShortcutHint("chat.new").label;
   const searchShortcut = useShortcutHint("palette.toggle").label;
