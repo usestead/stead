@@ -44,6 +44,7 @@ export const BASH_OUTPUT_PATH = "/tmp/stead-e2e-bash-output";
 
 export const CHAT_SEND_PREFIX = "E2E_CHAT_SEND:";
 export const CHAT_MESSAGE_PREFIX = "E2E_CHAT_MESSAGE:";
+export const TASK_PREFIX = "E2E_TASK:";
 
 export const PERMISSION_PROMPT_MARKER = "permission rejection e2e";
 
@@ -101,6 +102,16 @@ export function chatSendPrompt(
   return `${CHAT_SEND_PREFIX}${recipientId}:${rounds}:${writes}:${token}`;
 }
 
+/** An owner prompt whose Run delegates {@link chatMessageBody} to a subagent
+ *  titled {@link subagentTitle}, whose Run is held. */
+export function taskPrompt(token: string): string {
+  return `${TASK_PREFIX}${token}`;
+}
+
+export function subagentTitle(token: string): string {
+  return `Subtask ${token.slice(0, 8)}`;
+}
+
 /** The final replies of a scripted Chat-to-Chat Run. A fallback relay carries
  *  one into the prompt of another Chat, so none holds a prompt marker. */
 export const CHAT_REPLIES = {
@@ -108,6 +119,7 @@ export const CHAT_REPLIES = {
   sent: "Chat message sent",
   refused: "Chat message refused by the chain limit",
   failed: "Chat message not sent",
+  delegated: "Task delegated",
 } as const;
 
 export type HoldStatus = {

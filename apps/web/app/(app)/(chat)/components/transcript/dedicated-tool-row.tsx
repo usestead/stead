@@ -10,6 +10,7 @@ import { McpTool } from "@workspace/ui/components/custom/mcp-tool";
 import { ReadTool } from "@workspace/ui/components/custom/read";
 import { SearchConversationsTool } from "@workspace/ui/components/custom/search-conversations";
 import { StopTool } from "@workspace/ui/components/custom/stop";
+import { TaskTool } from "@workspace/ui/components/custom/task";
 import type { ToolPartProps } from "@workspace/ui/components/custom/tool-row";
 import { WaitTool } from "@workspace/ui/components/custom/wait";
 import { WebSearchTool } from "@workspace/ui/components/custom/web-search";
@@ -17,6 +18,7 @@ import { WorkspaceTool } from "@workspace/ui/components/custom/workspace";
 import { WriteTool } from "@workspace/ui/components/custom/write";
 
 import type { ChatMarkdownRenderers } from "../session/use-chat-markdown-ready";
+import { LinkedChatTitle } from "./chat-message-part";
 
 import { storedImageSources } from "@/lib/services/media/urls";
 
@@ -49,6 +51,15 @@ function nonMarkdownToolRow(toolName: string, props: ToolPartProps): ReactNode {
       return <WaitTool {...props} />;
     case "stop":
       return <StopTool {...props} />;
+    case "task":
+      return (
+        <TaskTool
+          {...props}
+          renderChatLink={(chatId, title) => (
+            <LinkedChatTitle chatId={chatId} title={title} />
+          )}
+        />
+      );
     case "edit":
       return <EditTool {...props} />;
     case "write":

@@ -67,6 +67,8 @@ import {
   REPORT_DESCRIPTION,
   REPORT_PROMPT_MARKER,
   STDIO_PROMPT_MARKER,
+  subagentTitle,
+  TASK_PREFIX,
 } from "./model-server-client";
 
 const port = Number(E2E_MODEL_PORT);
@@ -190,6 +192,8 @@ const CHAT_MESSAGE_RE = new RegExp(
   `${CHAT_MESSAGE_PREFIX}(\\d+):([A-Za-z0-9-]+)`,
   "u",
 );
+
+const TASK_RE = new RegExp(`${TASK_PREFIX}([A-Za-z0-9-]+)`, "u");
 
 /** The line of the context item that names the Chat to write back to. */
 const SENDER_CHAT_RE = /Sender Chat: (chat:\/\/[0-9a-f-]{36})/u;
@@ -901,9 +905,11 @@ function chatWriteReply(results: ReadonlyArray<JsonValue>): string {
     : CHAT_REPLIES.failed;
 }
 
-// Chat-to-Chat messages: the writes to the Chat that the owner prompt names, or
+// Chat-to-Chat messages: a task for a subagent, the writes to the Chat that the owner prompt names, or
 // one write back to the sender that the context item names, then an answer.
 function tryChatMessageTurn(ctx: ChunkContext): boolean {
+  if (tryTaskTurn(ctx)) return true;
+
   const write = scriptedChatWrite(ctx.lastUserContent);
 
   if (write === undefined) return false;
@@ -921,6 +927,29 @@ function tryChatMessageTurn(ctx: ChunkContext): boolean {
       arguments: {
         path: write.path,
         content: chatMessageBody(write.token, write.rounds),
+      },
+    });
+  }
+
+  return true;
+}
+
+// A subagent: one `task` call, whose prompt is a held Chat-to-Chat message,
+// then an answer while the subagent still works.
+function tryTaskTurn(ctx: ChunkContext): boolean {
+  const [, token] = TASK_RE.exec(ctx.lastUserContent) ?? [];
+
+  if (token === undefined) return false;
+
+  if (ctx.hasCurrentTurnToolResult) {
+    writeAnswer(ctx, [CHAT_REPLIES.delegated, ` ${token}`]);
+  } else {
+    writeToolCall(ctx.res, {
+      id: "call_task_e2e",
+      name: "task",
+      arguments: {
+        title: subagentTitle(token),
+        prompt: chatMessageBody(token, 0),
       },
     });
   }

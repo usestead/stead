@@ -53,8 +53,9 @@ outcomes before Knowledge, recall improvements, and personalization:
   OMP as prior art. Decide phase/task versus recursive nesting in the proposal;
   preserve Chat reopen, fork, and retry semantics. This is #38's first todo slice.
 - B3: [#765](https://github.com/usestead/stead/issues/765) bounded subagents:
-  spawn, inspect, cancel, and collect results with inherited permissions and #91
-  run limits. This requires B1 and B2's contracts.
+  budget accounting for a Chat and its subagents
+  ([#170](https://github.com/usestead/stead/issues/170)), and a Stop that also
+  ends them ([#2468](https://github.com/usestead/stead/issues/2468)).
 
 Select B1, B6, B4, B2, B5, then B3; retain the existing capability reference codes.
 Skill-root details and todo transition policy remain proposal decisions. Skills

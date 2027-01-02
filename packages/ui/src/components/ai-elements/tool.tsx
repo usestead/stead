@@ -18,6 +18,7 @@ import {
 import { cn } from "@workspace/ui/lib/utils";
 import type { ToolUIPart } from "ai";
 import {
+  BotIcon,
   CircleStopIcon,
   FilePenLineIcon,
   FilePlusIcon,
@@ -259,6 +260,15 @@ const TOOL_PHRASES = new Map<string, ToolPhrase>([
       running: "Searching knowledge for",
       done: "Searched knowledge for",
       failed: "Failed to search knowledge for",
+    },
+  ],
+  [
+    "task",
+    {
+      icon: <BotIcon />,
+      running: "Delegating",
+      done: "Delegated",
+      failed: "Failed to delegate",
     },
   ],
   [

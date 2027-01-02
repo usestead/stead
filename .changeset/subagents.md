@@ -17,6 +17,9 @@
   the owner started that Run. `GET /api/v1/chats/:chatId/subagents` lists the
   subagents of a Chat with their state, the Chat response names the creator in
   `spawnedByChatId`, and `delegated` on a Run response marks work of a subagent.
+- Session details have a Subagents section: each row shows the state of a
+  subagent and opens it, and the page of a subagent links back to its creator. The
+  transcript shows each delegated task with its prompt and that link.
 - Delegated work raises no "Reply ready" notice. The Chat that created the
   subagent gets the result.
 - The Chat list, `chat://`, date listings, the recency digest, and a search of

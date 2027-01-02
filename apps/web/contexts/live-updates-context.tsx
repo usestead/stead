@@ -18,6 +18,7 @@ import { equalJitterDelayMs } from "@/lib/equal-jitter";
 import {
   applyLiveMessage,
   invalidateOwnerLists,
+  refreshSubagentLists,
 } from "@/lib/services/live/apply-live-message";
 import {
   CLOSE_SESSION_ENDED,
@@ -86,6 +87,9 @@ export function dispatchLiveMessage(
   if (!message) return;
 
   if (message.type === "run.updated" || message.type === "run.progress") {
+    if (message.type === "run.updated")
+      refreshSubagentLists(queryClient, message.run.chatId);
+
     for (const listener of listeners) listener(message);
 
     return;

@@ -55,6 +55,11 @@ all Chats leave a subagent out. An exact locator reads and searches it. When the
 owner deletes the Chat that created it, the subagent becomes an ordinary Chat in
 those lists. A fork of a subagent is an ordinary Chat too.
 
+The owner sees the subagents of a Chat in its **Session details**, with their
+state, and the page of a subagent links back to the Chat that created it. The end
+of delegated work raises no "Reply ready" notice. The end of a Run that the owner
+started in the subagent does.
+
 ## Bounds
 
 A subagent cannot create a subagent, and `task` is not offered to it. A Chat can

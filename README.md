@@ -34,11 +34,14 @@ Stead was called llame until December 2026.
 - **Recall**: search and read the owner's own earlier Chats, and an opt-in
   recency digest. See
   [conversation recall](docs/product/operator/conversation-recall.md).
+- **Subagents**: a Run delegates a task to a Chat of its own and gets the final
+  reply back, under the same or a lower permission mode. See
+  [subagents](docs/product/operator/subagents.md).
 - **MCP tools** from operator-configured remote and stdio servers. See
   [MCP tools](docs/product/operator/mcp-tools.md).
 
-Not yet shipped: Stead-owned Git history for Knowledge, user BYOK,
-interactive tool approvals, and subagents. See [ROADMAP.md](ROADMAP.md) and
+Not yet shipped: Stead-owned Git history for Knowledge, user BYOK, and
+interactive tool approvals. See [ROADMAP.md](ROADMAP.md) and
 [VISION.md](VISION.md) for where it is going.
 
 ## Getting started

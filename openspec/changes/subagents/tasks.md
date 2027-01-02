@@ -15,17 +15,20 @@ master <- subagents/proposal
        <- subagents/finalize
 ```
 
-| Layer | Branch               | Parent     | Owns                                                                                                        | Authored estimate | Closes        |
-| ----- | -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- | ----------------: | ------------- |
-| 1     | `subagents/spawn`    | `proposal` | The spawn record, the `task` tool, the mode ceiling, the bounds, the first message, isolation, list filters |            ~1,900 | none          |
-| 2     | `subagents/control`  | `spawn`    | `stop` for a subagent, the owner route, the source Chat on the Chat response                                |              ~900 | none          |
-| 3     | `subagents/surfaces` | `control`  | The Subagents section, the link on a subagent's page, the tool row, the product E2E                         |            ~1,100 | `Closes #765` |
-| F     | `subagents/finalize` | `surfaces` | Spec sync, task records, and archive                                                                        |                ~0 | none          |
+| Layer | Branch               | Parent     | Owns                                                                                                        | Authored estimate | Closes |
+| ----- | -------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- | ----------------: | ------ |
+| 1     | `subagents/spawn`    | `proposal` | The spawn record, the `task` tool, the mode ceiling, the bounds, the first message, isolation, list filters |            ~1,900 | none   |
+| 2     | `subagents/control`  | `spawn`    | `stop` for a subagent, the owner route, the source Chat on the Chat response                                |              ~900 | none   |
+| 3     | `subagents/surfaces` | `control`  | The Subagents section, the link on a subagent's page, the tool row, the product E2E                         |            ~1,100 | none   |
+| F     | `subagents/finalize` | `surfaces` | Spec sync, task records, and archive                                                                        |                ~0 | none   |
 
 The layers stay linear: each reads what the one below adds. Each merges alone and leaves `master`
 working. After layer 1 an operator who allows `task` gets delegation with results. The list filters
 are in layer 1, because without them each spawn would add a row to the Chat list. Layer 1 creates
 `.changeset/subagents.md`; later layers amend it.
+
+No layer closes #765: its acceptance also asks for budget accounting, which stays with
+[#170](https://github.com/usestead/stead/issues/170).
 
 ## 1. `subagents/spawn`
 
@@ -46,9 +49,9 @@ are in layer 1, because without them each spawn would add a row to the Chat list
 
 ## 3. `subagents/surfaces`
 
-- [ ] 3.1 Add the Subagents section and the link to the source Chat. Verify with stories for no subagent, a running one, a completed one, and a failed one.
-- [ ] 3.2 Render the `task` row in the transcript with the title and a link. Verify with a story.
-- [ ] 3.3 Add a product E2E: a Run delegates, the section shows the subagent, its result starts or joins a Run of the source Chat, and the Chat list does not hold it. Amend the changeset.
+- [x] 3.1 Add the Subagents section and the link to the source Chat. Verify with stories for no subagent, a running one, a completed one, and a failed one.
+- [x] 3.2 Render the `task` row in the transcript with the title and a link. Verify with a story.
+- [x] 3.3 Add a product E2E: a Run delegates, the section shows the subagent, its result starts or joins a Run of the source Chat, and the Chat list does not hold it. Amend the changeset.
 
 ## 4. `subagents/finalize`
 
