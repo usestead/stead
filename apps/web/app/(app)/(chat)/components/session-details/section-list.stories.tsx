@@ -17,12 +17,13 @@ const meta = {
   component: SectionList,
   args: {
     initialLayout: {
-      order: ["environment", "jobs", "context", "changes"],
+      order: ["environment", "jobs", "schedules", "context", "changes"],
       collapsed: [],
     },
     sections: {
       environment: empty("Environment"),
       jobs: empty("Jobs"),
+      schedules: empty("Schedules"),
       context: empty("Context"),
       changes: empty("Changes"),
     },

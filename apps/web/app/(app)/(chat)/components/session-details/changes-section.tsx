@@ -29,13 +29,13 @@ import { cn } from "@workspace/ui/lib/utils";
 
 import { HoverReveal } from "@/components/hover-reveal";
 import { SidebarRowTitle } from "@/components/sidebar-row-title";
+import { apiFailureMessage } from "@/lib/api/errors";
 import type {
   ChatLinkCiResponse,
   ChatLinkResponse,
   ChatLinkStatusResponse,
 } from "@/lib/api/generated/models";
 import {
-  chatLinkFailureMessage,
   useAddChatLink,
   useChatLinks,
   useRemoveChatLink,
@@ -80,7 +80,7 @@ export function useChangesSection(
         onRetry={() => void links.refetch()}
         adding={addHere && add.isPending}
         addError={
-          addHere && add.error ? chatLinkFailureMessage(add.error) : undefined
+          addHere && add.error ? apiFailureMessage(add.error) : undefined
         }
         onAdd={(url, onAdded) =>
           add.mutate({ chatId, url }, { onSuccess: onAdded })
@@ -90,7 +90,7 @@ export function useChangesSection(
         }
         removeError={
           removeHere && remove.error
-            ? chatLinkFailureMessage(remove.error)
+            ? apiFailureMessage(remove.error)
             : undefined
         }
         onRemove={(linkId) => remove.mutate({ chatId, linkId })}

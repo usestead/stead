@@ -36,6 +36,7 @@ import { ChatWorkspacePinControl } from "./workspace-pin-control";
 import { useChangesSection } from "./changes-section";
 import { demoContextView } from "./demo-sections";
 import { useJobsSection } from "./jobs-section";
+import { useSchedulesSection } from "./schedules-section";
 import type { SessionDetailsLayout } from "./details-cookie";
 import { useOpenChatId, useWideViewport } from "./details-state";
 import {
@@ -226,6 +227,7 @@ function SessionDetailsBody({
 }) {
   const environment = useEnvironmentSection(chatId);
   const jobs = useJobsSection(chatId, panelOpen);
+  const schedules = useSchedulesSection(chatId, panelOpen);
   const changes = useChangesSection(chatId, panelOpen);
 
   return (
@@ -242,6 +244,7 @@ function SessionDetailsBody({
             sections={{
               environment,
               jobs: jobs.section,
+              schedules,
               context: demoContextView,
               changes,
             }}

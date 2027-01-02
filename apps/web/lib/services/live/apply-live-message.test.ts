@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   QueryClient,
   QueryObserver,
@@ -20,6 +20,7 @@ import { machinesQueryKeys } from "../machines/queries";
 import { pinQueryKeys } from "../pins/queries";
 import type { PinnedItem } from "../pins/types";
 import { projectQueryKeys } from "../project/queries";
+import { schedulesQueryKeys } from "../schedules/queries";
 import {
   applyLiveMessage,
   matchesListFilters,
@@ -660,6 +661,54 @@ describe("applyLiveMessage", () => {
       expect(invalidate).toHaveBeenCalledWith({
         queryKey: chatLinksQueryKeys.all,
       });
+    });
+  });
+
+  it.each([
+    [
+      "a changed Chat",
+      {
+        type: "chat.upserted" as const,
+        chat: chat(ID.a, "2026-10-05T00:00:00.000Z"),
+      },
+      ["chat a", "mine"],
+    ],
+    [
+      "a deleted Chat",
+      { type: "chat.deleted" as const, chatId: ID.a },
+      ["mine"],
+    ],
+    ["a resync", { type: "resync" as const }, ["chat a", "chat b", "mine"]],
+  ])("reads the schedules again after %s", async (_case, message, expected) => {
+    const client = new QueryClient();
+    const reads: Array<string> = [];
+
+    const lists = {
+      "chat a": schedulesQueryKeys.chat(ID.a),
+      "chat b": schedulesQueryKeys.chat(ID.b),
+      mine: schedulesQueryKeys.mine(),
+    };
+
+    for (const [name, queryKey] of Object.entries(lists)) {
+      client.setQueryData(queryKey, { items: [] });
+
+      const observer = new QueryObserver(client, {
+        queryKey,
+        queryFn: () => {
+          reads.push(name);
+
+          return { items: [] };
+        },
+        staleTime: Infinity,
+      });
+
+      onTestFinished(observer.subscribe(() => {}));
+    }
+
+    applyLiveMessage(client, message);
+
+    await vi.waitFor(() => {
+      expect([...reads].sort()).toEqual(expected);
     });
   });
 

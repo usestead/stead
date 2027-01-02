@@ -47,6 +47,7 @@ import type {
   RunProgressMessage,
   RunUpdatedMessage,
 } from "@/lib/services/live/live-messages";
+import { useChatSchedules } from "@/lib/services/schedules/queries";
 import { jsonResponse, stubFetch } from "@/lib/test-support/fetch-stub";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -341,6 +342,38 @@ describe("LiveUpdatesProvider", () => {
     view.unmount();
     expect(latestSocket().closed).toBe(true);
   });
+});
+
+it("reads the schedules again when a Run of their Chat changes its status", async () => {
+  let nextAt = "2026-12-31T07:00:00.000Z";
+
+  stubFetch().mockImplementation(async (input) =>
+    jsonResponse(
+      new URL(input instanceof Request ? input.url : String(input)).pathname ===
+        `/api/v1/chats/${chatId}/schedules`
+        ? { items: [{ nextAt }] }
+        : [],
+    ),
+  );
+
+  function SchedulesProbe() {
+    const { data } = useChatSchedules(chatId, true);
+
+    return <span data-testid="next">{data?.items[0]?.nextAt}</span>;
+  }
+
+  renderLive(<SchedulesProbe />);
+  latestSocket().serverOpen();
+  await waitFor(() =>
+    expect(screen.getByTestId("next").textContent).toBe(nextAt),
+  );
+
+  // The schedule fires: its next time is stored together with its Run.
+  nextAt = "2027-01-01T07:00:00.000Z";
+  latestSocket().serverSend(JSON.stringify(runUpdated("queued")));
+  await waitFor(() =>
+    expect(screen.getByTestId("next").textContent).toBe(nextAt),
+  );
 });
 
 describe("useMonitorControls with live updates", () => {

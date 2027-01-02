@@ -4,6 +4,7 @@ import { ChatsRepository } from '../chats/chats-repository';
 import {
   chats,
   chatSchedules,
+  type Chat,
   type ChatSchedule,
   type ScheduleProblem,
 } from '../db/schema';
@@ -121,6 +122,48 @@ export class ChatScheduleStore {
       .orderBy(asc(chatSchedules.seq));
   }
 
+  /** Every schedule of the owner with the title of its Chat, the next first. */
+  listOwned(
+    ownerUserId: string,
+  ): Promise<Array<{ schedule: ChatSchedule; chatTitle: string | null }>> {
+    return this.tx
+      .select({ schedule: chatSchedules, chatTitle: chats.title })
+      .from(chatSchedules)
+      .innerJoin(
+        chats,
+        and(
+          eq(chats.id, chatSchedules.chatId),
+          eq(chats.ownerUserId, chatSchedules.ownerUserId),
+        ),
+      )
+      .where(eq(chatSchedules.ownerUserId, ownerUserId))
+      .orderBy(asc(chatSchedules.nextAt), asc(chatSchedules.id));
+  }
+
+  /**
+   * One schedule and its Chat, read again under the Chat lock, so a fire comes
+   * before the caller's write or after it. Undefined when either is gone.
+   */
+  async lockById(
+    id: string,
+    ownerUserId: string,
+  ): Promise<{ schedule: ChatSchedule; chat: Chat } | undefined> {
+    const found = await this.findById(id, ownerUserId);
+
+    if (found === undefined) return undefined;
+
+    const chat = await new ChatsRepository(this.tx).lock(
+      found.chatId,
+      ownerUserId,
+    );
+
+    const schedule = await this.findById(id, ownerUserId);
+
+    return chat === undefined || schedule === undefined
+      ? undefined
+      : { schedule, chat };
+  }
+
   async findById(
     id: string,
     ownerUserId: string,
@@ -138,8 +181,7 @@ export class ChatScheduleStore {
     { id, ownerUserId }: Pick<ChatSchedule, 'id' | 'ownerUserId'>,
     nextAt: Date | undefined,
   ): Promise<void> {
-    if (nextAt === undefined)
-      await this.tx.delete(chatSchedules).where(byId(id, ownerUserId));
+    if (nextAt === undefined) await this.removeById(id, ownerUserId);
     else
       await this.tx
         .update(chatSchedules)
@@ -152,6 +194,18 @@ export class ChatScheduleStore {
       .update(chatSchedules)
       .set({ pausedAt: now })
       .where(byId(id, ownerUserId));
+  }
+
+  /** Ends a pause: the schedule is due at `nextAt`, and a problem is over. */
+  async resume(id: string, ownerUserId: string, nextAt: Date): Promise<void> {
+    await this.tx
+      .update(chatSchedules)
+      .set({ pausedAt: null, nextAt, problem: null, problemAt: null })
+      .where(byId(id, ownerUserId));
+  }
+
+  async removeById(id: string, ownerUserId: string): Promise<void> {
+    await this.tx.delete(chatSchedules).where(byId(id, ownerUserId));
   }
 
   async setProblem(

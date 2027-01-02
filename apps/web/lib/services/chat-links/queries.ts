@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { readApiFailure } from "../../api/errors";
 import {
   addChatLink,
   listChatLinks,
@@ -25,15 +24,6 @@ export function useChatLinks(chatId: string, enabled: boolean) {
       ),
     enabled,
   });
-}
-
-/** The API's own sentence for a failed change, else the transport's. */
-export function chatLinkFailureMessage(error: unknown): string {
-  const { message } = readApiFailure(error);
-
-  if (message !== undefined) return message;
-
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The server answers the new list, so each change refetches it on settle. */

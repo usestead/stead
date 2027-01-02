@@ -52,6 +52,17 @@ export const REPORT_PROMPT_MARKER = "assistant report e2e";
 export const REPORT_DESCRIPTION =
   "`read` refused /srv/app/notes.md. Expected its content, got not_found. See [open](https://example.com) <b>now</b>.";
 
+export const SCHEDULE_PROMPT_MARKER = "regular report e2e";
+
+/** The `schedule` call that a prompt with the marker leads to. */
+export const SCHEDULE_CALL = {
+  title: "Pull requests",
+  prompt: "Summarize my open pull requests.",
+  // One day a year, so it starts no Run during a test.
+  cron: "30 4 15 6 *",
+  timeZone: "Europe/Madrid",
+} as const;
+
 export const STDIO_PROMPT_MARKER = "local stdio fixture evidence";
 
 export const MCP_PROMPT_MARKER =

@@ -108,6 +108,15 @@ const DELIVERIES_ROUTE = `GET /api/v1/chats/${CHAT_ID}/deliveries`;
 const JOBS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/jobs`;
 const MONITORS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/monitors`;
 const LINKS_ROUTE = `GET /api/v1/chats/${CHAT_ID}/links`;
+const SCHEDULES_ROUTE = `GET /api/v1/chats/${CHAT_ID}/schedules`;
+
+/** The lists that session details read while they are open. */
+const PANEL_LIST_ROUTES = [
+  JOBS_ROUTE,
+  MONITORS_ROUTE,
+  LINKS_ROUTE,
+  SCHEDULES_ROUTE,
+];
 
 // The server page seeds an opened chat's history into the query cache, so the
 // browser only probes for a run to resume (204: none) and re-reads history
@@ -294,7 +303,7 @@ function routeOpenChat(
       return Promise.resolve(jsonResponse(deliveries));
     }
 
-    if (key === JOBS_ROUTE || key === MONITORS_ROUTE || key === LINKS_ROUTE) {
+    if (PANEL_LIST_ROUTES.includes(key)) {
       return Promise.resolve(jsonResponse({ items: [] }));
     }
 
@@ -339,16 +348,14 @@ function everyRoute() {
 }
 
 /** "METHOD /path" of every request the chat sent so far, in order. The
- *  pending-item, jobs, monitors, links and greeting reads are left out like the catalog: these
+ *  pending-item, jobs, monitors, links, schedules and greeting reads are left out like the catalog: these
  *  stories are about chat behavior, not background reads. */
 function sentRoutes() {
   return everyRoute().filter(
     (route) =>
       !DRAFT_CATALOG_ROUTES.includes(route) &&
       !GREETING_READS.has(route) &&
-      route !== JOBS_ROUTE &&
-      route !== MONITORS_ROUTE &&
-      route !== LINKS_ROUTE &&
+      !PANEL_LIST_ROUTES.includes(route) &&
       !route.endsWith("/deliveries"),
   );
 }

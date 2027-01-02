@@ -71,6 +71,7 @@ it.each([
   { control: "Hide session details", region: "panel" },
   { control: "Environment", region: "panel" },
   { control: "Jobs", region: "panel" },
+  { control: "Schedules", region: "panel" },
   { control: "Context", region: "panel" },
   { control: "Changes", region: "panel" },
   { control: "Copy path", region: "panel" },

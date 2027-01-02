@@ -65,7 +65,8 @@ export type NoticeProducer =
   | "instructions"
   | "job"
   | "prompt-imports"
-  | "regenerate";
+  | "regenerate"
+  | "schedule";
 
 /** The envelope fields every notice carries, plus the optional model text. */
 type NoticeEnvelope = {

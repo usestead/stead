@@ -27,10 +27,10 @@ The scenarios of `scheduled-runs` are the acceptance of #2538.
 
 ## 2. `scheduled-runs/surfaces`
 
-- [ ] 2.1 Add the four routes (D8) and regenerate the clients. Verify each scenario of "The owner manages schedules" and "Schedules stay with their owner and their Chat" over HTTP, with another owner. Verify a clean second generation.
-- [ ] 2.2 Add the section in Session details, the page in Settings, and the start of the turn in the transcript. Verify them with stories for no schedule, a paused one, one with a problem, a failed change, and an archived Chat.
-- [ ] 2.3 Verify a schedule from the request in a Chat to its reply, its pause, and its removal with a browser test over the model fixture.
-- [ ] 2.4 Add the tool reference pages and the operator page. Verify `pnpm lint:markdown` and `pnpm format:check`.
+- [x] 2.1 Add the four routes (D8) and regenerate the clients. Verify each scenario of "The owner manages schedules" and "Schedules stay with their owner and their Chat" over HTTP, with another owner. Verify a clean second generation.
+- [x] 2.2 Add the section in Session details, the page in Settings, and the start of the turn in the transcript. Verify them with stories for no schedule, a paused one, one with a problem, a failed change, and an archived Chat.
+- [x] 2.3 Verify a schedule from the request in a Chat to its pause and its removal with a browser test over the model fixture. A fire needs a wait of up to a minute, so an integration test over the real queue covers it, and one check by hand of its turn in the open Chat.
+- [x] 2.4 Add the tool reference pages and the operator page. Verify `pnpm lint:markdown` and `pnpm format:check`.
 
 ## 3. `scheduled-runs/finalize`
 

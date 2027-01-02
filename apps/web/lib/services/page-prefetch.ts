@@ -11,6 +11,7 @@ import {
   listReports,
 } from "../api/generated/reports/reports";
 import { listRepositories } from "../api/generated/repositories/repositories";
+import { listSchedules } from "../api/generated/schedules/schedules";
 import type { Prefetch } from "../api/server-prefetch";
 import { type ChatListFilters, chatQueryKeys } from "./chat/queries";
 import { checkoutQueryKeys } from "./checkouts/queries";
@@ -23,6 +24,7 @@ import { orgUnitsQueryKeys } from "./org-units/queries";
 import { projectQueryKeys } from "./project/queries";
 import { reportQueryKeys } from "./reports/queries";
 import { repositoryQueryKeys } from "./repositories/queries";
+import { schedulesQueryKeys } from "./schedules/queries";
 
 /*
  * Server-side reads for single pages, beside the shell's
@@ -60,6 +62,17 @@ export const prefetchReports: Prefetch = (client, { options, serverFetch }) => [
     queryKey: reportQueryKeys.mine(null),
     queryFn: () => listReports({}, options, serverFetch),
     initialPageParam: undefined,
+  }),
+];
+
+/** Schedules settings: every schedule of the owner. */
+export const prefetchSchedules: Prefetch = (
+  client,
+  { options, serverFetch },
+) => [
+  client.prefetchQuery({
+    queryKey: schedulesQueryKeys.mine(),
+    queryFn: () => listSchedules(options, serverFetch),
   }),
 ];
 

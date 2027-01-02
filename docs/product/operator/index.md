@@ -29,6 +29,8 @@ you enable host tools, Machines, or Workspace MCP for several users.
   `write`, `bash`, Workspace entry, and permission modes.
 - [Background jobs](background-jobs.md): host async commands, lifetime and
   output limits, owner stop controls, and Machine daemon shutdown.
+- [Schedules](schedules.md): the provisioning step, permission groups, owner
+  controls, limits, and what a Run with nobody present cannot do.
 - [GitHub pull request monitors](github-pull-requests.md): the token and
   permissions, poll cadence and cost, staleness, and rollback.
 - [Repositories](repositories.md): the owner's repository catalog, checkout
