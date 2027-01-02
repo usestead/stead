@@ -533,6 +533,12 @@ export type RawGithubConfig = {
   token?: string;
 };
 
+/** The top-level `gitlab` entry, keyed by instance host so that a self-managed
+ *  host is a new key. The schema accepts `gitlab.com` only. */
+export type RawGitlabConfig = {
+  instances?: { 'gitlab.com'?: { token?: string } };
+};
+
 /**
  * The operator's `search` settings: walk bounds and the tool's own rerank block.
  * Every bound field takes the nullable numeric path `tools.maxStepsPerRun`
@@ -585,6 +591,7 @@ export interface RawInstanceConfig extends Record<string, unknown> {
   machines?: RawMachinesConfig;
   ssh?: RawSshConfig;
   github?: RawGithubConfig;
+  gitlab?: RawGitlabConfig;
   mcpOAuth?: RawMcpOAuthConfig;
   mcpOwnerServers?: RawMcpOwnerServersConfig;
   workers?: Record<string, WorkerProfile>;
@@ -614,6 +621,12 @@ export type RewriteWebAdapterConfig = {
 export type GithubWebAdapterConfig = {
   readonly id: string;
   readonly use: 'github';
+  readonly token?: string;
+};
+
+export type GitlabWebAdapterConfig = {
+  readonly id: string;
+  readonly use: 'gitlab';
   readonly token?: string;
 };
 
@@ -669,6 +682,7 @@ export type LinkedInWebAdapterConfig = FieldlessWebAdapterConfig<'linkedin'>;
 export type WebAdapterConfig =
   | RewriteWebAdapterConfig
   | GithubWebAdapterConfig
+  | GitlabWebAdapterConfig
   | BlueskyWebAdapterConfig
   | NpmWebAdapterConfig
   | HuggingfaceWebAdapterConfig
@@ -799,6 +813,12 @@ export type SteadConfig = {
   };
   /** The GitHub installation token, sent only to api.github.com. */
   github: { readonly token?: string };
+  /** GitLab installation tokens by instance host, each sent only to its host. */
+  gitlab: {
+    readonly instances: {
+      readonly 'gitlab.com'?: { readonly token?: string };
+    };
+  };
   /** Operator-only MCP OAuth settings. */
   mcpOAuth: {
     readonly privateHosts: ReadonlyArray<McpPrivateHost>;

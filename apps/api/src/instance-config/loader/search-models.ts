@@ -16,6 +16,7 @@ import { type RerankModelConfig } from '../tool-config/rerank-config';
 import { InstanceConfigError } from '@workspace/config-interpolation';
 import { ConfiguredCredentialCollector } from '../configured-credentials';
 import { type SystemModelCatalogEntry } from '../../models/model-catalog';
+import type { ForgeConfig } from './forges';
 import { resolveToolsConfig } from './tools';
 import { resolveWebSearch } from './web-search';
 import {
@@ -34,7 +35,7 @@ type ResolvedSearchSettings = Pick<
 type InstanceSearchSettingsInput = {
   readonly env: NodeJS.ProcessEnv;
   readonly credentials: ConfiguredCredentialCollector;
-  readonly github: SteadConfig['github'];
+  readonly forges: ForgeConfig;
   readonly providersById: ReadonlyMap<string, ProviderConfig>;
   readonly models: ReadonlyArray<SystemModelCatalogEntry>;
   readonly decisionModels: ReadonlyArray<DecisionModelConfig> | undefined;
@@ -45,7 +46,7 @@ export function resolveSearchSettings(
   {
     env,
     credentials,
-    github,
+    forges,
     providersById,
     models,
     decisionModels,
@@ -68,7 +69,7 @@ export function resolveSearchSettings(
   const tools = resolveToolsConfig(
     raw,
     { env, credentials },
-    github,
+    forges,
     decisionModelIds,
   );
 

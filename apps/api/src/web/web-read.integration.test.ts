@@ -1498,6 +1498,7 @@ describe('web adapters', () => {
       route: 'native',
       match: () => true,
       lineAddressed: () => true,
+      lineAnchor: /^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/u,
       read: async (source, io) => {
         received.push(source.href);
         const response = await io.fetch(source.href);

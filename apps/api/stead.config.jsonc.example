@@ -15,6 +15,10 @@
   // Optional. The token is sent only to api.github.com and grants instance-wide read access.
   // "github": { "token": "{env:GITHUB_READ_TOKEN}" },
 
+  // Optional. Public gitlab.com projects need no token. The token is sent only to
+  // gitlab.com and grants instance-wide read access.
+  // "gitlab": { "instances": { "gitlab.com": { "token": "{env:GITLAB_READ_TOKEN}" } } },
+
   // Optional. Exact hosts (no ranges) that MCP OAuth may reach on a private address.
   // Cloud metadata addresses stay refused and https stays required.
   // A client you registered by hand with an authorization server wins over the client

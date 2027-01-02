@@ -128,28 +128,37 @@ function refusedSelector(
 }
 
 /**
- * A GitHub line anchor is refused before any request when the read also
- * writes a selector (including `:raw`, which would otherwise skip the adapter
- * that claims the lines) or when the anchor names no selectable lines. The
- * anchors' lines are applied later, to the adapter render alone, so a read
- * that no enabled adapter claims keeps the shipped fragment rule: the anchor
- * is dropped and the request never carries it.
+ * The locator with its line anchor only when an enabled adapter claims the
+ * source's lines and its site writes that form: GitHub `#L10-L20`, GitLab
+ * `#L10-20`. Every other fragment is dropped, as the request drops it.
  */
-function lineAnchorRefusal(
-  locator: WebLocator,
+function withClaimedAnchor(
+  { lineAnchor, ...locator }: WebLocator,
   adapters: ReadonlyArray<WebAdapter>,
-): ToolResult | undefined {
-  const { lineAnchor } = locator;
-
-  if (lineAnchor === undefined) return undefined;
+): WebLocator {
+  if (lineAnchor === undefined) return locator;
 
   const source = new URL(locator.url);
 
   const claimed = adapters.some(
-    (adapter) => adapter.lineAddressed?.(source) === true,
+    (adapter) =>
+      adapter.lineAddressed?.(source) === true &&
+      adapter.lineAnchor?.test(lineAnchor) === true,
   );
 
-  if (!claimed) return undefined;
+  return claimed ? { ...locator, lineAnchor } : locator;
+}
+
+/**
+ * A claimed line anchor is refused before any request when the read also
+ * writes a selector (including `:raw`, which would otherwise skip the adapter
+ * that claims the lines) or when the anchor names no selectable lines. The
+ * anchor's lines are applied later, to the adapter render alone.
+ */
+function lineAnchorRefusal(locator: WebLocator): ToolResult | undefined {
+  const { lineAnchor } = locator;
+
+  if (lineAnchor === undefined) return undefined;
 
   if (locator.selector !== undefined) {
     return {
@@ -210,11 +219,12 @@ function admitRead(
   if (refused !== undefined) return { refusal: refused };
 
   const adapters = deps.createWebAdapters(context.webAdapters ?? []);
-  const anchorRefused = lineAnchorRefusal(locator, adapters);
+  const anchored = withClaimedAnchor(locator, adapters);
+  const anchorRefused = lineAnchorRefusal(anchored);
 
   if (anchorRefused !== undefined) return { refusal: anchorRefused };
 
-  return { locator, adapters };
+  return { locator: anchored, adapters };
 }
 
 /**

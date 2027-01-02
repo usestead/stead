@@ -100,6 +100,7 @@ export function createGithubAdapter(
     // Only a blob's own URL addresses its lines; a tree, issue, or gist has
     // no line the fragment could select.
     lineAddressed: (source) => parseGithubUrl(source)?.kind === 'blob',
+    lineAnchor: /^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/u,
     read: (source, io) => {
       const client = createGithubClient({
         fetch: io.fetch,

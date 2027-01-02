@@ -94,8 +94,8 @@ A fragment is cut before anything else reads the locator, because the request
 drops it anyway: `https://example.test/guide#install` is fetched as
 `https://example.test/guide`, and a selector written after it goes with it, so
 `guide#install:L5-9` reads the whole page and `guide:L5-9#install` is the working
-spelling. A GitHub blob's line anchor is the one exception, and it becomes the
-selector of an adapter render ([GitHub line anchors](#github-line-anchors)).
+spelling. The line anchor of a GitHub or GitLab file is the one exception, and it
+becomes the selector of an adapter render ([GitHub line anchors](#github-line-anchors)).
 Permission evaluation matches the fragment-free requested text and the
 submitted text, which keeps its `#fragment`; see
 [tool-call permissions](../../operator/tool-call-permissions.md#matching). Free
@@ -138,6 +138,10 @@ adapter matches the locator as a blob, and only on that adapter's own render:
   as in `#L0`, fails with `invalid_selector` before any request. Without an
   enabled `github` adapter, the same locator drops its fragment and reads the
   whole page.
+
+GitLab file links follow the same rules through the `gitlab` adapter, with
+GitLab's own forms: `#L10`, `#L10-20`, and `#L10-L20`. On a GitHub link,
+`#L10-20` is not a line anchor and is dropped.
 
 An anchor and a selector together are refused before any request, `:raw`
 included. The fixed message is `This locator selects lines twice, with #L10-L20
@@ -330,7 +334,7 @@ refused ([selectors](../selectors.md#media-types-and-errors)).
 | Error type                 | Meaning                                                                                                                                                                                                                                               |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_path`             | the locator is not an absolute web URL, has a port that is not a number, carries userinfo, or targets `edit` or `write`                                                                                                                               |
-| `invalid_selector`         | the split-off suffix is outside the shipped selector grammar, any selector is applied to an image or PDF body, or a GitHub blob line anchor is reversed, names line 0, or accompanies a selector                                                      |
+| `invalid_selector`         | the split-off suffix is outside the shipped selector grammar, any selector is applied to an image or PDF body, or a GitHub or GitLab line anchor is reversed, names line 0, or accompanies a selector                                                 |
 | `executor_unavailable`     | instance configuration resolved no boot-time version for `User-Agent: stead/<version>`                                                                                                                                                                |
 | `headers_timeout`          | no response headers arrived within 10 seconds                                                                                                                                                                                                         |
 | `call_timeout`             | the call passed 30 seconds across its requests                                                                                                                                                                                                        |

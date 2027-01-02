@@ -423,7 +423,7 @@ stored value joins the set before the API sends it.
 - Each provider `key`, for every provider type. A provider without a key adds
   nothing.
 - Each web search engine `key`.
-- The `github` web adapter `token`.
+- The `github.token` and each `gitlab.instances` `token`.
 - Each resolved `{env:}` or `{path:}` substitution in a provider or remote MCP
   `headers` value. Literal text around it and fallback text after `:-` are not
   members.

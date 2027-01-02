@@ -1,6 +1,5 @@
 import type {
   RawBuiltInWebAdapterSettings,
-  SteadConfig,
   RawInstanceConfig,
   RawRewriteDeclaration,
   WebAdapterConfig,
@@ -18,6 +17,7 @@ import {
   type WebAdapterSettings,
   webAdapterDefinitions,
 } from '../../web/web-adapters';
+import type { ForgeConfig } from './forges';
 import { INTERPOLATION_TOKEN_SYNTAX } from './primitives';
 
 type RawWebAdapterEntry =
@@ -26,15 +26,27 @@ type RawWebAdapterEntry =
   | RawRewriteDeclaration
   | undefined;
 
-/** `github` is the one built-in adapter whose token comes from the top level. */
+/** Where the built-in adapters with a top-level token take it from. */
+const TOKEN_PATHS: ReadonlyMap<string, string> = new Map([
+  ['github', 'github.token'],
+  ['gitlab', 'gitlab.instances'],
+]);
+
 export function resolveWebAdaptersConfig(
   raw: RawInstanceConfig | undefined,
-  github: SteadConfig['github'],
+  { github, gitlab }: ForgeConfig,
 ): ReadonlyArray<WebAdapterConfig> {
   const value = raw?.tools?.webAdapters;
 
+  const tokens = new Map<string, WebAdapterSettings>([
+    ['github', github],
+    ['gitlab', gitlab.instances['gitlab.com'] ?? {}],
+  ]);
+
   if (value === undefined) {
-    return resolveBuiltInWebAdapters({ settings: { github } });
+    return resolveBuiltInWebAdapters({
+      settings: Object.fromEntries(tokens),
+    });
   }
 
   if (value === false) return [];
@@ -58,7 +70,7 @@ export function resolveWebAdaptersConfig(
           definition.name,
           {
             ...resolveSettings(definition, value[definition.name]),
-            ...(definition.name === 'github' && github),
+            ...tokens.get(definition.name),
           },
         ]),
       ),
@@ -107,9 +119,11 @@ export function assertWebAdapterNames(raw: UnknownRecord): void {
         );
       }
 
-      if (name === 'github' && isRecord(entry)) {
+      const tokenPath = TOKEN_PATHS.get(name);
+
+      if (tokenPath !== undefined && isRecord(entry)) {
         throw new InstanceConfigError(
-          `${configPath}: the github adapter takes no settings; set the token as github.token`,
+          `${configPath}: the ${name} adapter takes no settings; set the token under ${tokenPath}`,
         );
       }
     } else if (!isRecord(entry)) {

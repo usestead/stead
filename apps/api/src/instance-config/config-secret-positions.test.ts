@@ -41,8 +41,9 @@ const SECRET_POSITIONS: ReadonlyArray<SecretPosition> = [
   { pointer: '/providers/*/headers/*', semantics: 'substitutions' },
   // loader/web-search.ts: onSecret
   { pointer: '/webSearch/engines/*/key', semantics: 'whole' },
-  // loader/github.ts: addSecret
+  // loader/forges.ts: addSecret
   { pointer: '/github/token', semantics: 'whole' },
+  { pointer: '/gitlab/instances/gitlab.com/token', semantics: 'whole' },
   // loader/runtime.ts: onSecret
   { pointer: '/credentialStore/keys/*', semantics: 'whole' },
   // loader/mcp-oauth.ts: addSecret
@@ -331,6 +332,17 @@ describe('instance configuration secret positions', () => {
         },
         github: {
           token: place('/github/token', '/github/token', 'token'),
+        },
+        gitlab: {
+          instances: {
+            'gitlab.com': {
+              token: place(
+                '/gitlab/instances/gitlab.com/token',
+                '/gitlab/instances/gitlab.com/token',
+                'token',
+              ),
+            },
+          },
         },
         mcpOAuth: {
           clients: [

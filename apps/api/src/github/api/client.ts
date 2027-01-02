@@ -5,7 +5,8 @@ import type {
   WebFetchFailure,
   WebRequestInit,
 } from '../../web/web-adapters';
-import { githubBackoff, type GithubBackoff } from '../rate-limit/backoff';
+import type { RateLimitBackoff } from '../../web/rate-limit-backoff';
+import { githubBackoff } from '../rate-limit/backoff';
 
 export const GITHUB_API_ORIGIN = 'https://api.github.com';
 
@@ -57,7 +58,7 @@ export type GithubClient = {
 export type GithubClientOptions = {
   readonly fetch: WebAdapterIo['fetch'];
   readonly credential: GithubCredential;
-  readonly backoff?: GithubBackoff;
+  readonly backoff?: RateLimitBackoff;
   readonly apiOrigin?: string;
 };
 
@@ -156,7 +157,7 @@ function apiInit(
  * gains the wait as `retry-after` and fails as a rate limit, not a refusal.
  */
 function observed(
-  backoff: GithubBackoff,
+  backoff: RateLimitBackoff,
   credentialKey: string,
   failure: WebFetchFailure,
 ): WebFetchFailure {

@@ -19,9 +19,46 @@ keeps what loaded and adds `<section> omitted: <failure>`; a capped list adds
 
 ## Media types
 
-A GitHub blob uses the file extension table, a GitHub directory has no outline
+A GitHub or GitLab file uses the file extension table, a GitHub or GitLab directory has no outline
 type, and a rewrite forwards the inner render's label; everything else is
 `text/markdown` ([media types](selectors.md#media-types-and-errors)).
+
+## GitLab adapter
+
+The adapter reads `gitlab.com` projects, nested groups included.
+
+- **File:** UTF-8 source with no heading, so `:L<N>-<M>` addresses source lines.
+  GitLab's own `#L10-20` anchor selects lines too.
+- **Directory:** the entries of the requested level only, in the host listing
+  shape.
+- **Project:** description, default branch, visibility, root listing, and
+  `## README`.
+- **Issue, work item, merge request:** metadata, body, and `## Comments` without
+  system notes. A comment names its thread, and a thread that can be resolved
+  says whether it is. `Confidential: yes`, `Internal: yes`, and `Moved to:`
+  appear when they apply.
+- **Merge request:** also reviews, merge status, `## Files` with line counts, a
+  `Diff:` URL, and `Checks:`. No patch text.
+- **Commit:** message, author, time, changed files with counts, and a `Diff:` URL.
+- **Release:** tag, name, author, dates, assets, and notes. The release list has
+  the newest 30.
+- **Job:** stage, status, failure, and times. When the operator has set a token,
+  the last 400 log lines follow.
+
+`Checks:` counts the jobs of the head pipeline. A job that ran again counts once.
+
+```text
+# Merge Request !8: Improve parser
+State: opened
+Reviews: 1 approved (alice)
+Checks: success, 19 passed, 1 allowed to fail (fuzz), 3 manual
+...
+## Comments (2)
+### bob · 2026-12-31T10:00:00Z
+```
+
+A project that was renamed falls through, and `finalUrl` of the generic render
+names the new path.
 
 ## GitHub adapter
 

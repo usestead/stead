@@ -1463,12 +1463,12 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
     });
   });
 
-  it('keeps all 18 built-in adapters on for an empty object', () => {
+  it('keeps all 19 built-in adapters on for an empty object', () => {
     configure({});
     expect(loadInstanceConfig().tools.webAdapters).toEqual(
       resolveBuiltInWebAdapters(),
     );
-    expect(resolvedIds()).toHaveLength(18);
+    expect(resolvedIds()).toHaveLength(19);
   });
 
   it('resolves false to no adapter at all', () => {
@@ -1699,6 +1699,69 @@ describe('loadInstanceConfig — tools.webAdapters', () => {
 
       expect(config.github).toStrictEqual({ token: 'github-env-token' });
       expect(config.tools.webAdapters).toStrictEqual([]);
+    });
+  });
+
+  describe('the top-level gitlab entry', () => {
+    const configureGitlab = (instances?: Record<string, { token?: string }>) =>
+      writeConfig(JSON.stringify({ gitlab: { instances } }));
+
+    it('gives the gitlab adapter the token of gitlab.com', () => {
+      process.env.GITLAB_READ_TOKEN = ' glpat-env ';
+      configureGitlab({ 'gitlab.com': { token: '{env:GITLAB_READ_TOKEN}' } });
+      const config = loadInstanceConfig();
+
+      expect(config.gitlab.instances).toStrictEqual({
+        'gitlab.com': { token: 'glpat-env' },
+      });
+      expect(config.tools.webAdapters).toContainEqual({
+        id: 'gitlab',
+        use: 'gitlab',
+        token: 'glpat-env',
+      });
+    });
+
+    it.each<Record<string, { token?: string }> | undefined>([
+      undefined,
+      {},
+      { 'gitlab.com': {} },
+    ])('keeps the adapter on without a token for %j', (instances) => {
+      configureGitlab(instances);
+
+      expect(loadInstanceConfig().tools.webAdapters).toContainEqual({
+        id: 'gitlab',
+        use: 'gitlab',
+      });
+    });
+
+    it('rejects a literal token without echoing it', () => {
+      configureGitlab({ 'gitlab.com': { token: 'glpat-literal' } });
+      const message = loadError();
+
+      expect(message).toContain('gitlab.instances["gitlab.com"].token');
+      expect(message).not.toContain('glpat-literal');
+    });
+
+    it('rejects a blank token', () => {
+      process.env.EMPTY_TOKEN = '';
+      configureGitlab({ 'gitlab.com': { token: '{env:EMPTY_TOKEN}' } });
+
+      expect(loadError()).toContain('gitlab.instances["gitlab.com"].token');
+    });
+
+    it('rejects another instance, naming it', () => {
+      configureGitlab({ 'gitlab.example.com': {} });
+
+      expect(() => loadInstanceConfig()).toThrow(
+        /\/gitlab\/instances\/gitlab\.example\.com/,
+      );
+    });
+
+    it('rejects settings on the gitlab adapter, naming gitlab.instances', () => {
+      configure({ gitlab: {} });
+
+      expect(loadError()).toContain('tools.webAdapters.gitlab');
+      expect(loadError()).toContain('gitlab.instances');
     });
   });
 
@@ -5969,6 +6032,15 @@ describe('loadInstanceConfig — configured credential set', () => {
     );
 
     expect(members).toEqual(['ghp-canary-9f3a2b7c4d8e']);
+  });
+
+  it('takes the gitlab token', () => {
+    const members = credentialsOf(
+      `{ "gitlab": { "instances": { "gitlab.com": { "token": "{env:GL_TOKEN}" } } } }`,
+      { GL_TOKEN: 'canary-gitlab-installation-value' },
+    );
+
+    expect(members).toEqual(['canary-gitlab-installation-value']);
   });
 
   it('takes header substitutions without fallback text or literal text', () => {
